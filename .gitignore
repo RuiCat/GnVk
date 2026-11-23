@@ -1,0 +1,9 @@
+build/
+libGN_mini*.*
+*.o
+*.d
+RunLog.txt
+.local/
+.agent-memory/
+docs/papers/pdf
+tests/うさうさ

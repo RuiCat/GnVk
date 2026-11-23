@@ -1,0 +1,1309 @@
+# Changelog
+
+## 2026-11-21 — imoScene 用贴地软阴影替代 CSM（真机崩溃后）
+
+- 真机复测确认：默认构建（无 CSM）稳定；`IMO_SCENE_SHADOWS=1` 首帧仍崩（`amdgpu [gfxhub] page fault`）。
+  CPU 探针验证 `shadowFit()` 在真机相机参数下 1–4 级拟合全部成功、矩阵有限 ⇒ 问题在阴影 pass 的 GPU 侧
+  （`GN_VkShadowPassBegin` 每级重置共享 3D 缓冲偏移），不在级联计算。
+- 新增 `imoSceneBlobShadow`：`assets/imoScene/blob_shadow.png`（128² 径向渐变，3,377 B）铺在脚下
+  （默认半径 0.46 m），走 PBR 混合管线只压暗地面；`IMO_SCENE_BLOB=0` 关闭、
+  `IMO_SCENE_BLOB_SHADOW`/`IMO_SCENE_BLOB_RADIUS` 可换贴图/改半径。
+- CSM 代码保留但默认关闭（`IMO_SCENE_SHADOWS=1` 才启用，且已知会崩），引擎侧待修：
+  给阴影 pass 独立顶点/索引缓冲，或按级追加偏移（`src/graphics/_Vulkan/vk3dPasses.cpp:26-31`）。
+- 验证：`make imoScene` 0 error；`IMO_SCENE_INSPECT=1/room` 回归不变。
+
+## 2026-11-21 — imoScene 默认关闭阴影（真机 GPU 页错误），室内 GI 可回退
+
+- 真机两次启动均在首帧触发 `amdgpu [gfxhub] page fault`（Faulty UTCL2 client: TCP）→ `ring gfx_0.0.0 timeout`
+  → GPU reset → 合成器重启（boot -1 pid 427785、boot 0 pid 19828）；两次运行都启用了本次新增的 CSM 阴影 pass。
+- 阴影改为默认关闭：只有 `IMO_SCENE_SHADOWS=1` 才启用；启动日志打印 `阴影: 开/关`，
+  默认构建回到「无阴影」路径，便于把崩溃与阴影分离定位。
+- 新增 `IMO_SCENE_INDOOR_GI=0`：退回天空 IBL（默认仍用室内暖灰 SH9 环境光），
+  用于区分「变蓝/变亮」与「崩溃」两类问题。
+- 待真机复测：默认构建是否稳定；稳定后再单独开 `IMO_SCENE_SHADOWS=1` 验证阴影。
+
+## 2026-11-21 — 更细探针网格 24×22×24 + 4×4 depth（资产 12MB/份）
+
+- 网格由 20×18×20@0.275m 提升到 **24×22×24@0.228m**（12672 探针）。
+- depth moments 由 8×8 降为 **4×4/面**，每探针 SH9 + 6×4×4×2 float；
+  单份资产约 **12MB**（原来 23MB），sun/point 共 23MB。
+- 资产换成 `cornell_probe_0/1_24x22x24_4x16.bin`；加载 asset hit 正常，
+  K 切光 point→sun 两次 upload ok。
+- 更细网格改善空间细节，数据量反而下降；画面仍受 SH9 低频限制。
+- 默认无 `CORNELL_PROBES` 路径正常。
+
+## 2026-11-21 — K 切光照热切换探针资产
+
+- `main.cpp` 探针缓存改为按 lightMode 的 `gProbeBake[2]` / `gProbeBakeValid[2]`，
+  新增 `uploadProbesForLight(int)`：首次加载 asset，之后复用内存，上传对应 SSBO。
+- `ensureRtBackend` 初始化后上传当前 light mode 的探针；K 键 `rebuildLights` 后立即
+  切到另一份探针并上传。
+- `gpuRtUploadProbes` 在替换旧 buffer 前 `vkDeviceWaitIdle`，避免 K 切换时有 pending 帧
+  仍在用旧 buffer；上传后置 `aHistoryValid=false`、`aAccumTotal=0`，时域历史重置。
+- 测试钩子 `CORNELL_AUTO_LIGHT_SWITCH=1`：第 3 帧自动 point→sun，验证 asset hit/upload；
+  llvmpipe 日志显示 point asset → sun asset 两次 `probe upload ok`。
+- 仍默认关闭（`CORNELL_PROBES` 未设置时不加载）。
+
+## 2026-11-21 — imoScene 房间阴影（方向光 CSM，只投角色）
+
+- 新增 `tests/imoScene/imoSceneShadow.h/.cpp`：每帧按相机拟合 4 级 CSM（2048²、λ=0.5、texel snapping），
+  拟合盒 = 角色 AABB 外扩 2.5 m，far = max(盒对角, 相机到最远角 + 0.5)（与 mmdViewer 同口径）；
+  在 3D pass 之前逐级 `GN_VkShadowPassBegin/End` + `cMODEL::DrawShadow`。
+- **只让角色投影**：房间封闭，墙面参与投影会把方向光挡死（室内全黑），因此阴影 pass 不画房间；
+  房间照明仍由 SH9 环境 + 三盏吸顶点光负责。
+- 房间模式额外加一盏向下的阴影方向光（0.45 强度，`IMO_SCENE_SHADOW_INTENSITY` 可调），
+  角色在木地板上得到接触阴影；`IMO_SCENE_SHADOWS=0` 关闭，角色模式布光不变。
+- `imoSceneCamera` 增加 `cameraBuildViewProj(..., viewOut)` 与 `cameraFovYRadians()` 供级联拟合使用。
+- 已知边界：`cMODEL::DrawShadow` 跳过非 OPAQUE 网格（角色 22/32 OPAQUE、10 MASK），MASK 部件不投影。
+- 验证：`make imoScene` 0 error；`IMO_SCENE_INSPECT=1/room` 回归不变；本机无 Vulkan 设备，
+  **阴影画面待真机确认**。
+
+## 2026-11-21 — 探针 GPV4 资产化（sun/point）
+
+- 新增 `assets/probes/cornell_probe_<light>_20x18x20_8x16.bin`：
+  sun/point 两份，各约 23MB，共 45MB。
+- `cornellProbeBake` 加载顺序改为 **assets/probes → .local → 重烘**；
+  命中 asset 时 point 约 20.6ms、sun 约 11.0ms，无烘焙。
+- 新增 `assets/probes/README.md` 说明格式、生成命令、lightMode 约定。
+- 运行时若资产缺失仍会烘焙并写 `.local`；`CORNELL_PROBE_CACHE=0` 跳过缓存。
+
+## 2026-11-21 — 探针 depth moments（GPV4）
+
+- 烘焙每个 cubemap texel 用 4 条抖动主射线记录 `mean` / `mean²`（每 texel 2 float）；
+  `aDepth` 大小 7200×6×8×8×2 float。
+- 缓存升级 GPV4：SH9 + depth moments；缓存约 **23MB**；二次启动 cache hit ~14ms。
+- 上传 probe depth moments SSBO（binding 13，`vec2`）；UBO `weight.y=depthRes`。
+- RT shader 双线性插值 mean/mean²，`var=max(mean²-mean²,eps)`，
+  `dist>mean` 时用 Chebyshev `var/(var+(dist-mean)²)` 作为可见性权重（不再硬切 0/1）。
+- 7200 探针 bake 约 **10.1s**；画面与上一版一致、无回归；默认路径正常。
+
+## 2026-11-21 — 探针逐 texel 深度可见性（GPV3）
+
+- `bakeProbeCubemap` 由“每面平均深度”升级为**每探针 6 面 × 8×8 主命中深度**；
+  `aDepth` 大小 7200×6×8×8 float（约 11MB）。
+- 缓存升级 GPV3：SH9 + 逐 texel depth；缓存约 12MB；二次启动 cache hit 3.7ms。
+- 上传 probe depth SSBO（binding 13）；UBO `weight.y=depthRes`。
+- RT shader 按探针→表面方向做 cubemap 面选择 + 双线性深度采样，
+  `dist > sampleDepth*1.25+0.05` 丢弃角点并归一化；比每面平均深度更贴近 DDGI 可见性。
+- 画面与上一版基本一致、无回归；probe bake 7200 约 9.7s；默认路径正常。
+
+## 2026-11-21 — imoScene 直接运行（rpath 指向仓库根）
+
+- `./build/imoScene` 报 `error while loading shared libraries: libGN_mini.so`：链接时加
+  `-Wl,-rpath,'$ORIGIN/..'`，从 `build/` 运行时直接找到仓库根的同名库，不必再设 `LD_LIBRARY_PATH`。
+- README 与 Makefile 的运行提示同步改成 `./build/imoScene`。
+- 验证：`ldd build/imoScene` → `libGN_mini.so => .../build/../libGN_mini.so`；
+  不设 `LD_LIBRARY_PATH` 跑 `IMO_SCENE_INSPECT=room ./build/imoScene` 通过。
+
+## 2026-11-21 — imoScene 房间室内布光（去天空 IBL / 吸顶点光）
+
+- 真机截图显示房间整体被户外天空 IBL 洗成淡蓝、没有明暗：新增 `applyRoomAmbient()`，
+  用自定义 GI UBO 把环境换成均匀暖灰 SH9（`sh00 = L·√(4π)`，其余系数清零），
+  天空镜面倍率压到 1/4；`IMO_SCENE_AMBIENT`（默认 0.35）/ `IMO_SCENE_EV`（默认 -0.40）可调。
+- 房间模式不再加方向光（无阴影的方向光只会把室内照成一片平），改为三盏暖色吸顶点光
+  （角色上方 2.6 / 厨房 1.8 / 玄关 1.1，`IMO_SCENE_LAMPS` 倍率）；角色模式布光保持不变。
+- 仍未实现阴影：需要 app 侧拟合 CSM + shadow pass（参考 `tests/mmdViewer`），列为后续项。
+- 验证：`make imoScene` 0 error；Blender CPU 近似布光预览 `.local/imoScene/render_room_engine_light.png`；
+  真机画面待用户确认。
+
+## 2026-11-20 — DDGI-lite：探针面平均深度可见性
+
+- 烘焙 `bakeProbeCubemap` 额外记录每探针 6 面平均主命中距离（`aDepth`，6 float/probe）。
+- 缓存升级 GPV2：SH9 + depth 一起写/读；首次 bake 后二次启动仍 0.6ms。
+- 上传新增 probe depth SSBO（binding 13）；RT shader 插值 8 个角点前，按“探针→表面”
+  方向选面，`dist > faceDepth*1.25+0.05` 时丢弃该角点，权重归一化。
+- 这是 DDGI 可见性的粗粒度版（每面 1 个深度，不是 8×8 深度矩），用于压跨墙串色；
+  画面基本不变，未见回归。
+- 描述符池 storage 22、绑定 14；llvmpipe probe cache hit/默认路径均通过。
+
+## 2026-11-20 — imoScene 接入游戏场景房间背景（room.glb）
+
+- 新增场景导出：`.unity-extract/pipeline/sceneExport.py` 从游戏数据 level1 取可见静态网格
+  （211 个渲染器：排除父链未激活 302 / `m_Enabled=false` 165 / 无 MeshFilter 2 / 角色子树 1），
+  烘世界坐标并按材质合并 → 66 网格 / 45,595 顶点 / 47,602 三角形 / 64 材质 / 59 贴图；
+  `sceneBlender.py` 装配成 `.local/imoScene/room.glb`（10.1 MB）。
+- 两处坐标修正：静态合并网格 `Combined Mesh (root: scene) N` 的顶点已烘进场景根世界坐标，
+  渲染器自带的单位换算节点（scale 80–120）必须忽略；房间不重定心（`aRecenter=false`），
+  顶点整体平移到角色根（`imo_chan` ≈ (0.006, 0, 1.512)）为原点，角色与房间天然对齐。
+- `imoSceneConvert` 增加 `aRecenter` / `aClassifyAlpha`：场景材质 glTF 全是 OPAQUE，
+  玻璃/软垫只能按贴图 alpha 统计重判（实际 OPAQUE=43 / MASK=15 / BLEND=6）；
+  不重定心的模型也汇总 AABB（此前 `aMin/aMax` 只在重定心时填写）。
+- 新增 `imoSceneRoom`（房间配置/转换/上传）与 `IMO_SCENE_ROOM` / `IMO_SCENE_NO_ROOM` 环境变量；
+  3D pass 里房间先画、角色后画；房间存在时不画 60×60 虚拟地面（否则与木地板 z-fighting），
+  光照补两盏吸顶灯点光。
+- Makefile 新增 `imoRoomAsset` / `imoSceneAssets`（外部 UnityPy 管线路径可覆盖）。
+- 验证：`make imoScene` 0 error；`IMO_SCENE_INSPECT=room` → 66 网格 / 76,694 顶点 / 47,586 三角形 / 59 贴图；
+  Blender CPU 预览 `.local/imoScene/render_room_default2.png`；真机画面待有 GPU 的机器确认。
+
+## 2026-11-20 — 修复真机 RT 初始化失败（AS descriptor pool）+ 初始化分步诊断
+
+用户真机在 probe bake/upload 后报 `[cornellGpuRt] Vulkan 资源创建失败` / `backend=0`。
+
+- 根因候选：descriptor layout 从 4/8 扩到 13 binding 后，解析路径虽不使用 binding 4（AS），
+  但 layout 仍声明它；此前解析路径的 descriptor pool 把 AS count 设为 0，
+  部分驱动会在 `vkAllocateDescriptorSets` 直接失败。现改为**始终预留 2 个 AS descriptor**。
+- `initGpuRt` 拆成分步日志：`createPipeline` / `createCommandAndFence` /
+  `createDescriptorsAndBuffers` 各自失败会打印；buffer 分配失败也打印具体类型。
+- llvmpipe 下 `CORNELL_PROBES=1`（cache hit）再次跑通：bake 8ms、upload ok、截图正常。
+- 真机需重跑确认；若仍失败，按新日志定位到具体阶段。
+
+## 2026-11-20 — 探针烘焙缓存（二次启动 0.6ms）
+
+- `cornellProbeBake.cpp` 增加二进制缓存：`.local/cornellbox/probe_cache_<light>_<gx>x<gy>x<gz>_<face>x<spp>.bin`，
+  含 magic/counts/origin/spacing/faceSize/samples/lightMode + SH9 floats。
+- `CORNELL_PROBE_CACHE=0` 可禁用；缓存不匹配/损坏则回退重烘。
+- 实测：first run bake ~22.6s（受负载影响；此前约 9.7s），第二次 cache hit **0.6ms**。
+- 缓存落 `.local/`，不进版本库；生产应离线烘到 `assets/` 并随资产加载。
+
+## 2026-11-20 — 探针改“只烘间接光” + SH9 空间平滑
+
+- CPU bake 的 `radiance` 增加 `indirectOnly`：探针烘焙在首个漫反射命中跳过直接光，
+  只累计后续弹射；运行时 RT shader 保留直接光，再加探针间接（`albedo/π × E`）。
+- 烘焙后对 SH9 做 3×3×3 盒式平滑，压掉逐探针烘焙噪声（块状色斑消失，画面变软）。
+- 结果：`CORNELL_PROBES=1` 的 point 画面干净、直接光保留；7200 探针/8×8×16 约 9.7s。
+- 默认路径（无 `CORNELL_PROBES`）不受影响；`CORNELL_PROBES_CONST=1` 仅调试用。
+
+## 2026-11-20 — 探针烘焙 2a+2b 原型（CPU bake + SSBO + RT shader 采样）
+
+- 新增 `cornellProbeBake.*`：逐探针 6 面 CPU 路径追踪 + `shProjectCubemap` 投 SH9；
+  网格 20×18×20（0.275m）、8×8 面、16spp，7200 探针约 11s。
+- `gpuRtUploadProbes`：SH9 上传为 SSBO（7200×36 float）+ 48B probe UBO；
+  两个 history descriptor set 都写 binding 11/12。
+- `gn_cornell_rt.comp` / `gn_cornell_rq.comp`：首个漫反射命中查探针 SH9，
+  加 `albedo/π × E` 后跳过第 2/3 次弹射；金属保留 1 次反射。
+- 开关 `CORNELL_PROBES=1`，默认关闭；llvmpipe 下 bake/upload/渲染通过。
+- 质量警告：当前 7200 探针画面偏软、有块状色斑；SH9 低频 + 全量烘焙直接光 + 探针采样
+  噪声，尚未达到游戏级；后续走 DDGI/深度权重/离线缓存。启动 bake 11s 仅实验用。
+
+## 2026-11-20 — 光追预览时域重投影 + history（移动档去麻点）
+
+按“游戏式”方案给 Cornell RT 预览加了相机-only 时域重投影：
+
+- RT shader 输出主命中点，按上一帧相机基重投影到上一帧屏幕；双 history 缓冲
+  （color vec4 + depth float，ping-pong）与 2 个 descriptor set。
+- 时域混合：静止 `alpha=1/(count+1)` 累积（到 1024 停）；移动 `alpha=0.15`；
+  用主命中深度拒绝 disocclusion；首帧/换光照 history 无效则 `alpha=1`。
+- 移动档样本数 4→16（HW RT 4→8）；llvmpipe 实测移动画面不再有 4spp 麻点，
+  静止仍累积到 1024，`rt` 仍 ~0.1ms、readback/upload ~0.1ms。
+- 测试入口：`CORNELL_AUTO_MOVE=1`（每帧转一点相机）、`CORNELL_HW_RT=1`
+  （配合 `CORNELL_RT_CAPTURE` 抓 HW 路径）。
+- 验证：`make shaders` 45/0；`make cornellBox`；llvmpipe 静止/移动/HW 三组窗口截图；
+  无真机 GPU 移动档 FPS 实测。
+
+## 2026-11-20 — 相机静止判定 epsilon + host cached 内存（readback/upload 3ms → ~0.15ms）
+
+真机 profile：`frame=16.00ms fps=62.5 rt=3.19ms (readback=3.00) upload=3.08ms spp=6 accum=4`。
+两个问题：
+
+- **accum=4**：`cameraChanged` 用 `memcmp` 精确比较，相机静止时 cCAMERA 每帧重算的浮点末位抖动
+  被误判为移动，累积永远 reset。改为逐分量 epsilon（1e-5）。
+- **readback/upload ~3ms**：1MB host-visible buffer 未优先 `HOST_CACHED`。`createVkBuffer`
+  与 `CreateBuf` 增加 `preferCached`，RT 输出缓冲与上传 staging 使用 cached 内存。
+
+llvmpipe 复测（point/静止）：
+`rt=0.12ms (readback=0.15) upload=0.14ms spp=16 accum=932` → `accum=1028` 后
+`rt=0 upload=0`（收敛停止），`frame=16.00ms/fps=62.5` 仍是 FIFO 上限。
+真机需用 `GN_VSYNC=0` 复测 present mode 与 readback/upload；cached 内存在独显上可能改变
+GPU 写 host 内存的代价，需以真机数据为准。
+
+## 2026-11-20 — 无 GPU 会话下的运行时验证入口（llvmpipe + Wayland 截图）
+
+- `tests/cornellBox` 新增测试用环境变量：
+  - `CORNELL_RT_CAPTURE=1`：启动即进 GPU RT 预览，第 8 帧 F12 截图，第 12 帧退出；
+  - `CORNELL_RT_HOLD=1`：截图后不退出，供外部 `grim` 抓窗口；
+  - `CORNELL_LIGHT=point`：启动即切 point 光照（默认 sun）。
+- 用 `.local/probes/lvp_icd.json`（Mesa llvmpipe）实际跑通：
+  `swapchain format=50 (sRGB)`、point 模式窗口曝光正常（不再纯白）、HUD 可读、
+  `DataFill` 持久缓存下纹理显示正常；llvmpipe 只提供 `FIFO`，不能代表真机 FPS/upload。
+- 验证命令见 `docs/CORNELL_RT_EXPOSURE_FIX.md` §9。
+
+## 2026-11-20 — `DataFill` 持久上传缓存（去掉每调用 Vulkan 对象分配）
+
+- 新增 `src/graphics/_Vulkan/vkImageUpload.cpp`：复用一条 host-visible staging buffer、
+  一个专用 command pool / command buffer / fence；`BeginImageUpload` 返回映射写指针，
+  `EndImageUpload` 记录 layout barrier + copy + submit + wait。
+- `sIMAGE::DataFill` 的子区域更新与首次创建两条路径都改用它，去掉每次调用的
+  `CreateBuf` / `vkAllocateCommandBuffers` / `vkCreateFence` / `vkDestroy*`；同步语义与
+  `UNDEFINED/SHADER_READ_ONLY → TRANSFER_DST → SHADER_READ_ONLY` 的 layout 转换不变。
+- `GN_VkShutdown` 调用 `DestroyImageUploadCache`（在 `vkDeviceWaitIdle` 之后）。
+- 验证：`make -j8` / `make cornellBox` / `make unit`（396/0）/ lint 0；本会话无 GPU，
+  上传耗时未实测，预期减少的是驱动对象分配开销，不是 copy 带宽。
+
+## 2026-11-20 — `GN_VSYNC=0` 交换链 present mode 测量开关
+
+- `vkDevice.cpp` 新增 `ChoosePresentMode`：缺省/`GN_VSYNC=1` 仍为 `FIFO`；`GN_VSYNC=0` 优先
+  `IMMEDIATE`（真正不锁刷新率，可能撕裂），不支持时退回 `MAILBOX`，再退回 `FIFO`。
+- 两处交换链创建（初始化 / resize）都走该函数，并在启动日志打印 `present mode=N`。
+- 目的：先确认 60fps 是否是 FIFO 上限，再决定是否投入上传/光追优化。
+- 验证：`make -j8` 通过；`lintCodeModularity`（GN_Vk.cpp / vkDevice.cpp / vkInternal.h）0 违规；
+  本会话无 GPU，未实测 present mode 支持情况。
+
+## 2026-11-20 — imo_chan 单角色场景程序（glTF 资产 + CPU 蒙皮烘焙）
+
+新增 `tests/imoScene/`：从 Unity 提取资源 `models/imo_chan/imo_chan.fbx` 建立可运行场景
+（角色导入姿势 + 地面 + 天空盒 + 方向光/补光 + 轨道相机），并新增资产转换入口。
+
+- **资产管线**：`tools/assetconvert/fbx2glb.py`（Blender 无头）：FBX → GLB，保留 skin/贴图、
+  不导动画/Draco；`make imoSceneAsset` 调它，输出到 `.local/imoScene/imo_chan.glb`（13.8 MB）。
+- **CPU 蒙皮烘焙**：GLB skin 有 1797 关节（>128 UBO 上限），场景只显示导入姿势，故用
+  `sampleLocalPose`/`buildWorld`/`computeSkinPalette` 四权重混合烘焙进顶点，再走普通 `cMODEL` PBR 路径。
+- **材质 alpha 重判**：Blender 导出的 26 个材质中 25 个标成 BLEND；按贴图 alpha 分布重判为
+  OPAQUE 18 / MASK 7 / BLEND 1（`Toumei`），避免头发整片进入网格级透明排序。
+- **重定心**：整体平移到脚底 y=0、xz 中心为原点；相机默认正面 +Z、距离 = 高度 × 2.2。
+- **操作**：左/右键旋转、滚轮缩放、中键平移、方向键/JL 旋转、R 重置。
+- **验证**：`make imoScene` 编译通过；真实 `buildModelFromGltf` 代码路径的 CPU 探针给出
+  meshes=60 / verts=129951 / tris=193318 / height=1.851 / zeroWeight=0 / badIndex=0 / nanVertex=0；
+  `lintCodeModularity`（tests/imoScene、tools/assetconvert）0 违规 0 告警。
+  **本会话无 GPU（/dev/dri 缺失），画面未运行验证**——需在含 Vulkan 设备的机器上跑
+  `LD_LIBRARY_PATH=. ./build/imoScene` 确认。
+
+## 2026-11-20（续·收口） — imoScene 定稿：Clothes_imo_chan 为唯一正确模型
+
+- 真机确认：`clothes_imo_chan` 显示正确；`imo_chan` 根导出的 GLB 错误（身体是 inactive 的 kemo 变体，
+  衣物与身体不匹配：胸穿模、缺腿），已从本机资产目录删除，README 标注废弃。
+- 默认模型/默认隐藏/`make imoSceneAsset` 全部指向 `models/Clothes_imo_chan`；
+  本任务场景侧收口。重建资产命令：`make imoSceneAsset && make imoScene`。
+
+## 2026-11-20（续） — imoScene：改用 Clothes_imo_chan + 默认隐藏 inactive 变体
+
+- 取证：游戏 `_Data` 里 `imo_chan`/`Clothes_imo_chan` 两个根的 `kemo_Body` 都是 `m_IsActive=False`
+  （裸体变体，mesh `Body (merged).baked.001`，5047 顶点）；提取管线只按子树收集 SMR、未看 active，
+  所以把 kemo 身体也导出了，表现为“胸穿透衣服/身体实体混乱”。
+- 修法：场景默认模型切到 `Clothes_imo_chan`（穿好衣服的根：`Clo_T_Shatu`/`Clo_Jazi_Uwagi`/
+  `Clo_Zubon_Mat`/`Clo_Sera_top`/`Clo_Sukart_Mat` + `Clo_Body_00_SKIN`），默认 `IMO_SCENE_HIDE=Kemo_Body,Jirai`。
+- 资产：`make imoSceneAsset` 默认把 `models/Clothes_imo_chan/Clothes_imo_chan.fbx` 转成
+  `.local/imoScene/clothes_imo_chan.glb`（13,304,088 B；40 网格 / 102,625 顶点 / 32 材质）。
+- 验证：`IMO_SCENE_INSPECT=1` 默认加载 43 网格 / 95,085 顶点 / 过滤 6 个网格 / 高 1.624 m；
+  Blender CPU 渲染确认去掉 kemo 身体后是完整穿衣角色（`.local/imoScene/render_clothes_nokemo.png`）。
+  真机画面待复验。
+- 旁注：`/run/media/.../游戏/.unity-extract/pipeline/characterExport.py` 已加 active 过滤（备份 .bak），
+  后续重提取会跳过 inactive 对象；该补丁在外部磁盘、不在本仓库。
+
+## 2026-11-20（续） — imoScene：修正人体贴图错绑（Body_SKIN → ImoBody 皮肤图集）
+
+- 现象：画面正常后人体仍“不现实”——躯干/四肢按 MASK 被裁掉，只剩帽子、头发、靴子。
+- 根因：提取出的 FBX 把 `N00_000_00_Body_00_SKIN` 绑到了内衣贴图 `pan_ichigo_Pink_P_524.png`
+  （97.6% 透明背景、无皮肤色）；同目录真正的 `textures/ImoBody_NL_260428_268.png` 未被任何材质引用。
+- 证据：用 Body_SKIN 网格 UV 采样 ImoBody 图集得 alpha 覆盖率 100%、RGB≈(240,211,200) 正常肤色；
+  采样错绑的内衣图则 alpha≈0/黑。
+- 修复：`tools/assetconvert/fbx2glb.py` 在导出前把 Body_SKIN 材质的 TEX_IMAGE 节点改绑 ImoBody 图集
+  （找不到时告警并保持原样）。GLB 重新生成（14,529,228 B），Body_SKIN 材质 alpha 变 OPAQUE。
+- 验证：`make imoSceneAsset` 打印 `FBX2GLB remap: Body_00_SKIN -> ImoBody_NL_260428_268.png (nodes=2)`；
+  `IMO_SCENE_INSPECT=1` 通过；`make imoScene` 0 error；lint 0。真机画面待复验。
+
+## 2026-11-20（续） — 修复：PBR 每 draw 改写同一描述符集，所有网格采样同一贴图
+
+- 现象：imoScene 真机画面整身呈现同一张黑白贴图图案；单独调光照/alpha 都无法解释。
+- 根因：`GN_VkDraw3DPBR` 单帧内对同一个 `GN_Vk.descriptorSetPBR` 反复 `vkUpdateDescriptorSets`（albedo/normal）
+  再 `vkCmdBindDescriptorSets`；command buffer 在提交后才执行，GPU 读到的是最后一次写入 ⇒ 所有网格都用最后一张贴图。
+- 修复（`src/graphics/_Vulkan/vk3dForward.cpp`）：按 (albedo, normal) 纹理组合缓存独立描述符集
+  （pool 分配、数量≈贴图数）；创建与每个 3D pass 开始时，用 `vkUpdateDescriptorSets` 的 descriptor copy
+  从规范 set 同步 12 个静态绑定（场景/光源/阴影/天空盒/雾/GI/LUT），再覆盖 binding 1/3；draw 时绑定对应 set。
+- 验证：`make -j4` 0 error；`make imoScene` 0 error；`IMO_SCENE_INSPECT=1` 通过。**真机画面待复验**。
+
+## 2026-11-20（续） — imoScene：二值 alpha 走 MASK、光照收敛、网格过滤
+
+- 真机截图（第二次）显示角色像半透明鬼影、多层服装叠在一起：全 `BLEND` 路径深度写关 + 网格级排序，
+  内层衣物会透过外层；同时太阳 1.4 + 环境光 + 补光过曝。
+- alpha：按贴图统计分流——无 alpha → 源模式（`OPAQUE`）、半透明占比 >30%（`Toumei`）→ `BLEND`、
+  其余（二值镂空）→ `MASK 0.5`。Blender `CLIP` 与 `BLEND` 渲染同一 GLB 结果一致（`render_clip.png`）。
+- 光照：环境光 0.32→0.12、太阳 1.4→0.9、去掉补光点光源。
+- 新增 `IMO_SCENE_HIDE` / `IMO_SCENE_SHOW`（网格名子串）与 `IMO_SCENE_LIST=1` 清单，用于隐藏特效网格
+  （如 `tama` 魔法球）或重复服装。
+- 验证：`make imoScene` 0 error；`IMO_SCENE_INSPECT=1` 60 网格；`IMO_SCENE_HIDE=tama,PleatedMask.001`
+  过滤后 41 网格；lint 0 违规 0 告警。真机画面待复验。
+
+## 2026-11-20（续） — imoScene 材质 alpha 改为跟随 glTF（修角色只剩头发/帽子）
+
+- 现象：真机运行场景不再死机（上一条缓冲延迟释放修复生效），但角色躯干/衣服被裁掉，只剩头发、帽子和靴子。
+- 原因：`imoSceneConvert` 曾按贴图 alpha 统计把材质重判为 `MASK`（cutoff 0.5）；本资产贴图 alpha 在衣料外侧为 0、
+  衣料本体为 1，重判后大面积 discard。
+- 证据：Blender + Cycles 直接渲染同一份 GLB（按 glTF 的 `BLEND`）得到**完整角色**（`.local/imoScene/render_gltf.png`）；
+  强制 `OPAQUE` 反而出现黑色补丁（`render_opaque.png`）。
+- 修复：材质直接采用 glTF `alphaMode`，贴图 alpha 统计只留作诊断字段。
+- 验证：`make imoScene` 0 error；`IMO_SCENE_INSPECT=1` 通过；`lintCodeModularity tests/imoScene` 0 违规 0 告警。
+  真机画面待用户复验（引擎侧首次运行已不再触发 GPU reset）。
+
+## 2026-11-20（续） — 修复：3D 动态缓冲扩容释放了同帧命令仍引用的显存（imoScene 首帧 GPU 页错误 → 桌面崩溃）
+
+- 现象：`LD_LIBRARY_PATH=. ./build/imoScene` 启动后整机桌面退出；`journalctl -b -1 -k` 显示
+  `amdgpu [gfxhub] page fault … Process imoScene`（连续 7 个 4KB 页，`Faulty UTCL2 client ID: GE1`，只读）→
+  `ring gfx_0.0.0 timeout` → GPU reset → niri SIGABRT（Mesa EGL 线程 abort）。
+- 根因：`Ensure3DBufferCapacity` 在**同帧已有 draw 命令绑定旧 `vertexBuffer3D`/`indexBuffer3D`** 时，
+  直接 `vkDestroyBuffer` + `vkFreeMemory` 后重建；首帧 60 个网格触发多次 2× 扩容，命令提交时 GPU 读到已释放缓冲 → 页错误。
+- 修复：扩容产生的旧缓冲先进入退休表（`Retire3DBuffer`，`src/graphics/_Vulkan/vk3dShutdown.cpp`），
+  由 `ReleaseRetired3DBuffers()` 在后续 3D pass（`GN_VkBegin3DPass` / `…PBR` / `…Deferred` / `GN_VkShadowPassBegin`）
+  延迟释放；`GN_VkShutdown3D` 兜底释放。
+- 验证：`make -j4` 0 error；`make imoScene` 0 error；`IMO_SCENE_INSPECT=1` 通过（60 网格 / 129,951 顶点）。
+  **真机画面未验证**：开发环境无 `/dev/dri`，且用户要求不再直接启动；需在有 GPU 的机器按 README 的安全配方复验。
+
+## 2026-11-20（续） — imoScene 安全诊断入口
+
+- 新增 `IMO_SCENE_INSPECT=1`：只走 CPU 转换并退出（不建窗口、不初始化 Vulkan），用于在疑似驱动/桌面不稳的机器上安全验证资产路径。
+- 新增二分开关 `IMO_SCENE_NO_TEXTURES=1`（跳过贴图解码/上传）与 `IMO_SCENE_MAX_MESHES=N`（只上传前 N 个网格）。
+- 启动进度改为 stderr 无缓冲输出（stdout 同步关缓冲）：`AppInit: 读取/转换 → GPU 上传 → 首帧: 3D pass → 首帧: 录制完成`，
+  便于在整机死机前定位卡点（此前只提示「启动即桌面退出」，无法区分引擎初始化/贴图上传/首帧/present）。
+- 背景：真机运行 `./build/imoScene` 出现桌面退出/死机，本机无 `/dev/dri` 无法复现；已暂停任何窗口启动，
+  只保留编译与 `IMO_SCENE_INSPECT` 自检验证。
+
+## 2026-11-20 — Cornell 点光过曝 / RT 图像二次 sRGB 编码修复
+
+针对 HW RT 预览截图（point 模式）的过曝与 HUD 低对比度：
+
+- **点光强度 14 → 3**：`tests/cornellBox/cornellCpuRt.cpp`、`assets/shaders/gn_cornell_rt.comp`、`assets/shaders/gn_cornell_rq.comp`、`tests/cornellBox/cornellScene.cpp` 四路一致。CPU 参考（pose 0, 640×400, 8 spp）均值从 236 降到 194，与 sun 模式（197）一致；金属球在 CPU 参考里是正常的镜面反射（红/绿墙 + 白色高光），不是几何缺陷。
+- **RT 图像 sRGB 上传**：`sIMAGE` 增加 `vkSrgb`；`DataFill` / `CreateEmptyToData` 在交换链为 sRGB 时用 `VK_FORMAT_R8G8B8A8_SRGB` 创建 RT 图像。2D 采样由硬件解码为线性，再输出到 sRGB 交换链，避免「gamma 字节 → UNORM 采样 → sRGB 再编码」的二次编码；非 sRGB 交换链保持 UNORM 直通。`GN_VkSwapchainIsSrgb()` 暴露格式判断。
+- **HUD 对比度**：`cornellHud.cpp` 每行加深色阴影再画主色，过曝/浅色背景下仍可读。
+- 验证：`make shaders` 45 个 0 错误；`make -j8` 重建 `libGN_mini.so`；`make cornellBox` / `cornellGpuRtProbe` / `cornellHwRtProbe` 通过；`lintCodeModularity`（改动文件）0 违规。本会话无 GPU，窗口效果未实测；以 CPU 参考 PNG 与静态格式检查为准。
+
+## 2026-11-20 — Cornell Box 光追预览 Stage 0/1：帧统计、自适应 spp、收敛即停、单帧重叠
+
+范围仅 `tests/cornellBox/`，不改引擎与 shader。
+
+- `cornellGpuRt` 增加 `sGpuRtStats`（submit / wait / readback / 累积样本 / 帧序号）、`gpuRtCameraMoved`、`gpuRtCollect` / `gpuRtSubmit`。交互路径改为 collect（等上一帧）→ 上传纹理 → submit（本帧），不再提交后立刻 fence 等待；同步 `renderGpuRt` 保留给一次性自检。
+- 自适应样本：相机移动 4 spp、静止 16 spp；静止累积到 `CORNELL_RT_TARGET`（默认 1024）后停止 dispatch 与回读。
+- 只有新帧序号才 `DataFill`；收敛后不再每帧上传 640×400 纹理。
+- HUD 增加 FPS / 帧时间 / RT 等待 / 上传 / spp；`CORNELL_PROFILE=1` 每 60 帧打印平均耗时与累积样本。
+- 验证：`make cornellBox`、`make cornellGpuRtProbe`、`make cornellHwRtProbe` 编译通过；`cornellGpuRtProbe` 无设备时 SKIP；`lintCodeModularity`（tests/cornellBox）0 违规。本会话无 GPU，FPS 未实测。
+
+## 2026-11-03（晚） — 着色器审计后的 P0/P1 修复：SSGI 参数链、默认法线、TBN、sRGB、SSGI/SSR/PCSS
+
+依据 `docs/SHADER_AUDIT_2026-11-03.md` 的 Phase 0/1 与低风险 P2 实施；不改变公开函数/管线接口。`sPOST_UBO` 的保留字段新增 `srgbEncode` 别名（旧名 `pad1` 仍可编译）。
+
+**P0**
+- **SSGI 参数链**：`GN_VkSetSsgiStrength` 现在同时写 GI UBO `envParams[3]`（pass 开关/合成权重）与 `sSSGI_UBO.params[0]`（shader 开关位）；此前 shader 永远 early-out 输出黑色，开启 SSGI 反而用黑色 `mix` 掉 SH9 漫反射。
+  `src/graphics/_Vulkan/vkGi.cpp`、`vkSsgi.cpp`、`vkInternal.h`。
+- **默认法线**：`gn3d_gbuffer.frag` / `gn3d_pbr.frag` 把纯白 `(1,1,1)` normal 采样视为“无 normal map”（默认 1×1 白图不再被解码成 45° 伪法线）。
+- **TBN 退化**：`gn3d_gbuffer.vert` / `gn3d_pbr.vert` 改为“先投影、再检查退化”，零切线/切线∥法线/零法线都有回退，不再产生 NaN；顺带对零法线兜底。
+
+**P1 / 低风险 P2**
+- 交换链优先选择 8-bit sRGB 格式；非 sRGB 格式由 `gn3d_composite.frag` 的 `srgbEncode` 分支显式做精确 sRGB 编码，`sPOST_UBO.pad1` 改为 `srgbEncode`（`GN_Vk.cpp`、`vkPostProcess.cpp`、`postParams.*`）。
+- 法线改用逆转置矩阵（`gn3d_gbuffer.vert` / `gn3d_pbr.vert` / `gn3d.vert` / `gn3d_skinned*.vert`）；均匀/非均匀缩放都正确。
+- SSGI 的 G-Buffer 深度/法线/albedo 改用独立 NEAREST sampler（半分辨率 pass 不再跨边缘线性混合）。
+- SSR：`textureLod` 替换循环内 `texture`；`roughness >= 0.6` 早退；命中色 `/π`。
+- PCSS：前向 PBR 在 `NdotL <= 0` 时于阴影之前早退；延迟路径因保留 wrap diffuse 不做该早退；点/聚光使用 `attenuation.w` range 早退；PCSS 采样从 16 blocker + 16 PCF 降为 **12 + 8**（待真机 A/B，噪点明显时升回 12/12）。
+- SSGI 的 `params.y` 现在真正控制步数（1..16，默认 8），不再被忽略；为后续半分辨率降步数/时域调参留出口。
+- 天空盒反向 `smoothstep` 改为等价的正向写法；云块 slab 求交对轴对齐射线做 0 分量保护；sky-view compute 用 `textureLod`。
+- `GN_VkReadBack` 按 swapchain 格式读取：RGBA16F 走 half→8-bit 量化，B8G8R8A8 交换链重排为 RGBA；不再固定 4 B/px 截断/错色。
+- PBR 片元把 albedo/normal 采样提到 `discard` 之前并缓存，消除 discard 后的隐式 LOD 未定义与重复采样。
+- 延迟光照 LightUBO 描述符 range 1024→`sizeof(sLIGHT_UBO)`（976），消除越界描述符。
+
+**验证**
+- `make shaders`：45 个；`spirv-val`：45/45。
+- `make unit` / `./build/unit_tests`：396 cases / 0 failed。
+- `lintCodeModularity`（改动文件）：0 违规 / 0 告警。
+- 本会话无 GPU（`/dev/dri` 不存在），`gpuCheck` 与桌面画质复验未执行。Phase 2 中 PCSS 降 tap/SSGI 步数参数/readback 已落地；SSGI 时域、探针/AP 降采样、G-Buffer 打包与 Phase 3 ray-query 仍按审计报告后续推进。
+
+## 2026-11-01（日·晚） — 云改为独立立方体云块；删除两条旧云路径；雾/降水缺陷修复
+
+用户拍板：云不再是"一整层盖住天空"，而是世界固定的一组独立立方体云块，雨雪从各自云块底面落下。
+
+**新增（L5b 云块）**
+- `src/graphics/_Vulkan/vkCloudCube.cpp` + `assets/shaders/gn3d_cloud_cube.vert|frag`：
+  36 顶点 × N 实例（`gl_InstanceIndex`）、无顶点缓冲。**方块只是云的包围盒（范围）**：
+  顶点着色器反转绕序 + CULL_BACK 只画盒子背面当占位，片元用射线-盒求交在盒内 raymarch
+  三维噪声密度，并在盒内边界把密度收到 0 ⇒ 画面上看不到盒子，轮廓由噪声团块决定。
+  预乘 alpha、深度测试开/写关、动态 viewport（resize 不重建）、上限 16 块；UBO 656 B 与着色器逐字段一致。
+- 查看器：16 块世界固定云块（环带 300–1100 m、中心高 200–300 m、半边长 28–50 m、固定种子 20261101），
+  按天气覆盖率的**秩**决定显示数量（CLEAR 2–3 块、STORM 16 块），随风漂移并 wrap。
+- 降水：每块云一个雨/雪发射器（16×2 套 `cPARTICLE_SYSTEM`），发射面 = 云块底面，
+  回收盒 = 该云正下方整根柱；绘制时按类型合并成一次提交（降水模块只有 4 个顶点缓冲槽位）。
+- 远平面下限改为 `CLOUD_FAR_PLANE=1400 m`（原 300+2×256 只够旧 300 m 云层）。
+- **形状迭代（同日）**：密度改为「盒内接椭球径向衰减 × 方向噪声半径 R」，R<1 保证不碰盒面
+  ⇒ 彻底消除"方块感"；随后加入**平底**（全场景云底 `aBaseAltitude=230 m`，30 m 内起坡，
+  降水也从可见云底而不是盒底开始）与**成簇**（10 朵云 = 每朵 2–3 个重叠盒子，密度只依赖世界坐标、
+  不带每盒随机相位 ⇒ 同簇成员叠成一朵）；云块数上限 16→32（UBO 1168 B），显示按簇的秩。
+- **天气联动（同日）**：新增 `aOvercast`（rain/snow 0.85 + fog 0.35 + coverage 0.35，钳到 0..1）
+  传给云着色器压暗压灰云体，并按覆盖率放大云块（0.85×..1.30×）与密度
+  ⇒ CLEAR 1–2 朵白亮小云、RAIN/STORM 9–10 朵满天乌云。
+- **数量与云盖（同日收尾）**：实例上限 32→**128**、云朵 10→**40**（每朵 2–3 盒，簇半径 50–95 m、
+  环带 200–900 m）⇒ 雨天 36 朵/100+ 盒；新增**云盖 deck**（覆盖全天空的大盒子，负半边长标记，
+  只步进云底→云顶 420 m 薄板）；远平面 1400→**6000**（否则云盖背面 4.8 km 被裁）；
+  降水改为只有"每簇发射器"建粒子系统 + 最近 6 个发射（容量 256），不再随盒数膨胀。
+- **天空阴天化**：`gn3d_skybox.frag` 用 `sunIntensity` 作阴天代理（×1.4）把天空压向灰色渐变，
+  太阳圆盘改**平方衰减** ⇒ 阴雨时看不到太阳；否则云铺满了仍读作晴天。
+
+**删除（旧云路径与随之失效的代码）**
+- 体积云：`vkVolumetricCloud.cpp`、`gn3d_cloud_vol.*`、`cloudNoise.h/.cpp`、`sCLOUD_UBO`（208 B）、
+  `GN_VkSetVolumetricClouds/GetVolumetricClouds/DrawVolumetricClouds/VolumetricCloudReady`、
+  `init3DVolumetricCloud/destroy3DVolumetricCloud`、`tests/unit/testCloudNoise.cpp`（10 用例）、
+  gpuCheck `3d.volcloud` 用例。
+- billboard 中景云：`vkCloud.cpp`、`gn3d_cloud.*`、`sCLOUD_DRAW_PARAMS`、`GN_VkDrawCloud/CloudDestroy`、
+  `recreateCloudPipeline`、gpuCheck `3d.cloud` 用例、`gpuCheckCloud.h/.cpp`。
+- 查看器死代码：`drawClouds`、`gCloudLayerEnabled`、`CLOUD_LAYER_HEIGHT/CLOUD_TILE_SIZE/
+  CLOUD_TILES_PER_AXIS/CLOUD_NEAR_FADE`、`PRECIP_SPAWN_HALF_XZ/PRECIP_COLUMN_HEIGHT`（降水柱已改为云块底面）。
+
+**缺陷修复**
+- 空气透视（AP）完全绕过 `fogParams.x`：默认 `aAtmosphere2.w=1` 时 FOG/STORM 的雾密度不生效
+  （AP 的物理散射在 1 km 视距只有 ~1e-2）。现改为「AP 只做远处大气辉光，指数天气雾始终叠加」
+  （`gn3d_pbr.frag` / `gn3d_deferred_light.frag`）。
+- 体积云（已删）此前另修的 3 处一并记录：方向空间噪声导致云退化成 2D 剪影、太阳自阴影单点采样恒暗、
+  march 分支内隐式 LOD 未定义 ⇒ 改用 `textureLod`。
+
+**验证**：`make shaders` 43 个全绿；`make mmdViewer` 构建通过；`make unit` 396 用例 / 0 失败；
+`make gpuCheck` 编译通过（本机无 Vulkan 设备 ⇒ `[SKIP] gpu.init`，未跑断言）；画面由用户桌面验收。
+
+## 2026-11-01（日·凌晨） — L5 云六轮：按用户参考着色器重写密度/光照（方向空间噪声 + 覆盖阈值 + 朝阳透射率）
+
+用户给出参考着色器（球壳云层 demo）后重写 `gn3d_cloud_vol.frag` 的云模型：
+
+- **噪声改为方向空间采样**：`n = normalize(p - planetCenter)`，`uv = n*2 + windOffset`；
+  不再用世界坐标 × 尺度（世界空间平铺会在远处重复出接缝/规则纹理）。
+- **覆盖率阈值**（参考 `cloud()`）：`low = mix(0.62,0.28,coverage)`、`high = low+0.20`，
+  `c = smoothstep(low,high,c0)`；高频侵蚀 `d = smoothstep(0.85-0.5c, 0.95, m)` ⇒ 云边界清晰、有团块/窟窿，
+  不再退化成整片雾/白板。
+- **光照**：朝太阳方向再采一次密度 `tl = exp(-3.5 * sunDensity)`，配色
+  `(1.45,1.20,1.05)*tl + (0.36,0.44,0.58)*(0.35+0.65*tl)`，乘 `day = smoothstep(-0.1,0.25,dot(n,sun))`
+  ⇒ 白云受光面 + 蓝灰背光面，体积明暗稳定（取代之前“多步 light march + ambient”那套，后者会把云压黑/拍平）。
+- 取消逐像素抖动（薄云麻点的来源）；步数 64；区间改为内球（云底）到外球（云顶）。
+- 契约 §3.2 全节同步为新模型。
+- 验收：`make` 0；`make unit` 406/0；`make shaders` 45 + 严格 45/45；`make mmdViewer` 通过；lint 0 违规。
+
+## 2026-11-01（日·凌晨） — L5 云五轮：去逐像素抖动（晴天麻点）+ 阴天不再“塌成白板”（406 cases / 0 failed）
+
+- **晴天麻点**：薄云上逐像素抖动（IGN/Bayer）会显形为网格/麻点。去掉逐像素抖动（`jitter=0.5`），
+  步数 48→**64** 补偿分层；抖动函数保留但不再参与采样。
+- **阴天“塌下来”**：`CLOUD_SIGMA` 0.02 让覆盖率 0.7+ 时几乎全不透明，整层变成白板。
+  降到 **0.012**，细节项权重 0.30→**0.55**（团块/侵蚀结构回来）；保留 Schneider 2015 的 Worley fBm 基形与 mip 链。
+- 验收：`make` 0；`make unit` 406/0；`make shaders` 45 + 严格 45/45；`make mmdViewer` 通过。
+
+## 2026-11-01（日·凌晨） — L5 云噪声按参考实现重做 + mip 链（修“接缝”/走样条纹；406 cases / 0 failed；无 GPU 运行验证）
+
+用户截图指出“噪声算法有问题、有接缝”，按 `docs/papers/pdf/schneider2015-volumetric-cloudscapes.pdf`（Schneider 2015,
+*Real-Time Volumetric Cloudscapes*, GPU Pro 7）的噪声构造重做：
+
+- **R 通道（云基形）**：原实现用**单频 Worley（8 胞）**去膨胀 Perlin；参考实现是先把 Worley 按标准 fBm 分层
+  （权重 0.625/0.25/0.125，频率 4/8/16 胞逐层 ×2），再用该 Worley fBm 去“膨胀” Perlin：
+  `R = worleyFbm + perlin*(1-worleyFbm)`。单频 Voronoi 的规则胞格正是规则纹理/接缝感的来源之一。
+- **G/B 通道**：保持参考的“Worley 单频、频率递增”（4 胞 / 8 胞），作为细节层。
+- **mip 链（真正修“接缝”的关键）**：3D 噪声 64³→1、weather map 128²→1 生成盒式平均 mip 链，
+  `mipmapMode=LINEAR`、`maxLod=mip 数−1`。此前 3D 噪声只有 1 级 mip，远处/掠射角采样频率远高于纹理分辨率，
+  产生规则走样条纹（看起来像噪声接缝）。上传改为逐 mip 的 `vkCmdCopyBufferToImage`。
+- 契约 §1/§2 同步（噪声构造依据 + 必须带 mip 链）。
+- **验收**：`make` 0；`make unit` = 406/0；`make shaders` = 45 + 严格 45/45；`make mmdViewer` 通过；
+  lint（`cloudNoise.cpp`、`vkVolumetricCloud.cpp`）0 违规。**桌面观感仍未验**（本机无 `/dev/dri`）。
+
+## 2026-11-01（日·凌晨） — L5 云四轮：地平线铺满（阴天观感）+ 去麻点 + 体积厚度（406 cases / 0 failed；无 GPU 运行验证）
+
+用户截图「完全不像是阴天」+「渲染面是平面、很多麻点」后的修正：
+
+- **不像阴天的根因**：云壳只在 12 km 内 march，近地平线的视线要 ~130 km 才升到云底 1400 m，
+  于是 12 km 截断后地平线附近没有云，出现一条水平的"云底边线"、下半屏是干净天空。
+  改为 **最远 120 km + 立方步长映射**（`t = t0 + span·u³`：近处密、远处疏），阴天云层铺到地平线；
+  远景淡出推迟到 25 km 起。
+- **阴天灰白**：环境/多次散射色不再用固定蓝 `CLOUD_AMBIENT`，改为 `mix(CLOUD_AMBIENT, 天空天顶色, 0.65)`
+  （查看器把 `out.sky.zenithColor` 填进 `aPlanet.yzw`），强度 0.35 → **0.60**，避免浓云只剩深蓝发黑。
+- **体积厚度**：云层 600 m → **1800 m（1400–3200 m）**、步数 32 → **48**；云底/云顶按 3D 噪声起伏 **±220 m**
+  （`CLOUD_BASE_WARP`），打散"贴图平面"感。
+- **麻点**：逐像素白噪声抖动 → 4×4 Bayer → **交错梯度噪声 IGN**（Bayer 在天空上会留下可辨的 4×4 网格纹；
+  IGN 低差异、无网格感）；细节权重 0.45 → **0.30**。
+- **更实的阴天**：`CLOUD_SIGMA` 0.01 → **0.02**；环境色再按整体覆盖率向灰白 `vec3(0.80,0.83,0.88)` 混 55%
+  （只看天顶色时阴天云仍偏蓝）；远景淡出起点 25 km → 30 km。
+- 叠层 `steps` 显示同步为 48/4。
+- **验收**：`make` 0；`make unit` = 406/0；`make shaders` = 45 + 严格 45/45；`make gpuCheck` 编译通过（无设备 SKIP）；
+  `make mmdViewer` 通过。**桌面观感仍未验**（本机无 `/dev/dri`）。
+
+## 2026-11-01（日·凌晨） — L5 云三轮修正：修复"天空全黑"根因（alpha 语义写反）+ 掠射角噪点（406 cases / 0 failed）
+
+用户第三/四张截图「天空全黑」的最终定位与修正：
+
+- **根因（alpha 语义写反）**：管线是 `src=ONE, dst=ONE_MINUS_SRC_ALPHA`，dst 因子用的是**源 alpha**，
+  所以 `dst' = C + dst×(1-a)` ⇒ **a 必须是不透明度 (1-透射率)**，无云处 a=0。
+  此前 shader 输出 `a = transmittance`（无云处 a=1）⇒ `dst'=0`，天空被涂黑。
+  修复：最终输出 `vec4(scatter, 1.0 - transmittance)`；7 处提前返回改回 `vec4(0)`（透明）。
+  期间曾错误地把提前返回改成 `vec4(0,0,0,1)`（更糟），由用户「按 X 关云天空就出现」的实验证实：
+  **天空盒本身正常，问题在云 pass 的 alpha**。
+- **"还是线"**：主 march 距离上限 25 km → **12 km**、远景淡出 12 km → **6 km**；
+  3D 噪声世界尺度 1/1800 → **1/4000**；配合球壳求交与 `horizonFade`。
+- **契约更正**：§2/§3.2 明确「alpha=不透明度」，提前返回写 `vec4(0)`（透明），并记录这次反向修正。
+- **天空兜底**：`gn3d_skybox.frag` LUT 采样为 0 时回落解析渐变；前向 `GN_VkBegin3DPass` 也接入 LUT 更新。
+- **验收**：`make` 0；`make unit` = 406/0；`make shaders` = 45 + 严格 45/45；`make gpuCheck` 编译通过（无设备 SKIP）；
+  `make mmdViewer` 通过。**桌面观感仍未验**（本机无 `/dev/dri`）。
+
+## 2026-11-01（日·凌晨） — L5 云二轮修正：球壳（曲面）+ 修黑云/黑天 + 去放射线噪点（406 cases / 0 failed；无 GPU 运行验证）
+
+用户第二张截图反馈「都是线了/随机数有问题、天空发黑、云像平面不像曲面」后的修正：
+
+- **黑云根因**：光照 march 步长是云层厚的 4×（`lightStepLen=4×thickness/steps`），浓云内部太阳透射率恒为 0 ⇒
+  云全黑；改为 **1.5×厚度**，并新增环境/多次散射近似项 `CLOUD_AMBIENT*0.35`、太阳散射亮度标定 `CLOUD_SUN_SCALE=3`。
+- **黑天**：sky-view LUT 辐亮度在 ACES+曝光 1 下偏暗；查看器 `sky.atmosphereIntensity` 标定 **2.5×**
+  （与云同一线性域，单点可调）。
+- **放射线/噪点**：平面 `y=const` 求交在掠射角会把 `t` 拉到数万米、32 步采样跳变；改为**球壳求交**
+  （`aPlanet.x` 地面半径，与 L4 同源）、主 march 距离钳到 **25 km**、12 km 起远景淡出、并乘
+  `horizonFade=smoothstep(0.01,0.08,dir.y)`；密度按「相对地面高度」判层。
+- **曲面**：云层由水平平板改为随行星弯曲的**球壳**（`raySphere`），观感不再是平板。
+- **UBO**：`sCLOUD_UBO` 192→**208 B**（新增 `aPlanet`），C++/GLSL/查看器/gpuCheck 同步。
+- **验收**：`make` 0；`make unit` = 406/0；`make shaders` = 45 + 严格 45/45；`make gpuCheck` 编译通过（无设备 SKIP）；
+  `make mmdViewer` 通过。**桌面观感/性能仍未验**（本机无 `/dev/dri`）。
+
+## 2026-10-31（日·凌晨） — L5 云观感修正：单层薄平面 + 慢漂移 + 接入天气 + 替换旧云（406 cases / 0 failed；无 GPU 运行验证）
+
+用户截图反馈「云速度太快、想是一个平面而且很密、没有接入天气系统、没有替换旧云」后的修正：
+
+- **速度**：抖动由「逐帧换抖动图」改为**只与像素有关的静态 hash**（原来每帧换 pattern 让整片云"沸腾"，
+  看着像高速移动）；云漂移时间再 ×0.25（`CLOUD_DRIFT_TIME_SCALE`），风仍取天气值。
+- **平面且更密**：默认改为**单层薄平面**（`aLayer0` 1600–2200 m；`aLayer1/2` 覆盖率 0，多层参数保留），
+  覆盖率 remap 改 `smoothstep(1-cov-0.05, 1-cov+edge)`，`edge` 由天气**云锐度**控制（0.34→0.16），
+  消光 `CLOUD_SIGMA` 0.02→0.01，密度倍率随覆盖率 `0.55+0.55×coverage`。
+- **接入天气**：覆盖率(`cloudCoverage`)、锐度(`cloudSharpness`)、太阳方向/强度、风全部逐帧来自 `WeatherOutput`；
+  1–6 号天气预设切换会直接改变云的稀疏/满云与云形边缘。
+- **替换旧云**：`gn3d_skybox.frag` 删除 FBM 云块（连带 hash/valueNoise/fbm 函数），天空只剩大气/LUT 基色 + 太阳；
+  查看器不再提交 billboard 中景云（`drawClouds` 保留但无调用点、`C` 键停用）；体积云默认开启（`X` 键可整体关闭）。
+- **验收**：`make` 0；`make unit` = 406/0；`make shaders` = 45 + 严格 45/45；`make gpuCheck` 编译通过（无设备 SKIP）；
+  `make mmdViewer` 通过；lint 改动文件 0 新增违规。**桌面观感/性能仍未验**（本机无 `/dev/dri`）。
+
+## 2026-10-31（六·深夜） — L5 体积云：多层 raymarch（406 cases / 0 failed；无 GPU 运行验证）
+
+- **决策变更**：用户拍板推翻 `SKY_WEATHER_PLAN.md` 决策 8（云=FBM+billboard、不做 raymarch）；体积云为新路径，
+  旧天空 FBM 云与 billboard 云保留为回退（`X` 键，默认关）。文档已同步 `SKY_WEATHER_PLAN.md` 与 `LIGHTING_PLAN.md` §4.7。
+- **数据层**：新增 `src/graphics/cloudNoise.h/.cpp`（纯 CPU）——64³ RGBA8 周期 Perlin-Worley 噪声
+  （R=Perlin+Worley 混合、G/B=低/高频 Worley、A=255，实测 102 ms）+ 128² RG8 weather map；`tests/unit/testCloudNoise.cpp` 10 用例。
+- **渲染**：新增 `assets/shaders/gn3d_cloud_vol.vert/frag`——全屏三角形逐像素 raymarch（48 步）、三层
+  （层云 700–1400 m / 积云 1500–3200 m / 卷云 6200–7000 m，各自 base/top/coverage/density）、
+  逐像素 hash 抖动、4 步光照 march、Beer-Lambert + 粉末 + 归一化 HG(0.6)、预乘 alpha 输出；
+  `dir.y<=0` 不画。**v1 偏差**：全分辨率（未做半分辨率 upsample）、无时域重投影（L2b 未实现）、无云影——已登记为后续项。
+- **管线**：新增 `src/graphics/_Vulkan/vkVolumetricCloud.cpp`——3D 噪声/weather 纹理上传（staging + 屏障）、
+  192 B UBO、描述符（0=UBO/1=sampler3D/2=sampler2D）、预乘混合全屏管线（`renderPass3D`、MSAA 对齐）；
+  3D pass 内天空盒之后绘制（前景几何随后自然覆盖）；`GN_VkSetVolumetricClouds/Get/Draw/Ready` 已入 `GN_Vk.h`。
+- **集成**：查看器每帧由天气派生三层参数、`invViewProj` 反投影；体积云开启时天空 FBM 云自动关闭；
+  `X` 键开关、叠层显示 `clouds vol/layers/coverage`；`gpuCheck 3d.volcloud`（开/关同一视角中心像素差异 > 1e-3）。
+- **修正**：coverage 二次计入（weather map 已含 coverage 且 `aLayer.z` 也含）→ shader 改为 weather R 只做 ±25% 空间调制；
+  `vkCmdPipelineBarrier` 参数个数笔误（12→10）。
+- **验收**：`make` exit 0；`make unit` = **406/0**；`make shaders` = 45 + 严格 45/45；`make gpuCheck` 编译通过
+  （无设备 SKIP）；`make mmdViewer` 编译通过；lint 改动文件 0 新增违规。**桌面视觉/性能未验**。
+
+## 2026-10-31（六·夜） — L4 大气散射接线 + L3 CSM/稳定化（396 cases / 0 failed；无 GPU 运行验证）
+
+- **L4 sky-view LUT 改 GPU compute**：新增 `assets/shaders/gn3d_skyview.comp`（192×108、local 8×8、
+  `rgba16f` storage image）+ `vkAtmosphereLut.cpp` 的 compute 管线/96 B 参数 UBO；
+  `GN_VkSetAtmosphere(params, sunDir)` 做归一化/校验/脏判定，`recordAtmosphereLutUpdate(cb)` 仅在脏时
+  barrier→dispatch→barrier 回 `SHADER_READ_ONLY`（三处 3D pass begin 均已接线，render pass 外）。透射率 LUT 仍静态上传。
+- **天空接线**：`gn3d_skybox.frag` 的 Skybox UBO 144 B（末尾 `atmosphereParams`），binding 2/3 = 透射率 / sky-view LUT；
+  `atmosphereMix∈[0,1]` 切 LUT 与旧解析渐变（旧路径逐行保留并保留曝光乘法；LUT 路径交给 composite 统一曝光）。
+- **空气透视（L4c v1）**：PBR/延迟 shader 在光照后按 8 步单次散射积分（透射率 LUT 查表 + Rayleigh/Mie 相位 + Ozone）
+  替换指数雾；开关 `sFOG_UBO.aAtmosphere2.w`（旧公式原样保留为 fallback）。`sFOG_UBO` 64 B、绑定 10/11（PBR）与
+  24/25（延迟）。**取舍**：v1 是逐像素解析积分，不是 Hillaire 2020 的 froxel aerial-perspective LUT（记为后续项）。
+- **环境烘焙同源**：烘焙用同一 `gn3d_skybox` 管线，描述符补 2/3 与 144 B UBO（LUT 在 `init3DAtmosphereLut` 已先于
+  `init3DEnvironment` 就绪）；天气→大气映射由查看器每帧 `mapWeatherToAtmosphere` 后调 `GN_VkSetAtmosphere`。
+- **L3c CSM + L3a 稳定化**：`sLIGHT_UBO` 扩为 976 B（`shadowLightVP[4][16]` + `shadowParams/shadowCascadeSplits/ shadowTexelWorld`）；
+  阴影图改 2048²×**4 层** D32 数组 + 每层 framebuffer；`GN_VkShadowPassBegin(vp, cascadeIndex)` 逐级提交；
+  着色器 `sampler2DArray` + 包含测试选级；新增 `vkShadowCascade.cpp`（混合分割/视锥 AABB 拟合/texel snapping）。
+  查看器每帧 4 级 shadow pass，K 键保留，B 键切空气透视。
+- **两处潜伏缺陷修正**：① `Mat44OrthoVK` 的 `m[10]` 符号（VK [0,1] 深度，旧值把 near/far 映射到负 NDC）；
+  ② PCSS 对 NDC z 多做一次 `*0.5+0.5`（真实 CSM 矩阵下阴影几乎全黑，改为仅 x/y 做 NDC→UV）。
+- **新增 gpuCheck**：`atmo.skyview`（GPU LUT vs CPU 参考，容差 2%）、`3d.shadow.cascades`（级数/阴影图就绪）；
+  6 个 gpuCheck 站点的 `light.shadowMapSize` 改为 `shadowParams[0]`。
+- **验收**：`make` exit 0；`make unit` = **396/0**；`make shaders` = 43 + 严格 43/43；`make gpuCheck` 编译通过
+  （无设备运行 SKIP）；`make mmdViewer` 编译通过；lint 改动文件 0 新增违规。**桌面视觉/数值验收未执行**。
+
+## 2026-10-31（六） — L1a–L1c：三条 3D 路径统一线性 HDR + 单次曝光/色调映射（379 cases / 0 failed；无 GPU 运行验证）
+
+- **HDR 合一路径**：`renderPass3D` 的 MSAA 颜色与 resolve 附件统一为 `R16G16B16A16_SFLOAT`，
+  resolve `finalLayout` 改为 `SHADER_READ_ONLY_OPTIMAL`（`vk3dInit.cpp`）；3D framebuffer 的 resolve 附件改用
+  `GN_Vk.hdrView`（不再直写 swapchain）。`hdrRenderPass` 与 `GN_VkBegin3DPassPBR_HDR` 的重复实现删除，
+  后者归并为 `GN_VkBegin3DPassPBR` 的别名（此前它以 `renderPass3D` 创建的 PBR 管线去绑 `hdrRenderPass`，不兼容）。
+- **延迟路径进 HDR**：`deferredLightRenderPass` 颜色附件改为 RGBA16F、`finalLayout=SHADER_READ_ONLY`，
+  framebuffer 挂 `hdrView`。
+- **合成传递**：`GN_VkEnd3DPass` / `GN_VkDeferredLighting` 结束后自动调用 `GN_VkCompositeToSwapchain`
+  （2D 叠层的 overlay render pass 以 PRESENT_SRC 开始，与合成输出一致）。
+- **后处理 CPU 基座**：新增 `src/graphics/postParams.h/.cpp`（32 B `sPOST_UBO`：曝光/tonemap 模式/Bloom 参数；
+  默认/回归档/校验/打包 + Reinhard/ACES 参考公式）与 `tests/unit/testPost.cpp`（8 用例）。
+- **POST UBO 与开关**：新增 `_Vulkan/vkPostProcess.cpp`（host-visible 32 B UBO + composite binding 2），
+  `GN_VkSetPost / GN_VkGetPost / GN_VkSetExposure / GN_VkSetTonemapMode`；默认 ACES、曝光 1、Bloom 0.3/0.8/0.3。
+- **Shader**：`gn3d_pbr.frag` / `gn3d_deferred_light.frag` 删除内嵌 Reinhard（输出线性 HDR）；
+  `gn3d_composite.frag` 重写为「曝光 → 阈值 Bloom → NONE/Reinhard/ACES 单次 tonemap」。
+- **修正（桌面截图白化）**：`evalSH9` / 探针 / SSGI 均按 irradiance 约定（含 `A_l=π` 余弦卷积），
+  而 Lambert 漫反射 BRDF 需 `/π`；旧代码在 `diffuseIBL` 直接乘 irradiance，导致环境项比直射光亮 **π 倍**。
+  PBR 与延迟着色器统一乘 `1/π`（`0.31830988618`），与 `CalcPBRLight*` 内直射光的 `/π` 对齐。
+  该 bug 此前被 shader 内 Reinhard 压住，换 ACES + Bloom 后暴露为整体白化。
+- **L1d Bloom mip 链**：新增 `_Vulkan/vkBloom.cpp`（5 级半分辨率链：13-tap 下采样 + 9-tap tent 加法上采样，
+  首级乘曝光 + 软阈值取亮部）与 `gn3d_bloom_down.frag` / `gn3d_bloom_up.frag`（复用 `gn3d_composite.vert`）；
+  每级独立 viewport 管线、每级帧缓冲/描述符，push constant 传 threshold/knee/exposure；resize 重建并重写 composite binding3。
+  `gn3d_composite.frag` 删除 4 邻域近似，改为采样 bloom level0 后乘强度。
+  默认 Bloom 调到 intensity 0.15 / threshold 1.0 / knee 0.5（白色衣物不再整片泛光；依据桌面截图白化观察）。
+- **L0c 现场标定入口**：查看器 `9/0` 调曝光 EV（±0.25，`GN_VkSetExposure`）、`7/8` 调 Bloom 强度（±0.05），
+  当前 `EV/exposure/bloom/tonemap` 显示在左上叠层（`GN_VkGetPost`）。
+- **L2a AA v1（FXAA，Lottes 2009）**：`gn3d_composite.frag` 在 tonemap 后做单 pass FXAA 3.11 风格
+  （对角 luma 定方向 + 3/4 采样混合，平坦区早退）；`sPOST_UBO.fxaa`（24 B 偏移）+ `GN_VkSetFxaa`，
+  查看器 `T` 键切换、叠层显示 `fxaa=`。SMAA 1× 因 Area/Search LUT 资产未入库而暂缓（接口仍走 composite 单 pass）。
+- **L0a GI 子开关**：`GN_VkSetSsaoEnabled(bool)` 写 `sGI_UBO.indirect.w`、`GN_VkSetSsgiStrength(float)` 写
+  `envParams.w`（钳制 [0,1]），与 `GN_VkEnableGI` / `GN_VkSetProbeWeight` 一样只改对应字段、保留 SH9/倍率/矩阵。
+- **L0e 论文补采（5 篇）**：Reinhard 2002 / SMAA 2012 / PCSS 2005 / SDSM / Wronski 2014 入库
+  `docs/papers/pdf/`（+29 MB），`MANIFEST.sha256` 扩到 17 条并 `sha256sum -c` 全过（17/17）；
+  `pdftotext` → `knowledgeAudit.sh --quiet` 扫描 17/17 均无 suspicious/malicious（15 attention + 2 clean，与旧库同口径）。
+  ACES 规范 / Jimenez 2014（426 MB PPTX）/ Karis TAA（PPTX）/ Sikachev SSR（PPTX）未取，已按题录登记。
+- **L3 阴影接线（查看器）**：`sMESH::DrawShadow` / `cMODEL::DrawShadow`（只投 OPAQUE 网格——阴影管线无片元 alpha test，
+  MASK/BLEND 会投出整片硬影）；查看器方向光改 `enableShadow=true`，`AppInit` 用模型世界 AABB 拟合正交光矩阵
+  （`Mat44LookAtRH` × `Mat44OrthoVK`，eye 沿太阳反方向外推），每帧在 3D pass 前跑
+  `GN_VkShadowPassBegin` → `DrawShadow` → `ShadowPassEnd`；`K` 键开关并同步 light UBO 的 `shadowType`。
+  未做：PCSS/CSM、光矩阵稳定化（texel snapping）、地面接收阴影（前向 `gn3d.frag` 不采样 shadow map）。
+- **L3b PCSS 软阴影**：`gn3d_pbr.frag` / `gn3d_deferred_light.frag` 的阴影从硬件 `sampler2DShadow` 比较
+  改为 `sampler2D` 原始深度手动比较；实现 PCSS（16 tap blocker search 半径 12 texel → 平均遮挡深度 →
+  半影半径 `clamp((receiver-blocker)*400, 1, 24)` texel → 16 tap PCF），常量按 2048² 阴影图取经验值。
+  `vk3dInit.cpp` 的 shadowSampler 同步改为 `compareEnable=FALSE` + NEAREST + CLAMP_TO_BORDER（border=白=无遮挡）。
+  未做：CSM 级联、texel snapping、参数桌面标定。
+- **L4a 大气 CPU 基座**：新增 `src/graphics/atmosphereParams.h/.cpp`（Hillaire 2020 参数：Rayleigh/Mie/Ozone
+  系数与尺度高度、40 步光学深度积分、256×64 透射率 LUT（线性 height/mu 参数化）+ 双线性采样），
+  `tests/unit/testAtmosphere.cpp` 7 用例（默认参数/校验钳制/天顶透射/地面遮挡/高度单调/球面求交/LUT 采样）。
+  **只做 CPU 数学与契约**；渲染接线（sky-view LUT、天空 shader、空气透视）未做。
+- **L4b 天空 CPU 参考**：`atmosphereParams.h/.cpp` 追加单次散射天空——`computeSkyRadiance`（32 步、
+  Rayleigh/Mie 相位、太阳透射率查表）、`computeSkyViewLut`（192×108，u=相对太阳方位角、v=天顶角）与
+  `evalSkyViewLut` 双线性采样；`testAtmosphere` +2 用例（方向亮度关系/地面遮挡/LUT 采样）。
+  **GPU 接线（LUT 上传 + 天空 shader 采样）仍未做。**
+- **L4c LUT 上传**：新增 `_Vulkan/vkAtmosphereLut.cpp`——CPU 生成透射率（256×64）与 sky-view（192×108）
+  LUT → staging → 两张 RGBA16F 纹理 + 线性采样器（固定尺寸、不随 resize）；`GN_VkGetAtmosphereLut()` 供回读；
+  新增 `_Vulkan/vkOnceCmd.cpp`（一次性命令缓冲 helper，`vkProbe` 改用同一实现）。
+  `gpuCheck` 新增 `atmo.lut`：回读透射率纹理与 CPU 期望值比较（3 点、容差 0.02），并检查 sky-view 中心项有限。
+  **天空 shader 采样仍未接（下一步 L4d）。**
+- **L4d 准备（天气→大气映射）**：`atmosphereParams` 新增 `sATMOSPHERE_WEATHER_INPUT` 与
+  `mapWeatherToAtmosphere`——云/雾增大 Mie 散射与吸收、太阳强度随云/雾衰减（越界钳制并过 validate）；
+  `testAtmosphere` +1 用例（晴空等价、云/雾单调、非法输入钳制）。渲染接线仍未做。
+- **验收**：`make` exit 0；`make unit` = **389 cases / 0 failed**（371 + 8 post + 10 atmosphere）；
+  `make shaders` 40 个（含 2 个 Bloom）+ 严格编译 40/40 通过；lint 写域 0 违规/0 告警；`make gpuCheck` 编译通过、
+  本机无 Vulkan 设备 SKIP、桌面待跑。**GPU 视觉/像素断言未运行**（`3d.post.*` 3 条新增用例等桌面执行）。
+- 限制：L0c 的固定基线截图/像素值需桌面补；L0d 的 SSAO/探针开关像素断言未做；SMAA/TAA 未做；
+  gpuCheck 旧色值站点由 `makeLegacyPostUbo()`（NONE + 关 Bloom）保持回归，新 `3d.post.*` 用例覆盖 ACES/Reinhard/曝光。
+
+## 2026-10-31（五） — 桌面目视验收通过 + 文档收口
+
+- **目视验收通过**（2026-10-31，用户确认）：拖拽 resize（模型/AABB 无错位）、默认 GI IBL 画面、
+  MMD 头发/裙边 BLEND、MMD 正反/左右。
+- **真 GPU**：`make gpuCheck` = **99/99 PASS / 0 fail / 0 skip**（AMD Radeon 780M / RADV PHOENIX，Mesa 26.2.5）。
+- **文档收口**：3D_FEATURE_PLAN §0 顶部与 #2–#8、#10–#12 标完成（仅 #1 S2b 云层未解决）、P12 状态表与 §3.7 清理
+  「待桌面」字样；GI_PLAN §9/§10、CAMERA_PLAN §5.1 同步「目视通过」。
+- **遗留**：SSAO/SSGI/探针默认关闭，开启后的视觉未单独记录；S2b 云层仍需重做贴片尺度/接缝后再默认开。
+
+## 2026-10-31（四） — 真 GPU `gpuCheck` 99/99 PASS（RADV PHOENIX）
+
+- **环境**：AMD Radeon 780M Graphics（RADV PHOENIX，Mesa 26.2.5，`renderD128`，Wayland `:1`）。
+- **此前 SKIP 原因**：`workspace-write` 沙箱隐藏 `/dev/dri`，`vkCreateInstance` 报 `INCOMPATIBLE_DRIVER`（并非驱动缺失）；
+  换 `danger-full-access` 后同一命令正常。
+- **结果**：`make gpuCheck` = **99/99 PASS / 0 fail / 0 skip**。覆盖 2D 混合、3D forward/PBR/阴影/G-Buffer/延迟、
+  GPU 蒙皮（SSBO >128 关节）、批处理、LOD、雾、云、降水、贴花、地面、`gpu.shutdown`。
+- **仍未覆盖（待人工目视）**：GI/SSAO/SSGI/探针视觉（无 gpuCheck 断言）、拖拽 resize + 验证层、
+  MMD 头发/裙边 BLEND、MMD 正反/左右（`tests/うさうさ`）。
+- **验收**：`make unit` = 371/0 不变；本次仅改文档与 §0 状态。
+
+## 2026-10-31（三） — resize 后全部固定视口管线重建（修调试 AABB 错位/反向随相机）+ 文档状态清理
+
+- **现象**：窗口 resize 后模型 AABB/坐标轴错位，并随相机反向移动；根因是这些管线用创建时的固定 viewport/scissor，
+  resize 后未重建（task-22 只覆盖前向/PBR/天空盒/G-Buffer/延迟/SSAO/SSGI/composite/调试视图）。
+- **修复**：为调试线框、材质实例、蒙皮、粒子 billboard、布料、贴花、降水、云新增可重入 `recreate…Pipeline()`
+  （按当前 extent、经 aPipelineCache，init 与 resize 共用），并在 `GN_VkResize` 中调用；另补 2D 叠层 4 条固定视口管线。
+- **已补（task-27）**：`vkSkinSsbo.cpp` 的 SSBO 蒙皮管线（>128 关节）也已加 `recreateSkinnedSsboPipeline()` 并纳入 `GN_VkResize`；至此 `_Vulkan` 内所有固定视口管线均随 resize 重建（阴影 2048²、环境烘焙 128² 固定尺寸除外）。
+- **文档状态清理**：GI_PLAN §9 改为状态表、§10 已解决风险标记；3D_FEATURE_PLAN 头部/§0（#10 完成 + 新增 #11 resize、#12 alpha/BLEND）/
+  §3.1（P12、T4 标完成）/§3.7/§5；CAMERA_PLAN 的旧 case 计数（330/297 → 371）与 C5 状态。
+- **验收**：`make` exit 0；`make unit` = **371 cases / 0 failed**；`make mmdViewer`、`make gpuCheck` 编译通过；lint 仅存量。
+  **GPU 未运行验证**：resize 拖拽、各管线显示位置。
+
+## 2026-10-31（二） — resize 回调接线 + BLEND 透明管线/排序（371 cases / 0 failed；无 GPU 运行验证）
+
+### resize 接线（g0-dev）
+- `src/platform/_Main/GN_Main.cpp`：注册 `glfwSetFramebufferSizeCallback`，回调只写 `static GT_PENDING_RESIZE_W/H`；
+  主循环 `glfwPollEvents()` 后、`GF_FrameCycleProc1/2` 前处理 pending（w/h>0 且非 `GLFW_ICONIFIED` → 取最后值、清 pending、
+  调 `GnVkResize`）。task-8 的 resize 重建从"无调用者"变成窗口拖拽即触发。
+- 已知代价：拖动期间逐帧同步 `GN_VkResize`（waitIdle + 全量 3D 重建）可能卡顿/闪烁；后续可做"停止拖动后合并一次"节流。
+
+### BLEND（alpha-dev）
+- `GN_Vk.h` 新增 `pipelinePBRBlend`；`GN_VkDraw3DPBR(..., bool alphaBlend=false)`；`vk3dForward.cpp` 运行期选管线，
+  混合管线缺失回退不透明；`vk3dInit.cpp` 的 `create3DPbrPipeline` 建混合变体（`eBLEND_ALPHA`、深度写关、`cullBack=false` 双面），
+  resize 经同一函数自动重建。
+- `cMODEL::DrawPBRSorted(cameraPos)`：OPAQUE/MASK 原顺序 → BLEND 按网格世界 AABB 中心到相机距离远到近（仅网格级排序）。
+- `sMESH::DrawPBRLevel(..., bool forceBlend=false)`；glTF `alpha_mode=BLEND → eALPHA_BLEND`（不再折 MASK）。
+- `gn3d_pbr.frag`：`outColor = vec4(mix(fog.rgb,color,...), texture(texSampler,fragUV).a * pc.diffuse.a)`（雾只混 rgb），`.spv` 重生成。
+- 查看器：对 `.png` 贴图用 `decodePngMemory` 统计半透明像素（0<a<1）占比 >5% ⇒ 该网格材质改 BLEND（仅 PNG，其它保持 MASK）；
+  绘制改 `gModel.DrawPBRSorted(camera)`。
+- 限制：BLEND 不做 alpha test、双面渲染可能过度绘制、排序仅网格级（同一网格内/跨网格相交仍有顺序误差）。
+
+- **验收**：`make` exit 0；`make unit` = **371 cases / 0 failed**；`make mmdViewer`、`make gpuCheck` 编译通过；lint 仅存量。
+  **GPU 未运行验证**：拖拽 resize、alpha 混合观感、PNG 5% 阈值。
+
+## 2026-10-31 — 材质 alpha 导入（PMX/PMD/glTF）+ 前向 PBR discard；task-8 前向/MSAA/depth/HDR resize 完整重建（371 cases / 0 failed；无 GPU 运行验证）
+
+### 材质 alpha（alpha-dev）
+- `sMATERIAL` 新增 `eALPHA_MODE`（OPAQUE/MASK/BLEND）、`aAlphaMode`、`aAlphaCutoff`（默认 0.5，`SetDefault` 初始化）；
+  `sASSET_MATERIAL` 同步；glTF 导入读 `alpha_mode`/`alpha_cutoff`（BLEND 暂折叠为 MASK，`TODO(alpha-blend)`）。
+- MMD 桥接在 `mmdMeshBuilder.cpp`：每材质建 `sMATERIAL`（MASK + 0.5）挂 `mesh.aMaterial`，材质池归 `cMODEL::aMaterials`
+  （ctor 置空、`Release()` 在网格后释放）；PMX/PMD loader 仅产出 `Pmx/PmdMaterial`，未改。
+- `GN_VkDraw3DPBR` 追加默认参数 `alphaCutoff` → `pc.pbrParams[3]`（GLSL `pc.specular.w`）；`DrawPBRLevel` 仅 MASK 传 cutoff；
+  `gn3d_pbr.frag` 加 `if (alpha < cutoff) discard`（cutoff=0 行为不变），`.spv` 重生成。
+- `testAsset` 加 glTF MASK/BLEND/缺省与 `sMATERIAL` 默认值用例（369→371）。
+- 限制：BLEND 未实现（透明混合/排序另做，当前硬边裁剪）；MMD 一律 MASK+0.5；deferred G-Buffer 路径仍无生产调用方按材质传 cutoff。
+
+### task-8：resize 完整重建（g0-dev）
+- `vk3dInit.cpp`：可重入 `create/destroy3DMsaaTargets`、`create/destroy3DForwardFramebuffers`、`recreate3DTargets`、
+  `create3DForwardPipeline`/`create3DPbrPipeline`/`create3DSkyboxPipeline`；init 与 resize 走同一路径，修掉
+  `s_framebuffers3D` 引用旧 swapchainView 的悬垂。
+- `vk3dInitScene.cpp`：`create3DHdrImages`/`create3DHdrFramebuffers`/`destroy/recreate3DHdrTargets`、`writeCompositeHdrBinding`、
+  `create3DCompositePipeline`/`recreate3DCompositeTargets`；`init3DHdr` 改走 helper。
+- `GN_VkResize`（GN_Vk.cpp）：waitIdle → 销毁引用旧 view/旧尺寸的 fb（overlay/forward/composite/deferred/HDR）+ HDR 目标 →
+  swapchain → 重建 → MSAA/depth → 3D fb → HDR → G-Buffer/延迟/SSAO/SSGI → composite → 固定视口管线（前向/PBR/天空盒重载 SPIR-V）。
+  `vk3dShutdown` 复用同一 destroy helper。
+- 限制：`GN_VkResize` 仍无调用者（无 GLFW 回调接线）；resize 时 SPIR-V 缺失只告警并沿用旧管线；
+  材质/蒙皮/粒子/布料等其它固定视口管线未纳入本次 resize。
+
+- **验收**：`make` exit 0；`make unit` = **371 cases / 0 failed**；`make gpuCheck`、`make mmdViewer` 编译通过；lint 仅存量。
+  **GPU 未运行验证**：alpha discard 观感、resize 运行时/验证层。
+
+## 2026-10-30（十五） — 修复 MMD 地面「暗带随相机滑动」（IBL 面接缝 + 掠射角 kD 归零）
+
+- 现象：MMD 查看器地面出现一块随相机位置滑动的暗带（像影子），关 GI 后仍隐约可见。
+- 根因 1（环境图面接缝）：`vk3dInitScene.cpp` 的静态天空盒 cubemap 每面都用「面内局部 y」做渐变，
+  相邻面颜色不连续；地面镜面 IBL 采样到接缝，接缝被投影成随视角滑动的暗带。
+  修复：每个 texel 先算**世界方向**（Vulkan cube 面映射）再做同一套渐变；地平线以下取地平线色（下半球不再发黑）。
+- 根因 2（掠射角能量项）：`gn3d_pbr.frag` 两个 IBL 分支都用 `kD = 1 - Fresnel(NdotV)`，相机越低/地面越远
+  NdotV→0、F→1，`kD→0` ⇒ 那片地面环境漫反射整块变暗，暗区随相机滑动。
+  修复：改为 `kD = (1 - F0) * (1 - metallic)`（常见 IBL 近似）；另加 `iblReflection`（朝上表面把反射抬到地平线以上）。
+- 影响：MMD 查看器地面恢复均匀；GI 开/关两个分支都改。`.spv` 已重生成。
+- 验证：`glslangValidator` exit 0、`make` exit 0、`make unit` = 369/0、`make mmdViewer` 编译通过；**用户桌面复测：已解决**。
+
+## 2026-10-30（十四） — P12 G0b：G-Buffer 四通道调试视图 + alpha cutoff 参数（369 cases / 0 failed；无 GPU 运行验证）
+
+- 新增 `assets/shaders/gn3d_gbuffer_debug.frag`（全屏三角形，复用 `gn3d_deferred_light.vert`；bindings 0=SceneUBO、
+  1=NormalRough、2=AlbedoMetal、3=AO/材质、4=Depth、9=GI UBO；push constant `channel`）：
+  0=法线、1=albedo、2=AO/材质 RGB、3=世界距离伪彩（深度→世界位置→相机距离，50 m 归一）；`.spv` 已生成。
+- 新增 `_Vulkan/vkGbufferDebug.cpp`（102 有效行）：调试管线（复用 deferredLight 的 renderPass/描述符布局/描述符集/vert，
+  经 aPipelineCache）、init/destroy、resize 按新 extent 重建；`GN_VkDebugGBuffer(int)` 在 3D pass 外 begin deferredLightRenderPass(clear)
+  → bind → push channel → draw 3 → end；通道越界钳制 0..3；3D pass 内调用兜底返回。
+- `GN_VkDraw3D_GBuffer` 追加默认参数 `float alphaCutoff = 0.0f`，写 `pc.pbrParams[3]`（原 0，现有调用行为不变）；
+  `gn3d_gbuffer.frag` 已有 `if (alpha < cutoff) discard`，本次只接参数。
+- **验收**：`make` exit 0；`make unit` = **369 cases / 0 failed**；debug shader `glslangValidator` exit 0；
+  `make gpuCheck` 编译通过（运行 SKIP，无设备）；lint 写域 0 违规。**GPU 未运行验证**：调试视图渲染/四通道正确性、alpha discard。
+- 限制：调试视图会覆盖当前 swapchain 画面（仅适合单帧调试/截图）；复用延迟描述符集，需当帧已跑过延迟路径；
+  深度伪彩 50 m 硬编码；alphaCutoff 未接材质 alpha 导入（PMX/glTF）。
+
+## 2026-10-30（十三） — MMD 查看器：模型改前向 PBR + 开启 GI IBL（369 cases / 0 failed；无 GPU 运行验证）
+
+- 新增 `GN_VkEnableGI(bool)`（`vkGi.cpp`、`GN_Vk.h`）：map GI UBO 原地读改写 `indirect[0]/[1]`（漫反射/镜面倍率），
+  保留 G1a/G3 写入的 SH9/envParams/invViewProj；GI UBO 不存在时静默返回。
+- `tests/mmdViewer/mmdViewer.cpp`：模型绘制 `cMODEL::Draw()` → `DrawPBR()`（GGX/Cook-Torrance，材质 diffuse/roughness/metallic/贴图）；
+  `AppInit()` 内 `loadModel()` 后调一次 `GN_VkEnableGI(true)`；绘制顺序/天气/相机/粒子/贴花未动，未加按键。
+- **范围**：按用户裁决 A——只开前向 PBR + GI IBL；SSAO/SSGI/探针只存在于延迟路径，MMD 查看器无 G-Buffer，本轮不接。
+- **验收**：`make` exit 0；`make unit` = **369 cases / 0 failed**；`make mmdViewer`、`make gpuCheck` 编译通过；lint 写域 0 违规。
+  **GPU 未运行验证**：PBR 观感、GI 亮度/高光、天气切换后 IBL 与天空同源、验证层均待桌面。
+- 风险：Blinn-Phong→PBR 观感变化（高光形状/强度、metallic 色调、整体亮度未标定）；GI 开启后环境项由 split-sum+SH9 提供，
+  若 G1a 初始化失败仍强开可能异常（建议桌面先确认启动无 G1a 警告）；旧 Skybox IBL 回退分支在 GI 关时仍可用。
+
+## 2026-10-30（十二） — P12 G5b-2：探针 9 张 3D 纹理 + 延迟 layout 23 + shader 采样（369 cases / 0 failed；无 GPU 运行验证）
+
+- `_Vulkan/vkProbe.cpp`（272 有效行）：9 张 `VK_IMAGE_TYPE_3D` RGBA16F 8×4×8（SAMPLED|TRANSFER_DST）+ LINEAR/CLAMP sampler；
+  探针 UBO 48 B host-visible；启动读 GI UBO 的 SH9（偏移 48、36 float）填满 256 探针 → `packProbeTextures` → half →
+  单 staging 18 KB → 9 次 buffer→3D image copy（一次 fence）；init/destroy。
+- 延迟 layout 14→23：14=probe UBO、15..23=9 张 3D 纹理；`gn3d_deferred_light.frag` 新增 probe UBO + 9×sampler3D、
+  `sampleProbeSh(wp,N)`（世界→格坐标→`(g+0.5)/counts` CLAMP 三线性 + SH9 基函数）；仅 `probe.weight.x>0` 时与 `evalSH9(N)` mix，
+  weight=0 不采样、逐像素等同现状；`.spv` 重生成。
+- `GN_VkSetProbeWeight(float)`（clamp [0,1]，默认 0）+ `GN_VkUpdateProbes()`（weight=0 返回；否则每帧最多 2 探针 Blend 0.15，
+  有变化才整网格重传）；`GN_VkInit3D` init、`vk3dShutdown` destroy；尺寸固定不随 resize 重建。
+- `tests/gpu/gpuCheck3D.cpp` 延迟用例补 `GN_VkUpdateProbes()` 调用点（weight=0 no-op；weight 需应用侧设置）。
+- **验收**：`make` exit 0；`make unit` = **369 cases / 0 failed**；`glslangValidator` deferred shader exit 0；
+  `make gpuCheck` 编译通过（运行 SKIP，无设备）；lint 写域 0 违规。**GPU 未运行验证**：3D 纹理上传/采样、描述符/布局、
+  验证层、视觉（weight>0）、性能均待桌面。**GI 规划 G0–G5 代码级实现至此全部落地。**
+
+## 2026-10-30（十一） — P12 G5b-1：probe UBO 契约 + 9 张探针纹理打包（369 cases / 0 failed）
+
+- `giParams`：`sPROBE_UBO` 48 B（origin@0、spacingCounts@16（spacing/countX/Y/Z）、weight@32（0=关），偏移全 static_assert）
+  + `makeDefaultProbeUbo`（8×4×8、间距 2 m、origin 0、weight 0）+ `packProbeUbo`；`testGi` +5 用例。
+- `GN_3Dprobe`：`GetProbeSh(index, out36)`（边界/空指针校验）+ `packProbeTextures(grid, out)`——按裁决 A 输出
+  **9 张** RGBA16F 8×4×8 的 float 层布局 `[k][z][y][x][c]`（默认 9216 floats ≈72 KB，36 float/探针无损；索引公式注释）；
+  `testProbe` +4 用例（常数网格、单探针 texel、打包→还原无损、非法输入）。
+- **设计修正**：§7.1 原「3 张纹理」与「36 float/探针」算术矛盾（3072 vs 9216 floats），已改为 **9 张纹理**、延迟描述符 13→23
+  （14=probe UBO、15..23=9 张纹理）；G5b-2 未开始（VkImage/描述符/shader 采样/每帧更新）。
+- **验收**：`make` exit 0；`make unit` = **369 cases / 0 failed**；lint 写域 6 文件 0 违规；纯 CPU，无 GPU 依赖。
+
+## 2026-10-30（十） — P12 G5a：SH9 探针网格 CPU 基座（GN_3Dprobe + testProbe；360 cases / 0 failed）
+
+- 新增 `src/graphics/GN_3Dprobe.h/.cpp`（140 有效行，纯 CPU）：`sPROBE_GRID_DESC`（默认 8×4×8、间距 2 m、总数 ≤1024）；
+  `cPROBE_GRID`：`Init`（counts/spacing 校验）、`Reset`、`Recenter(cameraPos)`、`SetProbeSh(index, sh9[9][4])`、
+  `BlendProbeSh(index, target, alpha)`（时间滞后）、`SampleSh(worldPos, outSh9)`（世界→格坐标→夹紧→8 邻域三线性）。
+  SH9 为 36 float（9×vec4），与 `giParams` 布局一致；未接 Vulkan（G5b）。
+- **Recenter 语义**：位移 ≥ 2×spacing（默认 4 m）才按整数格搬移，重叠探针 SH9 保留、越界夹到最近旧值（不丢数据）；
+  相机 3.9 m 不搬、4.1 m 搬（测试锁定）。若后续要「每格对齐」，改一处阈值常量。
+- 新增 `tests/unit/testProbe.cpp`：10 用例（默认/非法 desc、采样常数/中点/角点/越界夹紧、Recenter 3.9/4.1 与 SH9 保留、
+  Blend 单调、非法输入与确定性）。
+- **验收**：`make` exit 0；`make unit` = **360 cases / 0 failed**；lint 写域 3 文件 0 违规。纯 CPU，无 GPU 依赖。
+- 风险：网格对象约 147 KB（1024×36 float），栈上实例化需注意；探针默认全 0，未接遮挡 raycast 与 GPU 上传/采样；
+  G5b 才决定 3D 纹理布局（9 系数分 3 张 RGBA 或 SSBO）。
+
+## 2026-10-30（九） — P12 G4：半分辨率 SSGI + 5×5 单帧双边去噪 + 延迟合成（默认关；350 cases / 0 failed；无 GPU 运行验证）
+
+- **CPU 契约**：`giParams` 新增 `sSSGI_UBO` 160 B（viewProj@0 / invViewProj@64 / params@128（强度/步数/厚度/距离）/
+  screen@144（invW/invH/半分辨率宽高），static_assert 全锁）+ `makeDefaultSsgiUbo`（强度 0=关、8 步、厚度 0.5、距离 20）
+  + `packSsgiUbo`；`testGi` +5 用例。
+- **着色器**：新增 `gn3d_ssgi.frag`（半分辨率、depth+invViewProj 重建世界位置/法线、8 rays×8 steps 世界空间 march、
+  hit=G-Buffer albedo×`evalSH9`、miss=`evalSH9`）与 `gn3d_ssgi_denoise.frag`（5×5 单帧双边，深度/法线/空间权重）；
+  `gn3d_deferred_light.frag` layout 13→14（binding 13=denoised SSGI），`diffuseIBL = mix(envDiffuse, ssgi, gi.envParams.w)`，
+  `envParams.w=0` 时逐像素等同现状。三个 `.spv` 已重生成。
+- **资源/接线**：新增 `_Vulkan/vkSsgi.cpp`（414 有效行：两张半分辨率 RGBA16F raw/denoised、两条 render pass（final=SHADER_READ
+  + 显式依赖）、两条全屏管线、SSGI/denoise 两套描述符、160 B host-visible UBO、init/destroy/recreate）；
+  `GN_VkSSGIPass()`（`envParams.w<=0` 直接返回并先 end 3D pass 兜底），在 SSAOPass 之后、DeferredLighting 之前调用；
+  init/resize/shutdown 接线；延迟 layout 14。
+- **调用点补齐（Lead）**：`tests/gpu/gpuCheck3D.cpp` 的延迟用例在 `DeferredLighting` 前插入 `GN_VkSSAOPass()`/`GN_VkSSGIPass()`
+  （默认关为 no-op），否则仓库内无人调用这两个 pass。
+- **验收**：`make` exit 0；`make unit` = **350 cases / 0 failed**；三个 shader `glslangValidator` exit 0；
+  `make gpuCheck`/`make mmdViewer` 编译通过；lint 写域 0 违规。**GPU 未运行验证**：SSGI 视觉（渗色/漏光）、去噪质量、
+  验证层、性能（8×8 半分辨率）、resize 均待桌面；步数固定 8、镜面不做 SSGI、亮度尺度未标定。
+
+## 2026-10-30（八） — P12 G3：环境与解析天空同源 + 天气切换重烘（345 cases / 0 failed；无 GPU 运行验证）
+
+- **只读天空参数**：`GN_VkGetSky(VkSkyParams*)`（`vk3dPasses.cpp:177`、`GN_Vk.h:512`），供烘焙读取运行时天气/时间。
+- **可重入烘焙**：`vkEnvironment.cpp` 拆为「一次性资源 + `bakeAndUploadEnvironment(sky)`」——逐面重烘 6 面 → 回读 →
+  `prefilterCubemap`+`shProjectCubemap` → **新建**预滤波 cubemap 并上传（全部成功才换句柄、重写 PBR binding8 / deferred binding10）→
+  只更新 GI UBO 的 SH9（保留 indirect/aoParams/invViewProj）；失败销毁新图、旧图/旧 SH9 不动。
+- **公开入口**：`GN_VkRebakeEnvironment()`（`vkDeviceWaitIdle` + pass 内拒绝返回 false；资源缺失返回 false）。
+- **查看器**：`mmdViewerWeather.cpp` 在天气目标变化后置 pending，等 `isTransitioning()` 结束、在 AppRun（3D pass 外）重烘一次；
+  启动首帧一次；失败清 pending + 告警，绝不每帧重试。timeSeconds/风等连续变化不重烘（动态 IBL 后续项）。
+- **验收**：`make` exit 0；`make unit` = **345 cases / 0 failed**；`make mmdViewer` 编译通过；
+  `make gpuCheck` 编译通过、运行 SKIP（无设备）；lint 写域 6 文件 0 违规。
+  **GPU 未运行验证**：重烘时序、切 1..6 天气后天空/反射同源、验证层、启动与切换耗时（128² CPU 预滤波约 25M 采样/次，
+  切换时有一次 `vkDeviceWaitIdle` 卡顿风险）。
+
+## 2026-10-30（七） — P12 G2b：SSAO（R8 目标 + 世界空间 SSAO + 4×4 双边 + 合成）+ Mat44Inverse 修复（345 cases / 0 failed；无 GPU 运行验证）
+
+- **CPU 契约**：`giParams` 新增 `sSSAO_UBO`（400 B：viewProj@0 / invViewProj@64 / samples[16]@128 / params@384，全部 static_assert）、
+  `makeDefaultSsaoUbo`（单位阵、16 点核、半径 0.5/偏置 0.025/幂 1.0/启用位 0）、`packSsaoUbo`；`testGi` +6 用例。
+- **修复既有缺陷** `GNg::Mat44Inverse`：旧实现对纯平移矩阵返回错误（`testSkeleton.cpp:46`、`vkCloud.cpp:11` 早已注明）；
+  重写为正确列主序 4×4 逆，`testMath3D` +4 用例（平移逆、TRS roundtrip、透视 roundtrip、奇异→单位阵）。
+- **着色器**：`gn3d_ssao.frag` 重写为世界空间（invViewProj 重建位置、世界法线、16 点核、range check、power、固定哈希切向）；
+  新增 `gn3d_ssao_blur.frag`（4×4 双边，深度差 + 法线夹角降权）；`gn3d_deferred_light.frag` layout 12→13
+  （binding 12 = blurAO）、`ao = materialAO * mix(1, ssao, indirect.w)`、`wpFromDepth` 改用 `gi.invViewProj`；三个 `.spv` 重生成。
+- **`_Vulkan/vkSsao.cpp`（新，381 有效行）**：两张全分辨率 R8（raw/blur）目标与视图、两条 render pass（final=SHADER_READ + 显式依赖）、
+  两条全屏管线（复用 `gn3d_deferred_light.vert`）、SSAO/blur 两套描述符、400 B host-visible UBO、init/destroy/recreate。
+- **接线**：`GN_VkSSAOPass()`（`indirect.w<=0` 直接返回；先 end 3D pass）；`GN_VkBegin3DPassDeferred` 记录 viewProj；
+  `GN_VkDeferredLighting` 每帧用修复后的 `Mat44Inverse` 写 GI UBO offset 192；resize 重建、shutdown 释放。
+- **验收**：`make` exit 0；`make unit` = **345 cases / 0 failed**；三个 shader `glslangValidator` exit 0；
+  `make gpuCheck` 编译通过、运行 SKIP（无设备）；lint 写域 0 违规。**GPU 未运行验证**：SSAO 视觉/模糊质量/验证层/resize；
+  默认 `indirect.w=0`（不跑 pass、观感不变），桌面用 `GN_VkSetGI` 设 `indirect.w=1` 验证。
+- 风险：`invViewProj` 每帧覆盖写 GI UBO（帧内 `GN_VkSetGI` 会临时覆盖，下一帧恢复）；blur 深度权重为未标定经验值；
+  两张 R8 常驻约 4 MB。
+
+## 2026-10-30（六） — P12 G2a：G-Buffer 打包 24→16 B/px（albedo/Metal RGBA8_SRGB + AO/材质 RGBA8；335 cases / 0 failed；无 GPU 运行验证）
+
+- `src/graphics/_Vulkan/vkGbuffer.cpp` 颜色格式表改为 `{RGBA16F, RGBA8_SRGB, RGBA8_UNORM}`（深度 D32 不变），
+  颜色附件 24→16 B/px（1080p 约 50→33 MB）。
+- `assets/shaders/gn3d_gbuffer.frag`：附件 1 写线性 albedo（RGBA8_SRGB 由硬件编码）+ metallic；
+  附件 2 按 §5.4 写 `(AO, reflectance=0.04 占位, materialId=0 占位, alpha)`；alpha cutoff 预留 `pc.specular.w`
+  （C++ 侧 `pbrParams[3]=0`，默认不 discard，材质 alpha 通路留 G0b）。
+- `assets/shaders/gn3d_deferred_light.frag`：仅通道注释更新（RGBA8_SRGB 采样自动 linear；AO 仍取 .r）。
+- `tests/gpu/gpuCheck3D.cpp` 的 `3d.deferred.gbuffer` 改按 RGBA8 读附件 1（4 B/px）、`GN3d::srgbDecode` 还原线性、容差 ±0.01。
+- `.spv` 已重生成：`gn3d_gbuffer.frag.spv` 3240→3716 B（功能变化）；`gn3d_deferred_light.frag.spv` 仅注释/行号差异。
+- **验收**：`make` exit 0；`make unit` **335 cases / 0 failed**；两个 shader `glslangValidator -V` exit 0；
+  `make gpuCheck` 编译通过、运行 SKIP（无设备）；lint 写域 0 违规。**GPU 未运行验证**：RGBA8_SRGB 附件兼容/验证层、
+  8-bit 精度、带宽收益、gpuCheck 运行时断言均待桌面。
+
+## 2026-10-30（五） — P12 G1b：GI 槽位 4/7/9 + split-sum/SH9 着色器接线（默认 GI 关；335 cases / 0 failed；无 GPU 运行验证）
+
+- **描述符槽位**（与天气 3/6/8 不冲突，两份计划的槽位表已同步）：前向 `4 = GI UBO`（layout 4→5，shader 暂未用）；
+  PBR `7 = GI UBO`、`8 = 预滤波环境 cubemap`、`9 = BRDF LUT`（layout 7→10）；
+  延迟 `9 = GI UBO`、`10 = prefiltered cubemap`、`11 = BRDF LUT`（layout 9→12）。
+- 新增 `_Vulkan/vkGi.cpp`：`init3DGiBindings()` 写三套描述符；启动 `disableGiByDefault()` 把
+  `indirect[0]/[1]` 置 0（保留 G1a 的 SH9/envParams），`GN_VkInit3D` 末尾接线（`GN_Vk.cpp:973`）。
+- 着色器：`gn3d_pbr.frag` / `gn3d_deferred_light.frag` 增加 GI UBO + `evalSH9` + split-sum（预滤波 `textureLod` ×
+  BRDF LUT `F0*ab.x+ab.y`）；`.spv` 已重生成（27004 B / 27680 B）。GI 关时走**逐行保留的旧 Skybox IBL 分支**
+  （旧 0.7/0.5/×3.0 魔数保留在回退分支），默认观感不变；`GN_VkSetGI` 把 `indirect.x/y` 调到 >0 才启用新路径。
+- **验收**：`make` exit 0；`make unit` **335 cases / 0 failed**；两个改动 shader `glslangValidator -V` exit 0；
+  lint 写域 0 违规（全仓仅存量）。**GPU 未运行验证**：描述符兼容/验证层、GI 关回退画面、GI 开启亮度与方向、
+  新 .spv 运行时加载均待桌面；嵌入式 fallback 头（`*_spv.h`）未同步（仅 assets 下 .spv 缺失时才用到旧版）。
+- 风险：若 G1a 烘焙失败，bindings 8/9/10/11 写的是空视图（默认分支不采样）；GI 开启后亮度可能需调倍率。
+
+## 2026-10-30（四） — P12 G1a：GPU 6 面烘焙环境 + CPU 预滤波 + 预滤波 cubemap/BRDF LUT/GI UBO（335 cases / 0 failed；无 GPU 运行验证）
+
+- **环境来源拍板 B**（`docs/GI_PLAN.md` §11）：v1 IBL 源 = GPU 6 面烘焙解析天空 → 回读 → `giParams::prefilterCubemap`
+  CPU 预滤波 → 上传 mip 链；G3 只补「天气切换重烘 + GPU 端预滤波」。
+- 新增 `_Vulkan/vkEnvironment.cpp`（681 物理 / 630 有效行）：128²×6 RGBA16F cubemap 烘焙目标 + 6 face 视图/
+  专用 render pass/6 framebuffer；复用 `gn3d_skybox.vert/frag` 逐面烘焙（6 个 128 B UBO 描述符集，256 B 对齐步长）；
+  staging + fence 回读 → `prefilterCubemap`（5 mip）+ `shProjectCubemap` + `generateBrdfLut`；
+  上传 CUBE 预滤波图（LINEAR/CLAMP、mip 线性）+ RG16F BRDF LUT + 256 B GI UBO（真实 SH9 + mip 数）。
+- `GN_Vk.h` 新增环境/BRDF/GI 句柄与 `GN_VkSetGI(const GN3d::sGI_UBO&)`；`GN_VkInit3D`（`GN_Vk.cpp:958`）接线，
+  `vk3dShutdown.cpp:58` 释放；创建/销毁成对，失败只告警不阻断 3D 初始化。
+- **验收**：`make` exit 0；`make unit` = **335 cases / 0 failed**；`glslangValidator -V gn3d_skybox.vert/frag` exit 0；
+  lint 写域 0 违规（全仓仅存量 `GN_2Dmath.cpp` 违规 + spv 头 no-split 告警）。**GPU 未运行验证**：面朝向（首要风险）、
+  回读、上传内容、GI UBO 读取、同步/验证层均待桌面；bake 当前用默认天空参数（`s_skyParams` 未接入，G3 天气重烘解决）。
+- 未接着色器/描述符槽位（G1b 另做）。
+
+## 2026-10-30（三） — 3D 计划 §0 #2：降水柱硬边（柱高 64 m + 寿命单趟化；代码级，视觉未验证）
+
+- **降水柱 24 m → 64 m**（`tests/mmdViewer/mmdViewerWeather.cpp`）：`PRECIP_COLUMN_HEIGHT` 是唯一来源，
+  发射平面（地面+柱高）、柱心、柱半高、`setRecycleBox` 与叠层 `gPrecipBoxCenter/Half` 全链由它推导；
+  注释写明 64 m 的理由（柱顶/柱底落在常见相机距离与雾外）与密度代价（同粒子数摊在更长柱里，64/24≈2.67× 稀释）。
+- **雨/雪寿命收紧为「单趟落地 + 余量」，修复加高柱后粒子半空寿终的新瑕疵**：
+  粒子回收只 wrap 位置、不重置 age（`GN_3Dparticle.cpp:179-197`）。雨：落地 2.01–2.22 s ⇒ 寿命 2.3–2.6 s；
+  雪：落地 ≈17.07 s ⇒ 寿命 17.5–18.0 s。寿终点离地约 49–63 m（雨）/ 60–62 m（雪），落在柱顶附近（预期雾/视距外）。
+- **未改**：容量 16384/24576、发射率 60000/30000、雨雪尺寸与 streak；密度/观感真机再调。
+- **验收**：`make mmdViewer` exit 0；`make unit` **335 cases / 0 failed**；`lintCodeModularity tests/mmdViewer` 0 违规 0 告警。
+  **运行期未验证**（无 `/dev/dri`）：上下过渡是否连续、地面密度是否可接受均待桌面目视。
+
+## 2026-10-30（二） — P12 G0a + G1-CPU：G-Buffer 结构修复 / 附件改名 / cubemap 预滤波（335 cases / 0 failed；无 GPU 运行验证）
+
+- **G0a：G-Buffer 结构修复**（`docs/GI_PLAN.md` §5）。新增 `_Vulkan/vkGbuffer.cpp`（从 `vk3dInitScene.cpp`
+  迁出创建逻辑，372 行）：`eGBUFFER_ATTACHMENT` 枚举（0=NormalRough / 1=AlbedoMetal / 2=AO / 3=Depth），
+  附件句柄按枚举映射；`gAlbedo*/gNormal*/gPBR*` 错位字段改名为 `gNormalRough*/gAlbedoMetal*/gAo*/gDepth*`
+  （全仓旧名 0 处，`tests/gpu` 同步）；render pass 加两条显式 `VkSubpassDependency`
+  （EXTERNAL→0 读→写；0→EXTERNAL 写→FRAGMENT_SHADER 读）。`GN_VkResize` 现在销毁并重建
+  G-Buffer 图像/视图/内存/framebuffer、重写延迟光照 binding 1..4、按新尺寸重建 G-Buffer/延迟管线，
+  并在销毁 swapchainView 前先释放 overlay/composite/deferred 三类 framebuffer；`vk3dShutdown` 走统一 `destroy3DGbuffer()`。
+- **G1-CPU：cubemap 预滤波 + SH9**（`giParams.h/.cpp` 740 有效行，多功能 <1000 机检通过）。
+  新增 `prefilterCubemap`（6 面输入、GGX 64 样本、mip 主序、mip0 原图、粗级 A=1）、
+  `shProjectCubemap`（与 equirect 同系数约定）、`cubemapMaxMipCount` / `prefilterCubemapFloatCount` /
+  `prefilterCubemapMipOffset` / `cubemapFaceDirection`；`testGi` 16→21 用例（常数环境 mip 恒定、梯度方差逐级下降、
+  cubemap SH 与 equirect SH 一致、确定性、非法输入不写脏数据）。
+- **验收**：`make unit` = **335 cases / 0 failed**；`make` 与 `make gpuCheck` 编译通过
+  （gpuCheck 运行到 `gpu.init` 因无设备 `SKIP`，exit 2）；`lintCodeModularity src/graphics tests/unit tests/gpu`
+  仅存量 1 违规 1 告警。**G0a 的 resize/同步路径与 G1-CPU 的 GPU 表现均未运行验证**（本机无 `/dev/dri`）。
+- **越界发现（未修）**：① `s_framebuffers3D`（`vk3dInit.cpp` 前向路径）仍引用已销毁 swapchainView——
+  resize 后悬垂，需连同 `msaaColorView/depthView` 与 HDR 目标一起重建；② `hdrFramebuffers` 仍是旧尺寸；
+  ③ composite/deferred 之外的固定视口管线（前向/HDR）在 resize 后未重建。
+
+## 2026-10-30 — 接管：cCAMERA C0–C5 + GI CPU 基座 + mmdViewer 拆分（330 cases / 0 failed；无 GPU 运行验证）
+
+- **cCAMERA（`docs/CAMERA_PLAN.md` C0–C5）**：新增 `src/graphics/GN_3Dcamera.h`（144 有效行）+
+  `GN_3Dcamera.cpp`（150）/`Move`（194）/`Orbit`（87）/`Follow`（138）/`Fit`（139）/`Control`（35），
+  纯 CPU 的自由/轨道/跟随三模式、GN 移动原语、临界阻尼跟随、自动取景、FOV 换算；`testCamera` 22 用例全 PASS。
+  查看器相机段改为唯一 `GN3d::cCAMERA gCamera`（输入只填 `sCAMERA_INPUT`→`ApplyInput`，视图/投影走 `BuildViewProj`），
+  新增 F 自由↔轨道、轨道滚轮缩放、中键拖动平移；默认视角与旧实现数值等价（`SetOrbit(target, h*1.9, 0, 0.12)`）。
+  已知行为差异：Q/E 从世界竖直改为沿相机 up；俯仰上限 1.45→83°（差 0.08°）。
+- **GI CPU 基座（`docs/GI_PLAN.md` G1 前置）**：新增 `src/graphics/giParams.h/.cpp`（474 有效行）+
+  `tests/unit/testGi.cpp`（16 用例）：256 B `sGI_UBO`（偏移/大小 static_assert）、默认/校验/打包、
+  16 点半球 SSAO 核（Halton + 固定种子切向）、SH9 equirect 积分与 `evalSh9`、128²×64 样本 GGX BRDF LUT、
+  albedo sRGB / 材质位域 / octahedral（float + snorm16）/ alpha cutoff。**未接 Vulkan**（G0/G1-GPU 未开始）。
+- **`mmdViewer.cpp` 拆分（3D 计划 §0 #8）**：1385 物理 / 1164 有效行 → `mmdViewerCamera.cpp`（182）、
+  `mmdViewerWeather.cpp`（251）、`mmdViewerDecal.cpp`（174）、`mmdViewerOverlay.cpp`（262）、
+  `mmdViewer.cpp`（319）+ `mmdViewerShared.h`（71）；全部 <500 有效行，`lintCodeModularity tests/mmdViewer` = 0 违规 0 告警。
+- **验收**：`make unit` = **330 cases / 0 failed**；`make` 与 `make mmdViewer` 编译通过；
+  `lintCodeModularity src/graphics tests/unit` 新增文件 0 违规（仅存量 `GN_2Dmath.cpp` 超长与 spv 头 no-split）。
+  **运行期未验证**：本机无 `/dev/dri` 且未装 lavapipe，`make gpuCheck` 无法运行，画面/手感/轨道切换待桌面验收。
+- **越界发现（未修）**：`GN_3Dmath.cpp:381` `Mat44OrthoVK` 的 `m[10] = -fn` 与 VK [0,1] 深度符号不符
+  （n=0.1/f=1000 时 near→-2e-4、far→-1.0002），正交相机深度不可用；正交取景/C5 收尾前需先修。
+- **收尾备份未完成**：`/run/media/ruicat/*` 两个外部盘均为只读挂载，异盘备份无法落盘（详见 3D 计划 §0 #9）。
+
+## 2026-10-30 — 正面绕序修正 + MMD 法线 + 降水/云/贴花拿到真矩阵（gpuCheck 99/99，291 cases）
+
+- **世界 pass 的 `frontFace` 修正为 CCW**（`GN_Space.cpp`、`vk3dInit.cpp`、`vk3dInitScene.cpp`、`vkMaterial.cpp`）：
+  旧 U2b 把「Y 翻转 ⇒ CW」写反了。正高度视口 + 投影 Y 翻转下，世界 CCW 内容在帧缓冲仍是 CCW，
+  含 Y 翻转的 3D pass 必须 CCW；只有不翻 Y 的阴影 / identity 用例用 CW。
+  证据：llvmpipe（CPU Vulkan）`make gpuCheck` 旧规则 **78 通过 / 18 失败**，修正后 **99/99**。
+- **MMD 模型法线反**（`src/mmd/mmdMeshBuilder.cpp`）：镜像 X 会反转绕序，而原始 PMD/PMX 的绕序与顶点法线一致，
+  只镜像不反绕序 ⇒ 模型内外翻转、光照像法线反了。两个 builder 现在镜像后再 `reverseTriangleWinding`。
+  实测 `mode.pmd`：原始 agree=6189/disagree=40；修复前镜像后 40/6189；修复后 6189/40。
+  新增单测 `mmdPmdMirrorKeepsWindingConsistentWithNormals`。
+- **降水/云/贴花画不出来的根因**（`tests/mmdViewer/mmdViewer.cpp`）：调用点写成
+  `drawPrecipitation(&viewProjection, …)` / `drawClouds(&viewProjection, …)` / `drawDecals(&viewProjection)`，
+  而这三个函数收的是 `const sMAT44&`；指针被 `sMAT44(bool)` 隐式转成 `bool` 再构造成**单位矩阵**，
+  于是世界坐标被当作裁剪空间坐标：绝大多数粒子被裁掉、剩下的画在错误位置（看起来「往上走」、不在包围盒里）。
+  修正为传矩阵本身；并把 `sMAT44(bool)` 改成 `explicit`，让同类错误在编译期报错。
+- **V 键粒子包围盒只画雨**（`mmdViewer.cpp`）：改为雨、雪两套系统各画最近的 16 个。
+- **查看器启动天气开关**：`MMD_VIEWER_WEATHER=snow|rain|fog|storm|cloudy|clear`（便于脚本化复现）。
+- **降水密度与分层**：池容量 61440/81920 → **16384/24576**、发射率 360000/150000 → **60000/30000**
+  （池容量才是屏幕密度上限；原先过密）。同时修发射器满池逻辑（`GN_3Dparticle.cpp`）：
+  旧实现池满时把待发射积压钳到 1，存活数被寿命抽干到近空再瞬间灌满，表现为**分层/空白间隔**；
+  现在保留 0.1 s 额度，槽位一释放就补齐。单测 `particleFullPoolStaysSteady` 锁定
+  （稳态 min=max=容量）。
+- **gpuCheck 新增回归**：`precipitation.snowCurtain`（81920 颗、65 m 外）、
+  `precipitation.orientation`（世界 -Y 必须落在屏幕下半）、`precipitation.screenAgreement`
+  （CPU 投影与渲染像素质心一致，实测 expect=actual=(255,222)）。
+
+## 2026-10-29 — 竖直方向一致性修正 + 四元数自由视角 + 包围盒/坐标轴（95/95，275 cases）
+
+- **降水/贴花竖直方向**（`_Vulkan/vkPrecipitation.cpp`、`_Vulkan/vkDecal.cpp`）：两条管线的视口原来是
+  正高度，与场景（PBR 用 `y=H, height=-H` 的负高度视口）相反 ⇒ 雨丝沿速度方向朝上、贴花投到视线上方。
+  现在统一为负高度视口，降水与场景同向。
+- **地面法线**（`tests/mmdViewer/mmdViewer.cpp`）：地面顶点法线改为 `(0,-1,0)`——本引擎竖直方向是镜像的
+  （MMD 左手系模型恰好抵消），朝上的地面要按 -Y 传，否则光照把地面当背面而发黑。
+- **自由视角改用四元数**（`tests/mmdViewer/mmdViewer.cpp`）：`gFreeRotation`（`GNg::sQUAT`）累积视角，
+  鼠标水平位移绕**世界 +Y**、垂直位移绕**相机右轴**，`pitchQuat * yawQuat * 当前朝向` 左乘后归一化，
+  前向/右向/上向由 `QuatRotateVec3` 旋转基向量得到（不做欧拉角累加，无万向锁/roll 漂移）；
+  W/S/A/D 沿朝向平移、Q/E 沿世界竖直升降、Shift 加速、左/右键拖动转视角。
+- **包围盒 + 坐标轴可视化**（新增，G 键切换）：`GN_VkDrawDebugLines` 画原点坐标轴
+  （+X 红 / +Y 绿 / +Z 蓝，长度 0.6×模型高）与模型世界 AABB 的 12 条棱（黄色线框）。
+- 验收：`make unit` = 275 cases 0 failed；`make gpuCheck` = 95/95 PASS；`build/mmdViewer` 编译通过。
+
+## 2026-10-29 — 降水形状 v2 + 地面 + 贴花系统（94/94，275 cases）
+
+- **降水形状 v2**（`_Vulkan/vkPrecipitation.cpp` + `precipitation.vert/frag`）：不再是实心长方形面片——
+  顶点带 uv（横向 0..1、纵向 0=头/1=尾），片元按 `aStreakScale` 选形状：
+  雨（>1.5）细芯 + 头部亮/尾部淡的雨丝，雪（<=1.5）径向软斑；雨丝取向改为**粒子速度方向**
+  （有风会自然倾斜），静止粒子才回退屏幕竖直。顶点缓冲改为 4 槽（帧奇偶 × 帧内调用序号），
+  同帧可分别提交雨和雪（各自的 streak），查看器不再需要合并粒子。
+- **地面**（`tests/mmdViewer`）：模型世界 AABB 最低点铺一块 400 m 正方形，走既有 PBR 管线
+  （不新增管线/着色器），先于模型绘制，作为贴花与降水的深度基准。
+- **贴花系统**（新）：`src/graphics/GN_3Ddecal.h/.cpp` 纯 CPU 池——固定容量环形写（池满覆盖最老）、
+  `aLife<=0` 为永久贴花、最后 30% 寿命线性淡出、`gatherDecalRenderItems` 转渲染条目；
+  `_Vulkan/vkDecal.cpp` + `gn3d_decal.vert/frag`——世界 XZ 平面四边形，`SPLASH_RING` 画环、
+  其它画软圆斑，alpha 混合 / 深度测试开（LESS_OR_EQUAL）/ 深度写关；`GN_VkDrawDecals` /
+  `GN_VkDecalDestroy`（契约写入 `GN_Vk.h`，`gn3dShutdown` 接线）。
+  查看器按雨强在角色周围地面生成水渍/环（220 条/s、单帧上限 64、寿命 0.5–1.1 s）。
+- 测试：`testDecal` 7 用例（容量/参数校验、寿命回收、永久贴花、池满覆盖最老、末段渐隐、渲染条目转换）；
+  `gpuCheck` 新增 4 条（`decal.outsidePass/empty/draw/pixels`，俯视相机 + 真实透视矩阵）。
+- 验收（Lead 实跑）：`make unit` = **275 cases 0 failed**；`make gpuCheck` = **94/94 PASS**；
+  lint 10 文件 0 违规 0 告警；`build/mmdViewer` 编译通过。
+- 已知限制：贴花只贴水平地面（不做任意表面投影/法线朝向）；雪不生成地面水痕；地面是单色 quad，
+  未做纹理/法线贴图；贴花池 512，超出覆盖最老。
+- 修正（2026-10-29，用户目视反馈驱动）：
+  ① **地面整片不可见**——地面四边形的绕序（0,2,1 / 0,3,2）与管线的背面剔除方向相反，被整块剔除，
+  角色看起来浮在空中；已改为 0,1,2 / 0,2,3，并新增 `ground.placement` 回归检查（在 60° 透视相机下
+  统计画面中列最亮行，断言落在下半屏，实测 63% → PASS）。
+  ② 地面改走**前向 3D 管线**（同一条已验证路径），颜色提亮到 (0.42,0.43,0.40)。
+  ③ 云层 `coverage×0.8`、`opacity=0.85`：暴风雨下三层云盘不再叠成一整块灰"天花板"（此前容易误看成地面翻到天上）。
+  ④ 查看器新增**自由视角**（F 切换）：W/S/A/D 平移、Q/E 升降、Shift 加速、左键拖动转视角；轨道视角保持不变。
+  ⑤ 查看器启动日志新增模型世界 AABB 与地面高度打印（`AABB y=[-0.081, 17.946]`，地面 y=-0.10）；
+  地面高度取模型 AABB 最低点，实测与脚底一致。
+
+## 2026-10-29 — P11-S2b/S4/S5/S6 集成：云层 / 粒子池扩展 / 降水 / 查看器全天气（90/90）
+
+- **S2b 中景云层**：新增 `_Vulkan/vkCloud.cpp` 与 `gn3d_cloud.vert/frag`；`sCLOUD_DRAW_PARAMS`
+  在 3D pass 内提交 `aTilesPerAxis² × 3 层` 面向相机的 billboard 四边形（tile 网格按相机 xz 取模对齐、
+  按 `aWind × aTimeSeconds` 漂移、近处按 `aNearFade` 淡出），片元用 5 层高频 FBM 程序化 alpha
+  （`aCoverage` 截断、`aSharpness` 控边、每层不同 coverage 偏置与明暗 ⇒ 云层分层不糊）；
+  参数非法 / 3D pass 外调用返回 false。
+- **S4 粒子池扩展**：`GN_3Dparticle.h/.cpp` 的 `sPARTICLE_EMITTER_DESC` 增加 BOX 形状
+  （`aBoxHalfExtent`）、尺寸范围（`aSizeMin/aSizeMax`，独立随机流）、风场
+  （`aWind/aWindResponse`，`v += (wind - v) * min(1, response*dt)`）与
+  `setRecycleBox` 相机跟随循环回收；旧描述不设新字段时行为逐位不变（`particleLegacyDescUnchanged`）。
+- **S5 降水管线**：新增 `_Vulkan/vkPrecipitation.cpp` 与 `precipitation.vert/frag`；CPU 把活粒子
+  展开成世界空间 billboard（雨滴沿世界 -Y 按 `aStreakScale` 拉长，雪 = 1），alpha 混合、
+  深度测试开 / 深度写关；`GN_VkDrawPrecipitation` 复用单块动态顶点缓冲。
+- **S6 查看器集成**：`tests/mmdViewer/mmdViewer.cpp` 的 `applyWeather()` 增加雾
+  （`GN_VkSetFog`：颜色 + density/heightFalloff/baseHeight，maxOpacity=0.9）；3D pass 内
+  天空盒之后按 `weather.output()` 画云层（layerHeight 300 m、tileSize 256、8×8、nearFade 50）；
+  创建雨/雪两套 `GN3d::cPARTICLE_SYSTEM`（BOX ±(16,10,16) 跟随相机，雨 1800/s、雪 900/s，
+  风与尺寸随天气），每帧 `update(dt)` 后只在 3D pass 内提交一次 `GN_VkDrawPrecipitation`：
+  雨雪强度同时 >0.05 时合并存活粒子（streak 取 6 折中），否则只提交强度更大的一类（雨 12、雪 1）。
+  1..6 键语义不变，切换天气后云量/雾浓度/降水强度随过渡曲线变化。
+- 验收（Lead 实跑）：`make gpuCheck` = **90/90 PASS**（AMD 780M / RADV，云与降水检查通过）；
+  `tests/mmdViewer/mmdViewer.cpp` 带 `-DGN_USING_VULKAN_GLFW_LINUX` 的 `g++ -fsyntax-only` 通过；
+  lint（写域）0 违规 0 告警。
+- 已知限制：降水 v1 只有一块顶点缓冲，同一帧多次调用会互相覆盖 ⇒ 查看器每帧只提交一次；
+  延迟光照路径的雾仍未做像素级验收（S3 遗留）；查看器全天气仅为桌面目视，未纳入自动化截图。
+- 查看器后续修正（用户目视反馈驱动）：① 远平面下限提到 `CLOUD_LAYER_HEIGHT + 2*CLOUD_TILE_SIZE`
+  （默认模型高度 18 m 时原 farZ≈232 m，300 m 云层被整片裁掉）；② 雨/雪初版粒径 0.05–0.10 m、
+  alpha 0.55 在 15 m 外不足 2 px 且与天空对比过低（实测「看不见」）⇒ 雨加粗到 0.10–0.20 m / alpha 0.85，
+  雪 0.16–0.32 m / alpha 0.95；③ 云层从单层改为 3 层云盘并把噪声频率提高约 3 倍（原单层低频 FBM 糊成一片）。
+- 查看器降水体积修正（用户反馈「雨点不在角色身上」）：原回收盒以相机为心、半径 ±16 m，而查看器相机
+  绕在角色 34 m 外 ⇒ 雨只存在于镜头附近、落不到角色上。现以**相机与角色中点为心**、xz 半径
+  `max(26, 距离/2+8)`，生成盒固定 ±40×18×40，雨率 1800→3600/s、雪 900→1500/s（容量 6144/8192）。
+- 新增两条 GPU 检查（88→90）：`precipitation.perspective`（真实 lookAt+透视矩阵下原点粒子落在画面中心）
+  与 `precipitation.overGeometry`（先画不透明 PBR 四边形、再画更近的粒子 ⇒ 中心变红，证明半透明降水
+  不会被深度测试剔掉）——两条都用于回答「到底有没有画、会不会被角色挡住」。
+
+## 2026-10-29 — P11-S3 雾：独立 Fog UBO 接入三条 3D 片元管线（80/80）
+
+- 新增 `_Vulkan/vkAtmosphere.cpp`：`sFOG_UBO`（color + density/heightFalloff/baseHeight/maxOpacity）
+  的 host-visible UBO，`init3DAtmosphere` 在 `GN_VkInit3D` 最先创建，`GN_VkSetFog` 写入并钳制非法值；
+  `density == 0`（默认）时雾量恒 0，既有画面不变。
+- 描述符接线：前向 binding 3、PBR binding 6、延迟光照 binding 8（与 §3.6/§3.7 冻结槽位表一致）；
+  `GN_VkShutdown3D` 增加 `destroyAtmosphere()`。
+- 着色器：`gn3d.frag`（Blinn-Phong）、`gn3d_pbr.frag`、`gn3d_deferred_light.frag` 增加 FogUBO 与
+  指数高度雾公式 `mix(fogColor, color, 1 - fogAmount)`，各自重新编译 `.spv`。
+- 测试：`gpuCheck` 新增 3 条——`fog.pbr`（红色雾下中心像素转红）、`fog.pbrReset`（密度归零后
+  恢复 ±0.03）、`fog.forward`（Blinn-Phong 路径同样受雾影响）。
+- 验收：`make unit` = **262 cases 0 failed**；`make gpuCheck` = **80/80 PASS**（AMD 780M / RADV）。
+- 边界：延迟路径的 binding 8 已接线并由描述符布局校验，但 G-Buffer 全链路的雾像素验收未做
+  （v1 只验证前向与 PBR 两条路径）；雾颜色按线性空间混合，不做大气散射/太阳方向调制。
+
+## 2026-10-29 — P10 动态 LOD：屏幕误差选级 + 分级绘制（77/77）
+
+- 新增 `GN_3Dlod.h/.cpp`：`sLOD_VIEW`、`lodScreenError`（`S = err * H / (2*d*tan(fov/2))`，
+  d = 相机到世界 AABB 最近距离，不可判定返回 +INF）、`selectLod`（由粗到细取最粗可接受级，
+  变粗需 0.8× 阈值滞后）、`selectLodForModel`（按模型 AABB 批量选级）。纯 CPU、无 Vulkan 依赖。
+- `GN_3Dmodel.h/.cpp`：新增 `sMESH_LOD`（顶点/索引/`aMaxError`）与 `sMESH::aLods/aLodCount/aBoundRadius`；
+  `sMESH::DrawPBRLevel`（越界/无数据退回 LOD0）、`cMODEL::DrawPBRWithLod`；`DrawPBR` 改为
+  `DrawPBRLevel(0)`（单级路径逐位一致）。
+- `GN_Vk.h` 新增诊断钩子 `GN_VkLast3DIndexCount()`（`GN_VkDraw3DPBR` 记录最近一次 indexCount）。
+- 测试：`testLod` 6 用例（误差公式、10/100/1000 m 选 0/1/2、滞后振荡 ≤2 次、相机盒内/非法视口、
+  单级回归、模型批量选级）；`gpuCheck` 4 条（`lod.select` 0/1、`lod.indexCount` 36/6、
+  `lod.singleLevel` 36、`lod.pixels` 两级中心像素一致）。
+- 验收：`make unit` = **262 cases 0 failed**；`make gpuCheck` = **77/77 PASS**（AMD 780M / RADV）；
+  lint 10 文件 0 违规 0 告警。
+- 与草案偏差：选级显式接收世界 AABB；`aLods` 只存 CPU 数据（PBR 每次绘制动态上传，无需每级 VkBuffer）；
+  验收距离改为按公式推导（原 2/20/200 m 与 1.0 px 阈值不自洽）。
+
+## 2026-10-29 — P9 收尾：GPU 布料 / SSBO 蒙皮 / 绘制项批处理（73/73）
+
+- **P9-a GPU 布料**：`GN_3DclothGPU.h/.cpp`（`sCLOTH_GPU_VERTEX` 32B、`sCLOTH_GPU_DESC`、
+  `validateClothGpuDesc`、`stepClothCpu` 的 Verlet + Jacobi CPU 回退）；
+  `_Vulkan/vkClothCompute.cpp`（A/B 双 host-visible SSBO 乒乓：积分 A→B、每轮约束翻转、
+  结果不在 A 时 `vkCmdCopyBuffer` 回 A；单命令缓冲 + fence）；
+  `_Vulkan/vkClothDraw.cpp`（顶点 pulling 网格 + Create 时生成索引缓冲）；
+  `gn3d_cloth.comp/vert/frag`；`GN_VkClothCreate/Upload/Simulate/Data/Draw/Destroy`。
+- **P9-b SSBO 蒙皮**：`_Vulkan/vkSkinSsbo.cpp` + `gn3d_skinned_ssbo.vert/frag`；
+  `GN_VkDraw3DSkinnedSsbo`：调色板走 `mat4 palette[]` SSBO（4096 关节），3 个环形槽位，
+  旧 128 关节 UBO 路径原样保留。
+- **P9-c 批处理**：`GN_3Dbatch.h/.cpp`：`sortBatchItems`（pipelineKey→materialKey→depth→order
+  稳定排序）+ `countBatchSwitches`；纯 CPU，不重构既有绘制路径。
+- 接线：`GN_VkInit3D` 增加 `init3DSkinnedSsbo/init3DCloth`（失败只告警），
+  `GN_VkShutdown3D` 增加 `destroySkinnedSsbo/destroyCloth`；描述符池 `STORAGE_BUFFER` 250→ 见 `GN_Vk.cpp`。
+- 测试：`testClothGPU` 5 用例、`testBatch` 5 用例；`gpuCheck` 12 条新检查
+  （`cloth.*` 5、`skin.ssbo.*` 4、`batch.*` 3）。
+- 验收：`make unit` = **256 cases 0 failed**；`make gpuCheck` = **73/73 PASS**（AMD 780M / RADV，
+  `cloth.compute` meanY 0 → -0.2153 且角点不动、`cloth.cpuMatch` 差 0、`cloth.draw` 中心
+  `0.700,0.300,0.200`、`skin.ssbo.joint200` 像素 `0.572,0.254,0.127`、`batch.switches` 3 → 1）；
+  新增文件 lint 0 违规 0 告警。
+- 边界：布料只有结构距离约束（无剪切/弯曲/碰撞），每步 fence 等待；SSBO 蒙皮上限 4096 关节；
+  批处理只排序不合并几何。CPU 回退（`stepParticlesCpu` / `stepClothCpu`）全部保留。
+
+## 2026-10-29 — P9：GPU 粒子（compute 模拟 + SSBO + 实例化 billboard，61/61）
+
+- 新增 `GN_3DparticleGPU.h/.cpp`：`sGPU_PARTICLE`（64B std430，四个 vec4）、`sPARTICLE_SIM_DESC`、
+  144B `sPARTICLE_DRAW_PARAMS`（std140 镜像）、参数校验，以及 `stepParticlesCpu()` —— 与 compute
+  同一公式的 CPU 回退与 GPU 对拍参考。
+- 新增 `_Vulkan/vkParticleCompute.cpp`：host-visible SSBO 持久映射 + compute 管线经 `aPipelineCache`
+  （`ePIPE_COMPUTE`）+ 独立命令缓冲/fence 同步；`GN_VkParticleCreate/Upload/Simulate/Data/Destroy`。
+- 新增 `_Vulkan/vkParticleDraw.cpp`：顶点 pulling 的实例化 billboard 管线（无顶点/索引缓冲，
+  `gl_InstanceIndex` 直读 SSBO；深度测试开/写关、双面、alpha 混合）；`GN_VkParticleDraw`。
+- 新增着色器 `gn3d_particle.comp`（local_size 64）、`gn3d_particle.vert/.frag`。
+- 描述符池补 `STORAGE_BUFFER`（256）；`GN_VkInit3D` 接 `init3DParticle/init3DParticleDraw`，
+  `GN_VkShutdown3D` 先 `destroyParticle` 再 `destroyParticleDraw`。
+- 新增 `tests/unit/testParticleGPU.cpp`（6 用例：布局、模拟/绘制参数校验、CPU 步进/寿命/守卫）与
+  `tests/gpu/gpuCheckParticle.cpp`（7 条：create/compute/cpuMatch/death/draw/invalid/perf）。
+- 验收：`make unit` = **246 cases 0 failed**；`make gpuCheck` = **61/61 PASS**（AMD 780M / RADV，
+  `particle.compute` v.y=-1.000000 / p.y=-0.100000，`particle.cpuMatch` 差 0，`particle.draw`
+  中心像素 0.200,0.800,0.300）。
+- 边界：不自动重生（只清 `aAlive`）；每步 fence 等待、不跨帧流水化（65536 粒子 GPU 0.26 ms/步
+  vs CPU 0.10 ms/步）；无半透明排序；GPU 布料 / SSBO 蒙皮调色板 / 批处理仍未做。
+
+## 2026-10-29 — P1c 纹理：glTF PNG/JPEG 解码 + GPU 上传（54/54）
+
+- 新增 `GN_3Dtexture.h/.cpp`：PNG（libpng）、JPEG（libjpeg，`GN_HAS_JPEG` 可选）内存解码，
+  data URI 解 base64，按文件头识别格式；损坏输入走 setjmp 回收，不崩溃。
+- 新增 `_Vulkan/vkTexture.cpp`：RGBA8 → `R8G8B8A8_SRGB` VkImage（staging + 布局转换）+
+  glTF sampler 枚举映射（REPEAT/CLAMP/MIRROR + NEAREST/LINEAR）；`GN_VkCreateTextureRGBA8/DestroyTexture`。
+- `sASSET_TEXTURE` 追加 `aImageBytes`：导入期保存 bufferView（.glb/内嵌）与相对 `.gltf` 的外部图片字节；
+  `importTextures` 接收 base dir（`loadFromFile` 传入，`loadFromMemory` 为空）。
+- `ImageLoadFromMem` 改为复用 `GN3d::decodePngMemory`，删除重复的 libpng 内存解码。
+- 新增 `tests/unit/testTexture.cpp`（7 用例：PNG/JPEG/data URI/asset 来源/glTF data URI/sampler/损坏输入）
+  与 `tests/gpu/gpuCheckTexture.cpp`（5 条：解码、glTF、上传、采样像素、销毁重建）。
+- 验收：`make unit` = **240 cases 0 failed**；`make gpuCheck` = **54/54 PASS**（AMD 780M / RADV）。
+- 边界：无 mipmap/各向异性；JPEG 依赖系统 `libjpeg`（缺失时仅 PNG）；`loadFromMemory` 不解析外部图片文件。
+
+## 2026-10-29 — P1c GPU / P2 GPU 蒙皮 / P8 渲染接入（真实 GPU 49/49）
+
+- **P1c GPU**：`_Vulkan/vkMaterial.cpp` + `gn3d_material.vert/.frag`；材质实例固定 set0
+  （binding0 UBO / binding1 组合采样器）描述符集创建/写入/归还，材质管线经 `aPipelineCache`；
+  `GN_VkMaterialCreate/Destroy/Draw3DMaterial`；描述符池补 `FREE_DESCRIPTOR_SET_BIT`（销毁可真正归还）。
+- **P2 GPU 蒙皮**：`_Vulkan/vkSkin.cpp`（3 槽 8KB 调色板环形 UBO）+ `_Vulkan/vkSkinDraw.cpp`
+  （`sSKINNED_VERTEX` 68B 六属性、set0 = 场景 UBO + 调色板 UBO、`GN_VkDraw3DSkinned`）+
+  `gn3d_skinned.vert/.frag`；LBS 在模型空间完成后乘 model/viewProj。
+- **P8 渲染接入**：`GN3d::cullDrawModelsPBR`（可见列表 → `DrawPBR`，返回绘制数）+
+  `_Vulkan/vkDebugDraw.cpp`（LINE_LIST、深度测试开/写关、`GN_VkDrawDebugLines`）+ `gn3d_debug.vert/.frag`。
+- **验收**：`make gpuCheck` = **49/49 PASS**（AMD Radeon 780M / RADV，新增 18 条）；`make unit` =
+  **233 cases 0 failed**；新增文件 lint 0 违规。
+- 只记录、未修（不在本轮写域）：`CreateCubeModel` 顶点数 36 但只写 24（世界 AABB 读脏）；
+  `Ensure3DBufferCapacity` 同 pass 扩容会销毁在飞缓冲；`GN_VkInit3D` 在 `initialized=true` 之前调用 init。
+  详见 `tests/gpu/README.md` 与 `docs/3D_FEATURE_PLAN.md` §3.5。
+- P9（GPU 粒子/布料/SSBO）为可选阶段，本轮未启动；任务已排队。
+
+## 2026-10-29 — P1b GPU 桌面验收通过（新的 tests/gpu 体系）
+
+- 新增 `tests/gpu/` + `make gpuCheck`：11 条管线创建/缓存计数、2D 四混合、3D 前向/PBR/阴影/G-Buffer+延迟/合成/天空盒、缓存释放，共 31 条检查。
+- 真实 GPU（AMD Radeon 780M / RADV PHOENIX，RGBA16F swapchain）**31/31 PASS**；lavapipe 软件预验同样 31/31。
+- 回读路径：swapchain / shadow / G-Buffer 图像补 `VK_IMAGE_USAGE_TRANSFER_SRC_BIT`；验收程序按实际 swapchain 格式自建回读（不依赖 `GN_VkReadBack` 的固定 4 字节/像素）。
+- 仅记录、未修（不属 P1b）：`GN_VkReadBack` 固定 4 字节/像素；`GN_VkDraw3D_GBuffer` 录制期更新已绑定描述符集；2D 批处理整帧单管线；PBR 负高度视口 vs API 1.0、HDR resolve 格式、swapchain `minImageCount` 等 Validation 项详见 `tests/gpu/README.md`。
+
+## 2026-10-27 — 移除旧示例测试与旧资源（测试体系待重新设计）
+
+- 删除 `samples/`（16 个示例测试，其中 05/06/07/09/11~16 长期为 TODO 占位页）与 `run.sh`；
+  旧测试资源 `assets/ui`、`assets/axis`、`assets/fileicon`、`assets/effects`（62 文件）一并删除。
+- `Makefile`：移除 `test` / `tests` 目标与示例编译段；`make check` = 构建 + 单元测试（`make unit` 保留，134 用例）。
+- 保留：`assets/shaders/`（渲染必需）、`external/`（编译必需）、`docs/`、`tests/unit/`（本工程验收用例）。
+- 后续测试代码（含 GPU 验收）按新体系重新设计，不再恢复 `run.sh`。
+
+## 2026-10-27 — 恢复引擎默认资源（修复资源加载全失败）
+
+- 根因：`701828d 清理原始例子` 把 `assets/` 下除 `shaders/` 外的资源整批删除，而引擎与测试仍按 `GN_SysDir()`（根目录 = `assets/`）加载：
+  `samples/02/03` 用 `ui/bubbleB`，`GN_RunRec` 用 `ui/br`，`GN_UiBase` 用 `ui/bubble*`、`axis/2Dctrl_*`，`GN_UiFBrowser` 用 `fileicon/*`，`GN_Frame` 用光环贴图。
+- 修复：从 `701828d^` 恢复 `assets/ui`（21）、`assets/axis`（4）、`assets/fileicon`（36）、`assets/effects`（1），共 62 个文件 / 约 0.9 MB。
+- 修复 `GN_Frame.cpp` 默认光环路径 `eft/` → `effects/`（仓库里从未有过 `assets/eft/`，该默认值一直是坏的）。
+- 说明：`samples/05/06/07/09/11..16` 仍是 TODO 占位页（不是资源加载失败）；资源类测试为 `./run.sh 02`、`03`。
+
+## 2026-10-26 — 工程化阶段 0（止血）
+
+- 修复 `samples/08_cube3d.cpp` 的 `Height()` 重复声明 `float h`（该文件此前无法编译）。
+- Makefile：`make tests` 失败时非 0 退出并保留错误输出；`test/tests` 使用 `$(CXX)`；`clean` 清理 `build/test_*`；移除 freeglut 头依赖；`help` 与实际目标一致。
+- `GN_VERSION` 更新为 `2026.07.04`；架构文档的版本改为引用 `GN.h`（单一来源）。
+- 新增根 `LICENSE`（MIT）与 `external/README.md`（第三方来源/许可清单）。
+- `GN_VkInit` 在无 Vulkan 物理设备 / 无可用队列族时输出错误并返回，不再空指针崩溃。
+- 新增 `tests/unit/` 最小测试框架与 67 个纯逻辑用例；`make unit` / `make check` 可用。
+- 新增 `make asan`：独立构建目录 + 独立库名，ASan/UBSan 跑同一套单测（67/67 无报告）。
+- 修复 `GN_StrUnSplitToData` 的长度累加错误（原为赋值，导致缓冲区溢出）。
+- 修复 `GN_StrCutSpaceFL` 对空串/全空白串的 `strlen-1` 越界读取。
+- 修复 `GN_ValueUnPackHalf(0)` 返回 3e-5 而非 0。
+- 修复 `GN_ValueFloatToHalf` 在 `e>125` 时的无符号移位回绕 UB（UBSan 实测命中）。
+- 修复 `GN_ValueHalfToFloat` 在 `e!=0` 时的 150 位移 UB（UBSan 实测命中）。
+- 新增程序化图像生成（矩形渐变、棋盘格）单测。
+- 阶段 2 第一步：把 `VkCheck`/`FindMemType`/`CreateBuf`/`MakeImageView`/`LoadSPIRVFile` 抽到 `_Vulkan/vkDevice.cpp` + `vkInternal.h`（内部符号隐藏，公共动态符号不变）；`GN_Vk.cpp` 3690 → 3627 行。
+- 阶段 2 第二步：把 PNG 加载/图集打包/保存/帧缓冲回读抽到 `_Vulkan/vkImageIo.cpp`（281 行）；`GN_Vk.cpp` 3627 → 3366 行；清理不再使用的 `<png.h>/<fstream>/<vector>` 包含。
+- 阶段 2 第三步：把 `sIMAGE` 构造/析构/赋值/`Release`/`CopyOut`/`DataGet*` 抽到 `_Vulkan/vkImage.cpp`（187 行）；`GN_Vk.cpp` 3366 → 3204 行。
+- 阶段 2 第四步：把 `ImageDraw`/`ImageDraw4P`/`ImageDrawRot`/`LineFrame2dDraw` 抽到 `_Vulkan/vkDraw2d.cpp`（177 行）；共享顶点批状态（`gVBuf`/`gVMax`/`gVCnt`/`s_lastDS`）与批处理辅助改为 `vkInternal.h` 内部符号（hidden）；`GN_Vk.cpp` 3204 → 3035 行。
+- 阶段 2 第五步：把剩余 2D 包装（`ImageDrawDitherBlur`/`ImageDrawMP`/`ImageDrawFull`/`TextDraw`/`Draw2DLine`/AlphaKey/AlphaDirection）并入 `vkDraw2d.cpp`（232 行）；`GN_Vk.cpp` 3035 → 2984 行。
+- 阶段 2 第六步：把 `GN_VkBeginFrame`/`GN_VkEndFrame`/`GN_VkSetScissor`、scissor 与顶点批状态、`BatchSwitch`/`FlushBatchIfScissorDirty`/`FlushVertexBatch`/`GrowVBufIfNeeded`、延迟上传队列抽到 `_Vulkan/vkFrame2d.cpp`（184 行）；相关状态以 hidden extern 暴露给 3D 代码；`GN_Vk.cpp` 2984 → 2819 行。
+- 阶段 2 第七步：把 `GN_VkUpload3DMesh`/`GN_VkRelease3DMesh` 抽到 `_Vulkan/vk3dMesh.cpp`（80 行）；`GN_Vk.cpp` 2819 → 2751 行。
+- 阶段 2 第八步：把阴影 pass（`GN_VkShadowPassBegin/End`、`GN_VkShadowDraw`）、`GN_VkCompositeToSwapchain`、`GN_VkDrawSkybox` 抽到 `_Vulkan/vk3dPasses.cpp`（170 行）；`s_in3DPass`/`s_inShadowPass`/`s_framebuffers3D`/`s_vtxOfs3D`/`s_idxOfs3D` 与 `Ensure3DBufferCapacity` 提升为内部符号；`GN_Vk.cpp` 2751 → 2597 行。
+- 阶段 2 第九步：把 PBR pass（含 HDR 变体）与延迟渲染（G-Buffer / DeferredLighting）并入 `vk3dPasses.cpp`（403 行）；`GN_Vk.cpp` 2597 → 2370 行。
+- 阶段 2 第十步：把前向 3D pass（`GN_VkBegin3DPass`/`GN_VkEnd3DPass`/`GN_VkDraw3D`/`GN_VkDraw3DPBR`）抽到 `_Vulkan/vk3dForward.cpp`（273 行）；`GN_Vk.cpp` 2370 → 2111 行。
+- 阶段 2 第十一步：从 `GN_VkInit3D` 抽出渲染目标初始化（MSAA 颜色/深度、3D render pass、framebuffer）到 `_Vulkan/vk3dInit.cpp`（`init3DTargets`，107 行）；`GN_Vk.cpp` 2111 → 2018 行。
+- 阶段 2 第十二步：从 `GN_VkInit3D` 抽出前向管线初始化（着色器模块、描述符/管线布局、图形管线、场景+光照 UBO、默认描述符集）到 `_Vulkan/vk3dInit.cpp`（`init3DForward`，shader 二进制由调用方传入）；`GN_Vk.cpp` 2018 → 1905 行。
+- 阶段 2 第十三步：从 `GN_VkInit3D` 抽出 PBR 管线初始化（6 binding 描述符布局、管线布局、图形管线）到 `_Vulkan/vk3dInit.cpp`（`init3DPbr`）；`GN_Vk.cpp` 1905 → 1824 行。
+- 阶段 2 第十四步：从 `GN_VkInit3D` 抽出阴影映射初始化（深度图/视图/采样器、render pass、framebuffer、描述符集、管线）到 `_Vulkan/vk3dInit.cpp`（`init3DShadow`）；`GN_Vk.cpp` 1824 → 1712 行。
+- 阶段 2 第十五步：从 `GN_VkInit3D` 抽出 HDR 离屏目标与合成管线（HDR 图像/视图/采样器、HDR render pass/framebuffer、合成 render pass/管线/描述符集）到 `_Vulkan/vk3dInit.cpp`（`init3DHdr`）；`GN_Vk.cpp` 1712 → 1574 行。
+- 阶段 2 第十六步：从 `GN_VkInit3D` 抽出天空盒初始化（程序化 Cubemap 6 面、IBL 描述符绑定、天空盒管线）到 `_Vulkan/vk3dInit.cpp`（`init3DSkybox`）；`GN_Vk.cpp` 1574 → 1370 行。
+- 修复：天空盒此前只有初始化、**没有任何调用点**（sample 10 注释写"不需要 skybox"）；在 `samples/10_scene3d.cpp` 的 3D pass 内加入 `GN_VkDrawSkybox(&vp)`。
+- 阶段 2 第十七步：从 `GN_VkInit3D` 抽出延迟渲染初始化到 `_Vulkan/vk3dInit.cpp`：`init3DGbuffer`（3 颜色附件 + 深度、render pass/framebuffer、G-Buffer 管线）与 `init3DDeferredLight`（8 binding 描述符、交换链 render pass/framebuffer、全屏三角形管线）；`GN_Vk.cpp` 1370 → 1178 行，`GN_VkInit3D` 仅剩 86 行。
+- 阶段 2 第十八步：把 `GN_VkShutdown3D`、`Ensure3DBufferCapacity`、3D 缓冲偏移/容量状态抽到 `_Vulkan/vk3dShutdown.cpp`（135 行）；`GN_Vk.cpp` 1178 → 1054 行（有效代码 <1000，机检通过）。生成的 `gn3d_pbr_frag_spv.h` 按规则登记 `code-modularity: no-split` 技术债。
+- 格式化：新增 `.clang-format`（4 空格 / K&R / 不重排长行），格式化 `src/` 下 100 个手写源文件（9 个生成的 `*_spv.h` 排除）。clang-format 会展开单行 `{...}` 块，格式化后 `GN_Vk.cpp`（1226 有效行）与 `vk3dInit.cpp`（1515 有效行）超限，因此拆分：`sIMAGE` 数据方法 → `vkImageData.cpp`（553 行）；HDR/天空盒/G-Buffer/延迟光照初始化 → `vk3dInitScene.cpp`（1022 行）。`GN_2Dscene.cpp` 与 `GN_String.cpp` 因格式化越过 1000 行，已还原并重放两处字符串修复。剩余 12 个 >1000 行文件在 HEAD 中已超限，登记为存量技术债。
+- Headless 冒烟未实现：当前机器无 Vulkan 设备（`/dev/dri` 缺失、未装 lavapipe），留待环境可用后补。
+
+## 2026-07-04 — Vulkan 稳定性修复
+
+### 核心修复
+
+- **延迟纹理上传机制**: 渲染 pass 内 `DataFill`/`UploadImageToGPU` 不再 `vkQueueSubmit`，数据暂存到 `s_pendingUploads[256]`，由 `GN_VkBeginFrame` 在 pass 前处理。彻底解决 AMD RADV GPUVM fault。
+
+- **PreFrame 回调**: 新增 `GT_pFuncPreFrame`，在 `GF_FrameCycleProc1` (渲染 pass 前) 调用，适用于需在 pass 外完成的 GPU 初始化。
+
+- **UploadImageToGPU 重构**: 移除独立的 GPU 上传逻辑，委托给 `DataFill` 统一走延迟上传路径。
+
+### 光照系统
+
+- 延迟光照着色器: Blinn-Phong → Cook-Torrance BRDF (GGX + Smith + Fresnel)
+- `AddDirectional`/`AddSpot` 新增 `enableShadow` 参数
+- `cLIGHT::Clear()` 恢复 `shadowMapSize`
+- `GN_VkBegin3DPass` 等 4 个函数从 `lightUBO` 读取环境光
+- PBR shader IBL 镜面反射: `F0` → `FresnelSchlick(NdotV, F0)`
+
+### 视频播放
+
+- FFmpeg 8.x matroska: `AVFMT_FLAG_IGNIDX | AVFMT_FLAG_IGNDTS`
+- `zReadPacket` EOF 循环恢复 + `Play()` IO 重置
+- `GN_SetWindowPos` 实现 (glfwSetWindowSize + GN_VkResize)
+- MKV 文件重封装修复 H264 解码警告
+
+### UB 修复
+
+- 严格别名: `GN_Base.h` (packHalf/unpackHalf), `GN_UiBase.cpp`
+- `memcpy(this)` → placement new: `GN_Frame.cpp`, `GN_Array.h`
+
+### 安全修复
+
+- 98 处 `strcpy`/`strcat` → `strncpy` + 显式 null (12 文件)
+- 25 处 Vulkan `VkCheck` 错误检查
+
+### Vulkan 资源管理
+
+- 默认纹理 (1×1 white) Image/ImageView/Memory 在 shutdown 正确销毁
+- 顶点缓冲预分配 512K 顶点 (16MB)
+- `vkQueueWaitIdle` → fence 同步 (3 处)
+
+### 示例修复
+
+- Sample4/5: OpenGL 纹理合并代码在 Vulkan 下跳过
+- `ImgFmtGetByteNum(0)` 返回 4 (CR_DEFAULT_FORMAT)
+- Sample12: 视频缩放适配窗口 + audio=false
+
+### 代码清理
+
+- samples/ 精简为仅 .cpp 源码 (259 文件删除, 80MB→380KB)
+- assets/ 精简为仅 shaders/ 目录
+- 调试 fprintf 清理
+- .gitignore 添加 build/ 产物
+
+### 构建
+
+- Makefile: 合并重复 .o 规则 + DEPFLAGS 自动依赖

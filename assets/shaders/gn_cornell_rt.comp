@@ -1,0 +1,144 @@
+// gn_cornell_rt.comp — Cornell Box 的 GPU compute 路径追踪预览（T 的第二个后端）
+//
+// 与 tests/cornellBox/cornellCpuRt.cpp 同一套公式：7 个解析体、直接光 + 天空 fill、
+// 3 次弹射（漫反射余弦采样 + 俄罗斯轮盘）、金属镜面反射；场景由 CPU 侧
+// buildCornellGeometry(false) 打包成 SSBO，避免两套几何/材质漂移。
+// 场景遍历/着色/探针采样在 cornellRayLib.glsl（与 gn_cornell_probe_update.comp 共用）。
+//
+// 布局契约（与 tests/cornellBox/cornellGpuRt.cpp 逐字段一致）：
+//   set 0 binding 0 = outPixels : uint 数组，RGBA8 打包（小端 = R,G,B,A 字节）
+//   set 0 binding 1 = scene     : vec4 数组
+//       四边形 i（4 个 vec4）：[p0.xyz, material]、[u.xyz, 0]、[v.xyz, 0]、[normal.xyz, 0]
+//       球 j（2 个 vec4）    ：[center.xyz, radius]、[material, 0, 0, 0]
+//       材质 k（2 个 vec4）  ：[albedo.xyz, metallic]、[emission.xyz, 0]
+//   set 0 binding 2 = params    : std140，见 cornellRayLib.glsl 的 RtParams
+//   set 0 binding 3 = accum     : vec4 数组（rgb = 样本和, w = 样本数；相机静止时逐帧累加）
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(std430, binding = 0) writeonly buffer OutPixels { uint pixels[]; } outBuf;
+layout(std430, binding = 3) readonly buffer HistoryColorIn { vec4 historyColorIn[]; } historyIn;
+layout(std430, binding = 8) writeonly buffer HistoryColorOut { vec4 historyColorOut[]; } historyOut;
+layout(std430, binding = 9) readonly buffer HistoryDepthIn { float historyDepthIn[]; } depthIn;
+layout(std430, binding = 10) writeonly buffer HistoryDepthOut { float historyDepthOut[]; } depthOut;
+
+#include "cornellRayLib.glsl"
+
+float toLinearByte(float value) {
+    value = (value * (2.51 * value + 0.03)) / (value * (2.43 * value + 0.59) + 0.14);
+    value = clamp(value, 0.0, 1.0);
+    return pow(value, 1.0 / 2.2);
+}
+
+uint packRgba(vec3 color) {
+    const uint r = uint(toLinearByte(color.r) * 255.0 + 0.5);
+    const uint g = uint(toLinearByte(color.g) * 255.0 + 0.5);
+    const uint b = uint(toLinearByte(color.b) * 255.0 + 0.5);
+    return r | (g << 8) | (b << 16) | (255u << 24);
+}
+
+void main() {
+    const uvec2 pixel = gl_GlobalInvocationID.xy;
+    const int width = int(u.size.x);
+    const int height = int(u.size.y);
+    if (int(pixel.x) >= width || int(pixel.y) >= height) return;
+
+    const vec3 eye = u.eye.xyz;
+    const vec3 forward = normalize(u.fwd.xyz);
+    const vec3 rightDir = normalize(u.camRight.xyz);
+    const vec3 upDir = normalize(u.camUp.xyz);
+    const float tanHalf = u.cam.x;
+    const float aspect = u.cam.y;
+    const int lightMode = int(u.cam.z);
+    const int sampleCount = int(u.cam.w);
+
+    const uint pixelIndex = pixel.y * uint(width) + pixel.x;
+    const uint seed = uint(pixel.x) * 1973u + uint(pixel.y) * 9277u + 17u;
+    const uint frameStart = uint(u.accumParams.x);
+    vec3 sum = vec3(0.0);
+    vec3 primaryP = vec3(0.0);
+    bool primaryHit = false;
+    for (int s = 0; s < sampleCount; ++s) {
+        uint state = seed + (frameStart + uint(s)) * 0x9E3779B9u;
+        if (state == 0u) state = 1u;
+        const float jx = rnd(state);
+        const float jy = rnd(state);
+        const float uu = (float(pixel.x) + jx) / float(width);
+        const float vv = (float(pixel.y) + jy) / float(height);
+        const vec3 dir = normalize(forward + rightDir * ((2.0 * uu - 1.0) * tanHalf * aspect) +
+                                   upDir * ((1.0 - 2.0 * vv) * tanHalf));
+        vec3 p = vec3(0.0);
+        bool hit = false;
+        sum += radiance(eye, dir, lightMode, false, state, p, hit);
+        if (s == 0) { primaryP = p; primaryHit = hit; }
+    }
+    vec3 color = sum / float(sampleCount);
+
+    // 相机-only 重投影 + 时域 history：用主命中点投到上一帧相机屏幕空间。
+    vec2 prevUV = vec2(0.0);
+    float zPrev = 0.0;
+    bool histOk = primaryHit && u.temporal.x > 0.5;
+    if (histOk) {
+        const vec3 d = primaryP - u.prevEye.xyz;
+        zPrev = dot(d, u.prevFwd.xyz);
+        if (zPrev <= 1.0e-4) {
+            histOk = false;
+        } else {
+            const vec2 ndc = vec2(dot(d, u.prevRight.xyz) / (zPrev * tanHalf * aspect),
+                                  dot(d, u.prevUp.xyz) / (zPrev * tanHalf));
+            prevUV = vec2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y);
+            histOk = all(greaterThanEqual(prevUV, vec2(0.0))) &&
+                     all(lessThanEqual(prevUV, vec2(1.0)));
+        }
+    }
+
+    vec4 histColor = vec4(0.0);
+    float histDepth = 1.0e30;
+    if (histOk) {
+        const vec2 texel = prevUV * u.size.xy - 0.5;
+        const ivec2 i0 = ivec2(floor(texel));
+        const vec2 f = fract(texel);
+        const int iw = int(u.size.x);
+        const int ih = int(u.size.y);
+        vec4 c = vec4(0.0);
+        float dsum = 0.0;
+        float wsum = 0.0;
+        for (int y = 0; y < 2; ++y) {
+            for (int x = 0; x < 2; ++x) {
+                const int ix = clamp(i0.x + x, 0, iw - 1);
+                const int iy = clamp(i0.y + y, 0, ih - 1);
+                const float wx = (x == 0) ? (1.0 - f.x) : f.x;
+                const float wy = (y == 0) ? (1.0 - f.y) : f.y;
+                const float ww = wx * wy;
+                const int idx = iy * iw + ix;
+                c += historyIn.historyColorIn[idx] * ww;
+                dsum += depthIn.historyDepthIn[idx] * ww;
+                wsum += ww;
+            }
+        }
+        if (wsum > 1.0e-6) {
+            histColor = c / wsum;
+            histDepth = dsum / wsum;
+            if (abs(zPrev - histDepth) > max(0.05 * zPrev, 0.05)) histOk = false;
+        }
+    }
+
+    float newCount = 1.0;
+    if (histOk) {
+        if (u.temporal.y > 0.5) {
+            color = mix(histColor.rgb, color, 0.15);
+            newCount = 1.0;
+        } else {
+            const float n = clamp(histColor.a, 1.0, 1024.0);
+            const float alpha = 1.0 / (n + 1.0);
+            color = mix(histColor.rgb, color, alpha);
+            newCount = min(n + 1.0, 1024.0);
+        }
+    }
+    historyOut.historyColorOut[pixelIndex] = vec4(color, newCount);
+    const float zCur = primaryHit ? dot(primaryP - eye, forward) : 1.0e30;
+    depthOut.historyDepthOut[pixelIndex] = zCur;
+    outBuf.pixels[pixelIndex] = packRgba(color);
+}

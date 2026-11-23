@@ -1,0 +1,547 @@
+# GN_mini Engine — Cross-Platform Makefile
+#
+# 用法:
+#   make                     自动检测平台，构建引擎库
+#   make PLATFORM=linux      Linux (Vulkan + GLFW)
+#   make PLATFORM=macos      macOS（未验证，OpenGL 遗留）
+#   make PLATFORM=windows    MinGW-w64 交叉编译 → .dll（未验证）
+#   make PLATFORM=android    Android NDK 交叉编译 → .so（未验证）
+#   make CROSS=<prefix>      自定义交叉编译前缀
+#
+# 目标: all / debug / unit / asan / check / shaders / clean / help / info
+
+# ═══════════════════════════════════════════════════════════
+#  0. 平台自动检测
+# ═══════════════════════════════════════════════════════════
+ifeq ($(PLATFORM),)
+  UNAME_S := $(shell uname -s)
+  ifeq ($(UNAME_S),Linux)
+    PLATFORM := linux
+  else ifeq ($(UNAME_S),Darwin)
+    PLATFORM := macos
+  else ifneq (,$(findstring MINGW,$(UNAME_S)))
+    PLATFORM := windows
+  else ifneq (,$(findstring MSYS,$(UNAME_S)))
+    PLATFORM := windows
+  else
+    $(warning ⚠ 未知平台 '$(UNAME_S)', 默认使用 linux)
+    PLATFORM := linux
+  endif
+endif
+
+# ═══════════════════════════════════════════════════════════
+#  1. 交叉编译前缀 (可选)
+#     make PLATFORM=windows CROSS=x86_64-w64-mingw32-
+#     make PLATFORM=android CROSS=aarch64-linux-android-
+# ═══════════════════════════════════════════════════════════
+CROSS ?=
+
+# ═══════════════════════════════════════════════════════════
+#  2. 每平台配置矩阵
+# ═══════════════════════════════════════════════════════════
+
+# --- Linux (Vulkan + GLFW) ---
+ifeq ($(PLATFORM),linux)
+  TARGET_EXT     := so
+  DEFINES        := -DGN_USING_VULKAN_GLFW_LINUX
+  LIBS           := -lglfw -lvulkan -lpng -lopenal -lz
+  CXX             = g++
+  CXXFLAGS_BASE  := -O3 -std=c++11 -fpermissive -fPIC -Wall -Wextra
+  CXXFLAGS_EXTRA := -msse2 -include cctype
+  LDFLAGS        := -shared
+  RUN_PREFIX     := LD_LIBRARY_PATH=.
+endif
+
+# --- macOS (GLUT + OpenGL.framework) ---
+ifeq ($(PLATFORM),macos)
+  TARGET_EXT     := dylib
+  DEFINES        := -DGN_USING_OPENGL_GLUT_MAC -DHAVE_NANOSLEEP
+  LIBS           := -framework OpenGL -framework GLUT -lpng -lopenal -lz
+  CXX             = clang++
+  CXXFLAGS_BASE  := -O3 -std=c++11 -fpermissive -fPIC -Wall -Wextra
+  CXXFLAGS_EXTRA :=
+  LDFLAGS        := -dynamiclib -install_name @rpath/libGN_mini.dylib
+  RUN_PREFIX     := DYLD_LIBRARY_PATH=.
+endif
+
+# --- Windows (MinGW-w64 — CROSS 默认 x86_64-w64-mingw32-) ---
+ifeq ($(PLATFORM),windows)
+  TARGET_EXT     := dll
+  DEFINES        := -DGN_USING_OPENGL_WINDOW
+  LIBS           := -lopengl32 -lglut -lpng -lopenal -lz -lws2_32
+  ifeq ($(CROSS),)
+    CROSS := x86_64-w64-mingw32-
+  endif
+  CXX            = g++
+  CXXFLAGS_BASE  := -O3 -std=c++11 -fpermissive -Wall -Wextra
+  CXXFLAGS_EXTRA := -msse2 -DGL_GLEXT_PROTOTYPES -DGWL_USERDATA=GWLP_USERDATA
+  LDFLAGS        := -shared -static-libgcc -static-libstdc++
+  RUN_PREFIX     := wine
+endif
+
+# --- Android (NDK — CROSS 需手动指定) ---
+ifeq ($(PLATFORM),android)
+  TARGET_EXT     := so
+  DEFINES        := -DGN_USING_OPENGLes_ANDROID_JAVA
+  LIBS           := -lEGL -lGLESv1_CM -lopenal -lz
+  CXX             = clang++
+  CXXFLAGS_BASE  := -O3 -std=c++11 -fpermissive -fPIC -Wall
+  CXXFLAGS_EXTRA :=
+  LDFLAGS        := -shared
+  ifndef ANDROID_NDK
+    $(warning ⚠ ANDROID_NDK 未设置, 请 export ANDROID_NDK=/path/to/ndk)
+  endif
+  ifeq ($(CROSS),)
+    $(warning ⚠ 请指定 CROSS, 例如: make PLATFORM=android CROSS=aarch64-linux-android21-)
+  endif
+endif
+
+# ── 模块级宏（每模块独立控制源码/DLL/SDK模式）───────────
+# 定义 _USING_SOURCE_CODE 使所有模块的 __declspec 为空
+MODULE_DEFINES := -DGN_USING_SOURCE_CODE \
+                  -DGN_INIT_USING_SOURCE_CODE \
+                  -DGN_MAIN_USING_SOURCE_CODE \
+                  -DGN_SYS_USING_SOURCE_CODE \
+                  -DGN_G_USING_SOURCE_CODE \
+                  -DGN_SOUND_USING_SOURCE_CODE \
+                  -DGN_NET_USING_SOURCE_CODE \
+                  -DGNm_USING_SOURCE_CODE
+
+# ── Linux 可选特性检测 (pkg-config) ─────────────────────
+ifeq ($(PLATFORM),linux)
+  # X11 剪贴板支持
+  ifeq ($(shell pkg-config --exists x11 && echo yes),yes)
+    X11_CFLAGS := $(shell pkg-config --cflags x11)
+    X11_LIBS   := $(shell pkg-config --libs x11)
+    DEFINES    += -DGN_HAS_X11_CLIPBOARD
+    CXXFLAGS_EXTRA += $(X11_CFLAGS)
+    LIBS       += $(X11_LIBS)
+  endif
+  # ALSA 音量控制支持
+  ifeq ($(shell pkg-config --exists alsa && echo yes),yes)
+    ALSA_CFLAGS := $(shell pkg-config --cflags alsa)
+    ALSA_LIBS   := $(shell pkg-config --libs alsa)
+    DEFINES    += -DGN_HAS_ALSA_VOLUME
+    CXXFLAGS_EXTRA += $(ALSA_CFLAGS)
+    LIBS       += $(ALSA_LIBS)
+  endif
+  # FFmpeg 媒体支持 (系统最新版)
+  ifeq ($(shell pkg-config --exists libavcodec libavformat libavutil libswscale && echo yes),yes)
+    FFMPEG_CFLAGS := $(shell pkg-config --cflags libavcodec libavformat libavutil libswscale)
+    FFMPEG_LIBS   := $(shell pkg-config --libs libavcodec libavformat libavutil libswscale)
+    DEFINES       += -DGN_HAS_FFMPEG
+    CXXFLAGS_EXTRA += $(FFMPEG_CFLAGS)
+    LIBS          += $(FFMPEG_LIBS)
+  endif
+  # FreeType 字体渲染支持
+  ifeq ($(shell pkg-config --exists freetype2 && echo yes),yes)
+    FT_CFLAGS := $(shell pkg-config --cflags freetype2)
+    FT_LIBS   := $(shell pkg-config --libs freetype2)
+    DEFINES   += -DGN_HAS_FREETYPE
+    CXXFLAGS_EXTRA += $(FT_CFLAGS)
+    LIBS      += $(FT_LIBS)
+  endif
+  # libjpeg（P1c glTF 纹理：JPEG 解码；缺失时只支持 PNG）
+  ifeq ($(shell pkg-config --exists libjpeg && echo yes),yes)
+    JPEG_CFLAGS := $(shell pkg-config --cflags libjpeg)
+    JPEG_LIBS   := $(shell pkg-config --libs libjpeg)
+    DEFINES   += -DGN_HAS_JPEG
+    CXXFLAGS_EXTRA += $(JPEG_CFLAGS)
+    LIBS      += $(JPEG_LIBS)
+  endif
+endif
+
+# ═══════════════════════════════════════════════════════════
+#  3. 通用设置
+# ═══════════════════════════════════════════════════════════
+LIB_STEM   ?= GN_mini
+TARGET     := lib$(LIB_STEM).$(TARGET_EXT)
+BUILD_DIR  ?= build/obj
+CXX        := $(CROSS)$(CXX)
+CXXFLAGS   := $(CXXFLAGS_BASE) $(CXXFLAGS_EXTRA)
+DEFINES    := $(DEFINES) $(MODULE_DEFINES)
+
+INCLUDES   := -Isrc -Isrc/core -Isrc/graphics -Isrc/graphics/_Vulkan -Isrc/audio -Isrc/input -Isrc/ui \
+              -Isrc/network -Isrc/file -Isrc/platform \
+              -Isrc/media -Isrc/plugin \
+              -Iexternal/include
+
+# ── 源文件列表 ──────────────────────────────────────────
+CORE_SRC   := $(wildcard src/core/*.cpp)
+GFX_SRC    := $(wildcard src/graphics/*.cpp) \
+              $(wildcard src/graphics/_Vulkan/*.cpp)
+AUDIO_SRC  := $(wildcard src/audio/*.cpp) \
+              $(wildcard src/audio/_Sound/*.cpp)
+INPUT_SRC  := $(wildcard src/input/*.cpp)
+UI_SRC     := $(wildcard src/ui/*.cpp)
+NET_SRC    := $(wildcard src/network/*.cpp) \
+              $(wildcard src/network/_Net/*.cpp)
+FILE_SRC   := $(wildcard src/file/*.cpp)
+PLAT_SRC   := $(wildcard src/platform/_Main/*.cpp) \
+              $(wildcard src/platform/_Sys/*.cpp)
+MEDIA_SRC  := $(wildcard src/media/Media/*.cpp)
+MMD_SRC    := $(wildcard src/mmd/*.cpp)
+
+ENGINE_SRC := $(CORE_SRC) $(GFX_SRC) $(AUDIO_SRC) $(INPUT_SRC) \
+              $(UI_SRC) $(NET_SRC) $(FILE_SRC) $(PLAT_SRC) $(MEDIA_SRC) \
+              $(MMD_SRC)
+ENGINE_OBJ := $(patsubst src/%.cpp, $(BUILD_DIR)/%.o, $(ENGINE_SRC))
+
+# ── 颜色 ────────────────────────────────────────────────
+GREEN   := \033[0;32m
+YELLOW  := \033[0;33m
+CYAN    := \033[0;36m
+BLUE    := \033[0;34m
+RESET   := \033[0m
+
+# ═══════════════════════════════════════════════════════════
+#  4. 目标
+# ═══════════════════════════════════════════════════════════
+.PHONY: all
+all: banner $(TARGET)
+	@echo "$(GREEN)✅ 编译完成: $(TARGET)  [平台: $(PLATFORM)]$(RESET)"
+
+.PHONY: banner
+banner:
+	@echo "$(BLUE)╔════════════════════════════════════════╗$(RESET)"
+	@echo "$(BLUE)║  GN_mini  $(shell printf '%-12s' $(PLATFORM)) → $(TARGET)$(BLUE) ║$(RESET)"
+	@echo "$(BLUE)╚════════════════════════════════════════╝$(RESET)"
+
+# ── 链接 ──────────────────────────────────────────────
+$(TARGET): $(ENGINE_OBJ)
+	@echo "$(YELLOW)🔗 链接 $@ ...$(RESET)"
+	$(CXX) $(ENGINE_OBJ) $(LDFLAGS) $(LIBS) -o $@
+	@echo "$(GREEN)   → $(shell ls -lh $@ 2>/dev/null | awk '{print $$5}')$(RESET)"
+
+# ── 编译 ──────────────────────────────────────────────
+$(BUILD_DIR)/%.o: src/%.cpp
+	@mkdir -p $(dir $@)
+	@echo "$(CYAN)  CC  $(notdir $<)$(RESET)"
+	$(COMPILE.cc)
+
+# ═══════════════════════════════════════════════════════════
+#  5. 单元测试（示例测试已移除，待重新设计）
+# ═══════════════════════════════════════════════════════════
+TEST_LIBS  := -L. -l$(LIB_STEM) $(LIBS)
+
+# ── 单元测试（纯逻辑，无 GPU/窗口依赖）──────────────────
+UNIT_DIR   := tests/unit
+UNIT_SRC   := $(wildcard $(UNIT_DIR)/*.cpp)
+UNIT_BIN   := build/unit_tests
+UNIT_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) -I$(UNIT_DIR) $(INCLUDES)
+
+.PHONY: unit
+unit: $(TARGET)
+	@echo "$(YELLOW)🧪 编译并运行单元测试...$(RESET)"
+	@mkdir -p build
+	$(CXX) $(UNIT_FLAGS) $(UNIT_SRC) $(TEST_LIBS) -o $(UNIT_BIN)
+	@LD_LIBRARY_PATH=. ./$(UNIT_BIN)
+
+.PHONY: check
+check: all unit
+	@echo "$(GREEN)✅ check 通过: 构建 + 单元测试$(RESET)"
+
+# ── P1b GPU 验收（需要 Vulkan 设备与可见窗口；无 GPU 时退出码 2 = SKIP）──
+GPU_CHECK_SRC   := $(wildcard tests/gpu/*.cpp)
+GPU_CHECK_BIN   := build/gpuCheck
+GPU_CHECK_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES)
+
+.PHONY: gpuCheck
+gpuCheck: $(TARGET)
+	@echo "$(YELLOW)🖥  编译 GPU 管线验收程序...$(RESET)"
+	@mkdir -p build
+	$(CXX) $(GPU_CHECK_FLAGS) $(GPU_CHECK_SRC) $(TEST_LIBS) -o $(GPU_CHECK_BIN)
+	@echo "$(YELLOW)▶ 运行 GPU 验收（无 /dev/dri 时会 SKIP）...$(RESET)"
+	@LD_LIBRARY_PATH=. ./$(GPU_CHECK_BIN)
+
+# ── MMD 查看器（编译不依赖 GPU；运行需要 Vulkan 设备与窗口）────────
+MMD_VIEWER_SRC := $(wildcard tests/mmdViewer/*.cpp)
+MMD_VIEWER_BIN := build/mmdViewer
+MMD_VIEWER_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES)
+
+.PHONY: mmdViewer
+mmdViewer: $(TARGET)
+	@echo "$(YELLOW)🖼  编译 MMD 查看器...$(RESET)"
+	@mkdir -p build
+	$(CXX) $(MMD_VIEWER_FLAGS) $(MMD_VIEWER_SRC) -L. -l$(LIB_STEM) $(LIBS) -o $(MMD_VIEWER_BIN)
+	@echo "$(GREEN)✅ 运行: LD_LIBRARY_PATH=. ./$(MMD_VIEWER_BIN)$(RESET)"
+
+# ── imo_chan 场景（glTF 角色 + 地面/天空/相机；编译不依赖 GPU）──────────
+IMO_SCENE_SRC   := $(wildcard tests/imoScene/*.cpp)
+IMO_SCENE_BIN   := build/imoScene
+IMO_SCENE_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES)
+# rpath=$ORIGIN/..：从 build/ 运行时直接找到仓库根的 libGN_mini.so，不必再设 LD_LIBRARY_PATH。
+IMO_SCENE_RPATH := -Wl,-rpath,'$$ORIGIN/..'
+# 转换输入/输出：源 FBX 在提取资源盘，GLB 落在本机状态目录（.local/ 不入库）。
+# 默认转换“穿好衣服”的 Clothes_imo_chan（imo_chan 根带的是 inactive 的 kemo 裸体变体）。
+IMO_SCENE_FBX   ?= /run/media/ruicat/9294E1A394E18A55/游戏/unity-extracted/01_新生活は妹ちゃんと_v1.8/models/Clothes_imo_chan/Clothes_imo_chan.fbx
+IMO_SCENE_ASSET ?= .local/imoScene/clothes_imo_chan.glb
+
+.PHONY: imoScene
+imoScene: $(TARGET)
+	@echo "$(YELLOW)🎬 编译 imo_chan 场景...$(RESET)"
+	@mkdir -p build
+	$(CXX) $(IMO_SCENE_FLAGS) $(IMO_SCENE_SRC) -L. -l$(LIB_STEM) $(LIBS) $(IMO_SCENE_RPATH) \
+		-o $(IMO_SCENE_BIN)
+	@echo "$(GREEN)✅ 运行: ./$(IMO_SCENE_BIN)$(RESET)"
+
+.PHONY: imoSceneAsset
+imoSceneAsset:
+	@command -v blender >/dev/null 2>&1 || (echo "$(YELLOW)缺少 Blender，无法转换 FBX → GLB$(RESET)"; exit 1)
+	@echo "$(YELLOW)🧩 FBX → GLB: $(IMO_SCENE_FBX)$(RESET)"
+	blender -b --factory-startup --python tools/assetconvert/fbx2glb.py -- \
+		"$(IMO_SCENE_FBX)" "$(IMO_SCENE_ASSET)"
+	@echo "$(GREEN)✅ 资产: $(IMO_SCENE_ASSET)$(RESET)"
+
+# 场景（房间背景）：从游戏数据里把 level1 的可见静态网格按材质合并成 GLB。
+# 依赖外部提取管线（UnityPy venv + Blender），数据在提取资源盘、产物仍落 .local/。
+IMO_UNITY_EXTRACT ?= /run/media/ruicat/9294E1A394E18A55/游戏/.unity-extract
+IMO_ROOM_DATA     ?= /run/media/ruicat/9294E1A394E18A55/游戏/新生活は妹ちゃんと!ver1.8/新生活は妹ちゃんと!_Data
+IMO_ROOM_PAYLOAD  ?= .local/imoScene/room
+IMO_ROOM_ASSET    ?= .local/imoScene/room.glb
+
+.PHONY: imoRoomAsset
+imoRoomAsset:
+	@command -v blender >/dev/null 2>&1 || (echo "$(YELLOW)缺少 Blender，无法装配场景 GLB$(RESET)"; exit 1)
+	@test -x "$(IMO_UNITY_EXTRACT)/venv/bin/python" || (echo "$(YELLOW)缺少提取管线 venv: $(IMO_UNITY_EXTRACT)/venv$(RESET)"; exit 1)
+	@echo "$(YELLOW)🧩 场景 → 中间产物: $(IMO_ROOM_DATA)$(RESET)"
+	"$(IMO_UNITY_EXTRACT)/venv/bin/python" "$(IMO_UNITY_EXTRACT)/pipeline/sceneExport.py" \
+		"$(IMO_ROOM_DATA)" "$(IMO_ROOM_PAYLOAD)"
+	@echo "$(YELLOW)🧩 中间产物 → GLB$(RESET)"
+	blender -b --factory-startup --python "$(IMO_UNITY_EXTRACT)/pipeline/sceneBlender.py" -- \
+		"$(IMO_ROOM_PAYLOAD)" "$(IMO_ROOM_ASSET)"
+	@echo "$(GREEN)✅ 场景资产: $(IMO_ROOM_ASSET)$(RESET)"
+
+# 一次生成两份资产（角色 + 房间）。
+.PHONY: imoSceneAssets
+imoSceneAssets: imoSceneAsset imoRoomAsset
+
+# ── Cornell Box 测试程序（独立场景/相机；编译不依赖 GPU）──────────
+CORNELL_SRC   := tests/cornellBox/main.cpp tests/cornellBox/cornellScene.cpp \
+                 tests/cornellBox/cornellCamera.cpp tests/cornellBox/cornellHud.cpp \
+                 tests/cornellBox/cornellGeometry.cpp tests/cornellBox/cornellCapture.cpp \
+                 tests/cornellBox/cornellCpuRt.cpp tests/cornellBox/cornellProbeBake.cpp \
+                 tests/cornellBox/cornellGpuRt.cpp \
+                 tests/cornellBox/cornellRtAs.cpp tests/cornellBox/cornellRtDevice.cpp
+CORNELL_BIN   := build/cornellBox
+CORNELL_FLAGS := -O2 -std=c++11 -pthread -fpermissive $(DEFINES) $(INCLUDES)
+CORNELL_SHADERS := assets/shaders/gn_cornell_rt.comp.spv assets/shaders/gn_cornell_rq.comp.spv
+
+assets/shaders/gn_cornell_rt.comp.spv: assets/shaders/gn_cornell_rt.comp assets/shaders/cornellRayLib.glsl
+	@echo "$(YELLOW)🔧 编译 Cornell compute RT 着色器...$(RESET)"
+	glslangValidator -V -Iassets/shaders $< -o $@
+
+assets/shaders/gn_cornell_rq.comp.spv: assets/shaders/gn_cornell_rq.comp
+	@echo "$(YELLOW)🔧 编译 Cornell ray-query 着色器...$(RESET)"
+	glslangValidator -V --target-env vulkan1.2 $< -o $@
+
+.PHONY: cornellBox
+cornellBox: $(TARGET) $(CORNELL_SHADERS)
+	@echo "$(YELLOW)🧪 编译 Cornell Box 测试程序...$(RESET)"
+	@mkdir -p build
+	$(CXX) $(CORNELL_FLAGS) $(CORNELL_SRC) -L. -l$(LIB_STEM) $(LIBS) -o $(CORNELL_BIN)
+	@echo "$(GREEN)✅ 运行: LD_LIBRARY_PATH=. ./$(CORNELL_BIN)$(RESET)"
+
+# ── Cornell Box CPU 路径追踪参考（纯 CPU，不需要 Vulkan 设备）──────
+CORNELL_PT_SRC := tests/cornellBox/cornellGeometry.cpp \
+                  tests/cornellBox/cornellPathTracer.cpp \
+                  tests/cornellBox/cornellPtMain.cpp
+CORNELL_PT_BIN := build/cornellPt
+CORNELL_PT_FLAGS := -O3 -std=c++11 -pthread -Itests/cornellBox
+
+.PHONY: cornellPt
+cornellPt:
+	@echo "$(YELLOW)🧪 编译 Cornell Box 路径追踪参考...$(RESET)"
+	@mkdir -p build
+	$(CXX) $(CORNELL_PT_FLAGS) $(CORNELL_PT_SRC) -lpng -lz -o $(CORNELL_PT_BIN)
+	@echo "$(GREEN)✅ 运行: ./$(CORNELL_PT_BIN) --spp=64 --out=/tmp/cornell-pt.png$(RESET)"
+
+# ── Cornell Box 图像误差对比（PT vs 引擎截图）────────────────────
+CORNELL_COMPARE_SRC := tests/cornellBox/cornellCompare.cpp
+CORNELL_COMPARE_BIN := build/cornellCompare
+
+.PHONY: cornellCompare
+cornellCompare:
+	@echo "$(YELLOW)🧪 编译 Cornell Box 误差对比工具...$(RESET)"
+	@mkdir -p build
+	$(CXX) -O2 -std=c++11 $(CORNELL_COMPARE_SRC) -lpng -lz -o $(CORNELL_COMPARE_BIN)
+	@echo "$(GREEN)✅ 运行: ./$(CORNELL_COMPARE_BIN) --ref=pt.png --test=engine.png$(RESET)"
+
+# ── Cornell CPU 软件光追预览自检（纯 CPU）──────────────────────────
+CORNELL_RT_PROBE_SRC := tests/cornellBox/cornellGeometry.cpp \
+                        tests/cornellBox/cornellCpuRt.cpp \
+                        tests/cornellBox/cornellCpuRtProbe.cpp
+CORNELL_RT_PROBE_BIN := build/cornellRtProbe
+
+.PHONY: cornellRtProbe
+cornellRtProbe:
+	@echo "$(YELLOW)🧪 编译 Cornell CPU 光追自检...$(RESET)"
+	@mkdir -p build
+	$(CXX) -O2 -std=c++11 -pthread $(CORNELL_RT_PROBE_SRC) -lpng -lz -o $(CORNELL_RT_PROBE_BIN)
+	@echo "$(GREEN)✅ 运行: ./$(CORNELL_RT_PROBE_BIN)$(RESET)"
+
+# ── Cornell GPU compute 光追自检（无窗口 Vulkan；无设备时 SKIP）──────
+CORNELL_GPU_RT_PROBE_SRC := tests/cornellBox/cornellGeometry.cpp \
+                            tests/cornellBox/cornellCpuRt.cpp \
+                            tests/cornellBox/cornellGpuRt.cpp \
+                            tests/cornellBox/cornellRtAs.cpp \
+                            tests/cornellBox/cornellGpuRtProbe.cpp
+CORNELL_GPU_RT_PROBE_BIN := build/cornellGpuRtProbe
+
+.PHONY: cornellGpuRtProbe
+cornellGpuRtProbe: $(CORNELL_SHADERS)
+	@echo "$(YELLOW)🧪 编译 Cornell GPU 光追自检...$(RESET)"
+	@mkdir -p build
+	$(CXX) -O2 -std=c++11 -pthread $(CORNELL_GPU_RT_PROBE_SRC) -lvulkan -lpng -lz -o $(CORNELL_GPU_RT_PROBE_BIN)
+	@echo "$(GREEN)✅ 运行: ./$(CORNELL_GPU_RT_PROBE_BIN)$(RESET)"
+
+# ── Cornell 硬件 ray-query 自检（无窗口 Vulkan；无设备时 SKIP）──────
+CORNELL_HW_RT_PROBE_SRC := tests/cornellBox/cornellGeometry.cpp \
+                           tests/cornellBox/cornellCpuRt.cpp \
+                           tests/cornellBox/cornellGpuRt.cpp \
+                           tests/cornellBox/cornellRtAs.cpp \
+                           tests/cornellBox/cornellRtDevice.cpp \
+                           tests/cornellBox/cornellHwRtProbe.cpp
+CORNELL_HW_RT_PROBE_BIN := build/cornellHwRtProbe
+
+.PHONY: cornellHwRtProbe
+cornellHwRtProbe: $(CORNELL_SHADERS)
+	@echo "$(YELLOW)🧪 编译 Cornell 硬件光追自检...$(RESET)"
+	@mkdir -p build
+	$(CXX) -O2 -std=c++11 -pthread $(CORNELL_HW_RT_PROBE_SRC) -lvulkan -lpng -lz -o $(CORNELL_HW_RT_PROBE_BIN)
+	@echo "$(GREEN)✅ 运行: ./$(CORNELL_HW_RT_PROBE_BIN)$(RESET)"
+
+# ── Cornell Box 自检：确定性 + 位姿/种子敏感性（纯 CPU，可进 CI）────
+.PHONY: cornellCheck
+cornellCheck: cornellPt cornellCompare
+	@echo "$(YELLOW)🧪 Cornell PT 自检...$(RESET)"
+	@mkdir -p .local/cornellbox
+	./build/cornellPt --width=160 --height=100 --spp=8 --pose=0 --seed=7 \
+		--out=.local/cornellbox/check-a.png
+	./build/cornellPt --width=160 --height=100 --spp=8 --pose=0 --seed=7 \
+		--out=.local/cornellbox/check-b.png
+	./build/cornellPt --width=160 --height=100 --spp=8 --pose=0 --seed=8 \
+		--out=.local/cornellbox/check-c.png
+	./build/cornellPt --width=160 --height=100 --spp=8 --pose=1 --seed=7 \
+		--out=.local/cornellbox/check-p1.png
+	@./build/cornellCompare --ref=.local/cornellbox/check-a.png \
+		--test=.local/cornellbox/check-b.png > /tmp/cornell-self.txt
+	@grep -q 'RMSE=0.000' /tmp/cornell-self.txt || { cat /tmp/cornell-self.txt; exit 1; }
+	@./build/cornellCompare --ref=.local/cornellbox/check-a.png \
+		--test=.local/cornellbox/check-c.png > /tmp/cornell-seed.txt
+	@if grep -q 'RMSE=0.000' /tmp/cornell-seed.txt; then \
+		echo "FAIL: 不同 seed 输出相同"; cat /tmp/cornell-seed.txt; exit 1; fi
+	@./build/cornellCompare --ref=.local/cornellbox/check-a.png \
+		--test=.local/cornellbox/check-p1.png > /tmp/cornell-pose.txt
+	@if grep -q 'RMSE=0.000' /tmp/cornell-pose.txt; then \
+		echo "FAIL: 不同位姿输出相同"; cat /tmp/cornell-pose.txt; exit 1; fi
+	@echo "$(GREEN)✅ cornellCheck PASS（同 seed 一致；不同 seed/位姿可区分）$(RESET)"
+
+# ── ASan/UBSan 单元测试（独立构建目录与库名，不污染 release 产物）──
+.PHONY: asan
+asan:
+	@echo "$(YELLOW)🧪 ASan/UBSan 构建 + 单元测试...$(RESET)"
+	$(MAKE) BUILD_DIR=build/obj-asan LIB_STEM=GN_mini_asan \
+		CXXFLAGS_BASE="-g -O1 -std=c++11 -fpermissive -fPIC -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer" \
+		LDFLAGS="-shared -fsanitize=address,undefined" \
+		libGN_mini_asan.$(TARGET_EXT)
+	@mkdir -p build
+	$(CXX) $(UNIT_FLAGS) -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+		$(UNIT_SRC) -L. -lGN_mini_asan $(LIBS) -o build/unit_tests_asan
+	@LD_LIBRARY_PATH=. ./build/unit_tests_asan
+
+# ═══════════════════════════════════════════════════════════
+#  6. 调试版本
+# ═══════════════════════════════════════════════════════════
+.PHONY: debug
+debug: CXXFLAGS_BASE := -g -O0 -std=c++11 -fpermissive -fPIC -Wall -Wextra
+debug: DEFINES += -DGN_DEBUG
+debug: clean all
+	@echo "$(YELLOW)🐛 调试版本完成 [$(PLATFORM)]$(RESET)"
+
+# ═══════════════════════════════════════════════════════════
+#  7. 清理
+# ═══════════════════════════════════════════════════════════
+.PHONY: clean
+clean:
+	@echo "$(YELLOW)🧹 清理编译产物...$(RESET)"
+	rm -rf $(BUILD_DIR) build/obj-asan libGN_mini*.* build/test_* build/unit_tests* build/gpuCheck build/cornellBox build/cornellPt build/cornellCompare build/cornellRtProbe build/cornellGpuRtProbe build/cornellHwRtProbe
+	@echo "$(GREEN)✅ 清理完成$(RESET)"
+
+# ═══════════════════════════════════════════════════════════
+#  8. 着色器 (GLSL → SPIR-V)
+# ═══════════════════════════════════════════════════════════
+SHADER_DIR  := assets/shaders
+SHADER_SRC  := $(filter-out $(SHADER_DIR)/gn_cornell_rq.comp,$(wildcard $(SHADER_DIR)/*.vert) $(wildcard $(SHADER_DIR)/*.frag) $(wildcard $(SHADER_DIR)/*.comp))
+SHADER_OUT  := $(SHADER_SRC:=.spv)
+
+.PHONY: shaders
+shaders:
+	@echo "$(YELLOW)🔧 编译 GLSL → SPIR-V...$(RESET)"
+	@c=0; for f in $(SHADER_SRC); do \
+		glslangValidator -V -I$(SHADER_DIR) "$$f" -o "$$f.spv" 2>/dev/null && c=$$((c+1)); \
+	done; \
+	glslangValidator -V --target-env vulkan1.2 $(SHADER_DIR)/gn_cornell_rq.comp -o $(SHADER_DIR)/gn_cornell_rq.comp.spv 2>/dev/null && c=$$((c+1)); \
+	echo "$(GREEN)✅ $$c 个着色器$(RESET)"
+
+# ═══════════════════════════════════════════════════════════
+#  9. 帮助
+# ═══════════════════════════════════════════════════════════
+.PHONY: help
+help:
+	@echo "$(BLUE)╔══════════════════════════════════════════════════╗"
+	@echo "║   GN_mini — Cross-Platform Makefile             ║"
+	@echo "╠══════════════════════════════════════════════════╣"
+	@echo "║                                                  ║"
+	@echo "║  🎯 目标平台选择                                 ║"
+	@echo "║    make                     自动检测 → $(PLATFORM)$(shell printf '%*s' $$((24 - $(shell printf '%s' $(PLATFORM) | wc -c))) '')║"
+	@echo "║    make PLATFORM=linux      Linux (Vulkan+GLFW)  ║"
+	@echo "║    make PLATFORM=macos      macOS (GLUT+GL)      ║"
+	@echo "║    make PLATFORM=windows    Win (MinGW-w64)      ║"
+	@echo "║    make PLATFORM=android    Android (NDK)        ║"
+	@echo "║                                                  ║"
+	@echo "║  🔧 交叉编译                                     ║"
+	@echo "║    make PLATFORM=windows CROSS=i686-w64-mingw32- ║"
+	@echo "║    make PLATFORM=android CROSS=armv7a-linux-     ║"
+	@echo "║                                                  ║"
+	@echo "║  📦 构建目标                                     ║"
+	@echo "║    make / make all          编译引擎库           ║"
+	@echo "║    make debug               调试版本 (-g -O0)    ║"
+	@echo "║    make unit                编译并运行单元测试   ║"
+	@echo "║    make asan                ASan/UBSan 单测      ║"
+	@echo "║    make check               构建+单元测试        ║"
+	@echo "║    make gpuCheck            P1b GPU 管线验收     ║"
+	@echo "║    make cornellBox          Cornell Box 测试程序 ║"
+	@echo "║    make cornellPt           Cornell CPU 路径追踪 ║"
+	@echo "║    make cornellCompare      Cornell 误差对比     ║"
+	@echo "║    make cornellRtProbe      CPU 光追预览自检     ║"
+	@echo "║    make cornellCheck        Cornell PT 自检      ║"
+	@echo "║    make imoScene            imo_chan 角色场景    ║"
+	@echo "║    make imoSceneAsset       FBX → GLB 资产转换   ║"
+	@echo "║    make shaders             编译 GLSL → SPIR-V   ║"
+	@echo "║    make clean               清理                 ║"
+	@echo "║    make help                此帮助               ║"
+	@echo "║                                                  ║"
+	@echo "╚══════════════════════════════════════════════════╝$(RESET)"
+
+# ═══════════════════════════════════════════════════════════
+#  9. 平台信息
+# ═══════════════════════════════════════════════════════════
+.PHONY: info
+info:
+	@echo "$(BLUE)当前平台配置:$(RESET)"
+	@echo "  PLATFORM    = $(PLATFORM)"
+	@echo "  CROSS       = $(CROSS)"
+	@echo "  CXX         = $(CXX)"
+	@echo "  TARGET      = $(TARGET)"
+	@echo "  DEFINES     = $(DEFINES)"
+	@echo "  LIBS        = $(LIBS)"
+	@echo "  LDFLAGS     = $(LDFLAGS)"
+
+# ═══════════════════════════════════════════════════════════
+#  10. 依赖自动生成 (合并入上方编译规则)
+# ═══════════════════════════════════════════════════════════
+DEPFLAGS   = -MT $@ -MMD -MP -MF $(BUILD_DIR)/$*.d
+COMPILE.cc  = $(CXX) $(DEPFLAGS) $(CXXFLAGS) $(DEFINES) $(INCLUDES) -c $< -o $@
+
+-include $(patsubst src/%.cpp, $(BUILD_DIR)/%.d, $(ENGINE_SRC))
