@@ -178,11 +178,16 @@ define runVideo
 	@ls -lh $(VIDEO_OUT)/$(5)
 endef
 
-.PHONY: deskLampVideo physicsVideo clothVideo fireVideo gizmoVideo gizmoInput undoDemo shadowProbe multiShadowDemo ragdollDemo ikDemo rootMotion animBlend characterPush
+.PHONY: lightLabVideo deskLampVideo physicsVideo clothVideo fireVideo gizmoVideo gizmoInput undoDemo shadowProbe multiShadowDemo ragdollDemo ikDemo rootMotion animBlend characterPush
 physicsVideo:
 	$(call runVideo,physicsVideo,physics-frames,240,1280 720,physics-collision.mp4)
 deskLampVideo:
 	$(call runVideo,deskLamp,deskLamp-frames,300,1280 720,desk-lamp.mp4)
+lightLabVideo:
+	$(call cmakeBuild,lightLab)
+	@./$(BUILD)/lightLab --out $(VIDEO_OUT)/lightLab-frames --frames 360 --size 1280 720 --mode showcase
+	@$(FFMPEG) -y -loglevel error -framerate 30 -i $(VIDEO_OUT)/lightLab-frames/frame_%05d.png -c:v libx264 -preset slow -crf 20 -pix_fmt yuv420p -movflags +faststart $(VIDEO_OUT)/light-lab.mp4
+	@ls -lh $(VIDEO_OUT)/light-lab.mp4
 clothVideo:
 	$(call runVideo,clothDemo,cloth-frames,300,1280 720,cloth-collision.mp4)
 fireVideo:
