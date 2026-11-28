@@ -190,6 +190,12 @@ void GN_VkSetFxaa(bool enabled);
 void GN_VkSetSky(const VkSkyParams &params);
 // 读取当前天空参数（G3 重烘用；空指针安全）。
 void GN_VkGetSky(VkSkyParams *out);
+
+// ── 夜空层（SKY_PIPELINE_PLAN P2–P4）：星空/银河/月亮/极光 ──────────────
+// 星图 cubemap 在 init3DNightSky 烘焙上传；参数写入独立 NightSky UBO（天空 binding 5）。
+// 默认 nightVis=0 ⇒ 零贡献；未初始化时安全忽略。
+void GN_VkSetNightSky(const sNIGHT_SKY_PARAMS &params);
+bool GN_VkNightSkyReady();
 void GN_VkDrawSkybox(const sMAT44 *viewProj);
 
 // — GI（G1a）：更新 256 B GI UBO（SH9/倍率/AO/invViewProj），缓冲不存在时静默忽略。

@@ -410,8 +410,8 @@ void init3DSkybox() {
         auto sfSpv = LoadSPIRVFile("assets/shaders/gn3d_skybox.frag.spv");
         if(!svSpv.empty() && !sfSpv.empty()) {
             // 描述符布局: 0=UBO（144 B：viewProj + VkSkyParams 80 B）、1=Cubemap（保留）、
-            // 2/3=L4 透射率 / sky-view LUT（sampler2D）。
-            VkDescriptorSetLayoutBinding dslb[4] = {};
+            // 2/3=L4 透射率 / sky-view LUT（sampler2D）、4=星图 cubemap / 5=NightSky UBO（P2–P4）。
+            VkDescriptorSetLayoutBinding dslb[6] = {};
             dslb[0].binding = 0;
             dslb[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             dslb[0].descriptorCount = 1;
@@ -420,14 +420,18 @@ void init3DSkybox() {
             dslb[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             dslb[1].descriptorCount = 1;
             dslb[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-            for(int b = 2; b <= 3; ++b) {
+            for(int b = 2; b <= 4; ++b) {
                 dslb[b].binding = (uint32_t)b;
                 dslb[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
                 dslb[b].descriptorCount = 1;
                 dslb[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
             }
+            dslb[5].binding = 5;
+            dslb[5].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            dslb[5].descriptorCount = 1;
+            dslb[5].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
             VkDescriptorSetLayoutCreateInfo dslci{}; dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-            dslci.bindingCount = 4;
+            dslci.bindingCount = 6;
             dslci.pBindings = dslb;
             vkCreateDescriptorSetLayout(GN_Vk.device, &dslci, 0, &GN_Vk.skyboxDescriptorLayout);
 

@@ -16,7 +16,7 @@
 
 namespace GN3d {
 
-enum class WeatherPreset { CLEAR = 0, CLOUDY, RAIN, SNOW, FOG, STORM };
+enum class WeatherPreset { CLEAR = 0, CLOUDY, RAIN, SNOW, FOG, STORM, AURORA_NIGHT };
 
 // 状态标量：强度均为 0..1，风为世界水平速度（m/s）。
 struct WeatherState {
@@ -28,6 +28,7 @@ struct WeatherState {
     float windX = 0.0f;
     float windZ = 0.0f;
     float sunIntensity = 1.0f;
+    float aurora = 0.0f; // 极光强度 0..1（SKY_PIPELINE_PLAN P4；既有预设恒 0）
 };
 
 // 天空着色器参数（方向均为单位向量，方向指向太阳）。
@@ -65,6 +66,7 @@ struct WeatherOutput {
     FogParams fog;
     PrecipitationParams precipitation;
     float ambientScale = 1.0f; // 环境光/太阳强度的整体缩放
+    float aurora = 0.0f;       // 极光强度透传（夜空层消费）
 };
 
 // 预设对应的一次性目标状态（供 UI/测试复用）。

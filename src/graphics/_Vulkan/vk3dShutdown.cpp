@@ -258,6 +258,7 @@ void GN_VkShutdown3D() {
         GN_Vk.hdrRenderPass = VK_NULL_HANDLE;
     }
     // Skybox
+    shutdown3DNightSky(); // 夜空层先释放（描述符随池释放，资源独立）
     if(GN_Vk.skyboxPipeline) {
         GN_Vk.skyboxPipeline = VK_NULL_HANDLE;
     }

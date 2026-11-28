@@ -171,6 +171,8 @@ GN_VK_INTERNAL bool recreate3DBloomTargets(); // resize：mip 图/fb/管线按�
 GN_VK_INTERNAL bool isBloomReady();
 GN_VK_INTERNAL void recordBloomPasses(VkCommandBuffer cb); // composite 前录制（pass 之外）
 GN_VK_INTERNAL void init3DSkybox();
+GN_VK_INTERNAL void init3DNightSky();     // 夜空层：星图 cubemap + NightSky UBO（P2–P4）
+GN_VK_INTERNAL void shutdown3DNightSky();
 GN_VK_INTERNAL void init3DEnvironment(); // G1a：GPU 6 面烘焙 → CPU 预滤波 → GI 资源上传
 GN_VK_INTERNAL void destroy3DEnvironment();
 GN_VK_INTERNAL void init3DGiBindings(); // G1b：GI UBO/预滤波 cubemap/BRDF LUT 描述符槽位

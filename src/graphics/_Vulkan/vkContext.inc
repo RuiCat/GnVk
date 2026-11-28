@@ -246,6 +246,16 @@ struct GN_VkContext {
         VkDescriptorSet skyboxDescriptorSet;
         VkBuffer skyboxUBOBuffer;
         VkDeviceMemory skyboxUBOMemory;
+        // ── 夜空层（SKY_PIPELINE_PLAN P2–P4）：星图 cubemap + NightSky UBO ──
+        // 默认成员初始化：不进构造函数初始化列表（B4 拆分口径：列表保持原顺序）。
+        VkImage nightStarImage = VK_NULL_HANDLE;
+        VkDeviceMemory nightStarMemory = VK_NULL_HANDLE;
+        VkImageView nightStarView = VK_NULL_HANDLE;
+        VkSampler nightStarSampler = VK_NULL_HANDLE;
+        VkBuffer nightSkyUBOBuffer = VK_NULL_HANDLE;
+        VkDeviceMemory nightSkyUBOMemory = VK_NULL_HANDLE;
+        void *nightSkyUBOMapped = nullptr;
+        bool nightSkyReady = false;
         VkImage envBakeImage;                                                  // 128²×6 RGBA16F 源 cubemap（烘焙目标）
         VkDeviceMemory envBakeMemory;
         VkImageView envBakeFaceViews[6];                                       // 每面 2D 视图（render pass 附件）

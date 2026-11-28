@@ -64,7 +64,7 @@ float smoothStep(float t) {
 }
 
 WeatherState makeState(float rain, float snow, float fog, float cloud, float sharp, float windX,
-                       float windZ, float sun) {
+                       float windZ, float sun, float aurora = 0.0f) {
     WeatherState state;
     state.rain = rain;
     state.snow = snow;
@@ -74,6 +74,7 @@ WeatherState makeState(float rain, float snow, float fog, float cloud, float sha
     state.windX = windX;
     state.windZ = windZ;
     state.sunIntensity = sun;
+    state.aurora = aurora;
     return state;
 }
 
@@ -91,9 +92,12 @@ WeatherState weatherPresetState(WeatherPreset preset) {
         return makeState(0.0f, 0.0f, 0.90f, 0.50f, 0.60f, 0.0f, 0.0f, 0.50f);
     case WeatherPreset::STORM:
         return makeState(1.0f, 0.0f, 0.55f, 1.00f, 0.30f, 14.0f, 2.0f, 0.15f);
+    case WeatherPreset::AURORA_NIGHT:
+        // 晴夜 + 极光 + 微量雪（高纬场景）；太阳强度交给天文时钟，这里保持 1。
+        return makeState(0.0f, 0.15f, 0.05f, 0.05f, 0.60f, 0.5f, 0.0f, 1.0f, 0.8f);
     case WeatherPreset::CLEAR:
     default:
-        return makeState(0.0f, 0.0f, 0.05f, 0.15f, 0.60f, 0.5f, 0.0f, 1.0f);
+        return makeState(0.0f, 0.0f, 0.015f, 0.10f, 0.60f, 0.5f, 0.0f, 1.0f);
     }
 }
 
@@ -115,6 +119,7 @@ WeatherState WeatherSystem::clampState(const WeatherState &state) {
     clamped.windX = clampWind(state.windX);
     clamped.windZ = clampWind(state.windZ);
     clamped.sunIntensity = clamp01(state.sunIntensity);
+    clamped.aurora = clamp01(state.aurora);
     return clamped;
 }
 
@@ -172,6 +177,7 @@ void WeatherSystem::update(float dt) {
     aCurrent.windX = lerpFloat(aStart.windX, aTarget.windX, t);
     aCurrent.windZ = lerpFloat(aStart.windZ, aTarget.windZ, t);
     aCurrent.sunIntensity = lerpFloat(aStart.sunIntensity, aTarget.sunIntensity, t);
+    aCurrent.aurora = lerpFloat(aStart.aurora, aTarget.aurora, t);
 }
 
 WeatherOutput WeatherSystem::output() const {
@@ -209,6 +215,7 @@ WeatherOutput WeatherSystem::output() const {
     if (out.ambientScale < 0.15f) {
         out.ambientScale = 0.15f;
     }
+    out.aurora = aCurrent.aurora;
     return out;
 }
 

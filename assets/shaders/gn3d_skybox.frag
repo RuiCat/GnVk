@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 // ╔══════════════════════════════════════════════════════════╗
 // ║  GN_mini — 天空盒片段着色器                              ║
 // ║  大气 sky-view LUT / 解析式天空 + 太阳（云由 L5 体积云接管） ║
@@ -25,6 +26,9 @@ layout(binding = 0, set = 0) uniform SkyboxUBO {
 // 透射率 LUT 在 skybox v1 不采样（保留给后续太阳透射率/环境一致性），sky-view 是天空基色来源。
 layout(binding = 2, set = 0) uniform sampler2D transmittanceLut;
 layout(binding = 3, set = 0) uniform sampler2D skyViewLut;
+
+// P2–P4：夜空层（星空/银河/月亮/极光；binding 4/5 在其内声明）。
+#include "skyNight.glsl"
 
 // 契约 §5：世界方向 → sky-view LUT uv（与 CPU skyViewUv / computeSkyViewLut 同一参数化）。
 // u = wrap(az - azSun, -PI, PI)/(2PI) + 0.5，v = 1 - clamp(dir.y, 0, 1)（LUT 只覆盖上半球）。
@@ -75,6 +79,9 @@ void main() {
         sky = mix(sky, flatSky * 1.15, 0.85 * overcast);
     }
 
+    // ── 夜空层（P2–P4）：星空/银河/月亮/极光 × 大气透射率；nightVis=0 时零贡献 ──
+    sky += nightSkyLayer(dir, transmittanceLut);
+
     // ── 太阳：圆盘 + 光晕（解析式保留，v1 不乘太阳透射率）──
     float sunDot = max(dot(dir, sunDir), 0.0);
     float sunDisc = smoothstep(0.9994, 0.99985, sunDot);
@@ -89,8 +96,11 @@ void main() {
     // edge0 < edge1：反向 smoothstep 在 GLSL 规范里结果未定义。
     float haze = (1.0 - smoothstep(-0.02, 0.18, dir.y)) * 0.55;
     sky = mix(sky, skybox.horizonColor.rgb, haze);
-    vec3 below = mix(vec3(0.25, 0.26, 0.28), skybox.horizonColor.rgb,
-                     smoothstep(-0.5, 0.0, dir.y));
+    // 地平线以下回落色必须随昼夜变暗：环境烘焙 capture 全球，白天尺度灰下半球
+    // 会在夜间把 SH9/预滤波 IBL 抬亮（2026-11-29 夜地面过曝根因）。nightVis=0 时逐位不变。
+    float dayAmt = 1.0 - clamp(night.aNight.x, 0.0, 1.0);
+    vec3 belowBase = mix(vec3(0.0004, 0.0005, 0.0009), vec3(0.25, 0.26, 0.28), dayAmt);
+    vec3 below = mix(belowBase, skybox.horizonColor.rgb, smoothstep(-0.5, 0.0, dir.y));
     sky = mix(below, sky, smoothstep(-0.02, 0.02, dir.y));
 
     // ── 曝光 ───────────────────────────────────────

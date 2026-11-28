@@ -36,6 +36,7 @@
 | B7 | ~~多光源 cube shadow 选灯~~ | ✅ 2026-11-25 完成：**层号按注册顺序固定分配**（`assignCubeShadowLayers`，与相机无关）+ 评分选灯 `pickCubeShadowLights`（排名只用于选谁，不当层号）。曾经的「轮转」做法已删除——它会让影子随视角闪进闪出 | — | 已完成 |
 | B5 | `sMATERIAL::aEmissive` 已打通 ✅ | 2026-11-25 完成 | — | 已完成 |
 | B8 | 多层渲染管线 GPU 全路径（P4–P6） | CPU 侧 `GN_RenderPipeline`/`GN_RenderQueue` 已落地；P4 逐物体多 pass / P5 外部 SPIR-V 热重载 / P6 延迟前向混排未做，设计见 `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 | 换场景仍要手写编排；Q3 深度格式未决 | [大改] |
+| B9 | ~~天空管线 v2（昼夜/星空/月/极光/天气夜耦合）~~ | ✅ 2026-11-29 完成：`skyClock`/`starCatalog`(BSC5 V≤5.0)/`skyEnvironment` 快照 + `vkNightSky` 星图 cubemap + `skyNight.glsl`；IBL 重烘挂 PreFrame；`make skyShowcaseVideo` 出 720p×810 帧 mp4 | gpuCheck 天空站点（sky.night/stars/moon/aurora）未加，可选 | 已完成 |
 
 ## C. 场景 / 物理 / 角色
 

@@ -168,20 +168,25 @@ bool createEnvBakeTargets() {
 
 // ── 烘焙描述符/管线：每面一个 144 B UBO（6×256 B 连续缓冲）+ 0/1/2/3 四槽，逐面绑定 ──
 bool createEnvBakePipeline() {
-    VkDescriptorSetLayoutBinding dslb[4] = {};
+    VkDescriptorSetLayoutBinding dslb[6] = {};
     dslb[0].binding = 0;
     dslb[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     dslb[0].descriptorCount = 1;
     dslb[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-    // L4：1 保留（cubemap），2/3 = 透射率 / sky-view LUT（与天空管线同孔径）。
-    for(int b = 1; b <= 3; ++b) {
+    // L4：1 保留（cubemap），2/3 = 透射率 / sky-view LUT；P2–P4：4=星图、5=NightSky UBO
+    // （与天空管线同孔径；4/5 由 init3DNightSky 在本布局创建后补写）。
+    for(int b = 1; b <= 4; ++b) {
         dslb[b].binding = (uint32_t)b;
         dslb[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         dslb[b].descriptorCount = 1;
         dslb[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     }
+    dslb[5].binding = 5;
+    dslb[5].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    dslb[5].descriptorCount = 1;
+    dslb[5].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     VkDescriptorSetLayoutCreateInfo dslci{}; dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dslci.bindingCount = 4;
+    dslci.bindingCount = 6;
     dslci.pBindings = dslb;
     if(vkCreateDescriptorSetLayout(GN_Vk.device, &dslci, 0, &GN_Vk.envBakeDescriptorLayout) !=
        VK_SUCCESS) {
@@ -242,10 +247,26 @@ bool createEnvBakePipeline() {
             }
             vkUpdateDescriptorSets(GN_Vk.device, 2, w, 0, 0);
         }
+        // binding 5（NightSky UBO）占位：init3DEnvironment 会立即烘焙一次，而真实
+        // NightSky UBO 要到 init3DNightSky 才创建；未写入的 UBO 描述符在软渲染下
+        // 被采样会空指针段错误（2026-11-29）。先指向本面 UBO 槽（合法内存），
+        // init3DNightSky 随后补写为真实星夜参数。
+        {
+            VkDescriptorBufferInfo dbiNight = {GN_Vk.envBakeUBOBuffer,
+                                               (VkDeviceSize)(face * ENV_BAKE_UBO_STRIDE), 160};
+            VkWriteDescriptorSet wn{};
+            wn.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            wn.dstSet = GN_Vk.envBakeDescriptorSets[face];
+            wn.dstBinding = 5;
+            wn.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            wn.descriptorCount = 1;
+            wn.pBufferInfo = &dbiNight;
+            vkUpdateDescriptorSets(GN_Vk.device, 1, &wn, 0, 0);
+        }
     }
     if(mapped) vkUnmapMemory(GN_Vk.device, GN_Vk.envBakeUBOMemory);
     auto svSpv = LoadSPIRVFile("assets/shaders/gn3d_skybox.vert.spv");
-    auto sfSpv = LoadSPIRVFile("assets/shaders/gn3d_skybox.frag.spv");
+    auto sfSpv = LoadSPIRVFile("assets/shaders/gn3d_envbake.frag.spv");
     if(svSpv.empty() || sfSpv.empty()) {
         fprintf(stderr, "[GN_Vk] 环境烘焙缺少天空盒 SPIR-V（assets/shaders/gn3d_skybox.*.spv）\n");
         return false;

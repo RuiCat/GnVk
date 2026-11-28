@@ -1236,6 +1236,8 @@ void GN_VkInit3D() {
     init3DDeferredLight();
     // L4：LUT 就绪后补写天空/PBR/延迟描述符的 2/3、10/11、24/25 槽位。
     wireAtmosphereDescriptors();
+    // P2–P4：夜空层（星图 cubemap + NightSky UBO），补写天空/环境烘焙描述符 4/5。
+    init3DNightSky();
     // G0b：G-Buffer 四通道调试视图（复用延迟 render pass/描述符集；管线归 aPipelineCache）。
     init3DGbufferDebug();
     // G2b：SSAO 资源（默认关；依赖 G-Buffer 视图与延迟描述符集）。

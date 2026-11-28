@@ -2,6 +2,32 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-29 — 天空管线 v2：昼夜循环 + 星空/月亮/极光 + 天气夜间耦合（SKY_PIPELINE_PLAN 落地）
+
+复用 L4 大气 LUT / 云块 / 降水 / 雾 / 天气状态机，新增三层：
+- **天文时钟** `skyClock`：JD/纬度 → 太阳/月亮方向、高度、月相；昼夜 nightVis 与曝光 EV（夜 +7）连续过渡。
+- **夜空层** `starCatalog`（真实 BSC5 亮星表 V≤5.0，1621 颗，`tools/genStarCatalog.py` 生成 .inc）
+  CPU 烘焙赤道系 512²×6 RGBA32F cubemap + `skyNight.glsl`（星点闪烁/银河/解析月盘+地照/极光球壳帘幕
+  raymarch 12 步，OI 557.7/630.0 + N2+ 427.8nm），全部乘大气透射率；天空描述符扩到 6 绑定（4=星图、5=NightSky UBO 160B）。
+- **统一环境快照** `skyEnvironment`：太阳/ moon/环境光/雾色/曝光单点推导；IBL 重烘挂 **PreFrame**
+  （`GN_VkBeginFrame` 即开 2D pass，AppDisplay2D/AppRun 里重烘会因 inRenderPass 被拒）。
+
+施工期排掉的四个坑（均留注释）：
+1. `gn3d_skybox.frag` 加 `#include` 必须声明 `GL_GOOGLE_include_directive`，否则 glslang 失败被
+   `make shaders` 静默跳过、GPU 一直跑旧 spv；
+2. 环境烘焙在 init 立即执行一次，而 NightSky UBO 描述符要到 `init3DNightSky` 才写 ⇒ 先写占位 UBO，
+   否则软渲染采样未绑定描述符段错误；
+3. 环境烘焙改简化 frag `gn3d_envbake.frag`（解析月盘+夜天光，无星图/极光 raymarch）；
+4. 天空地平线以下回落色随 nightVis 变暗——白天尺度灰下半球被全球 capture 进 SH9/预滤波，是夜地面过曝根因。
+
+标定（1/128 夜曝光口径）：太阳 12 / 满月 0.012（1/1000）、夜环境光 (0.0004,0.0006,0.0012)、
+月盘 0.008、极光 2.5e-8、银河 0.0012；CLEAR 雾 0.05→0.015、bloom 0.25→0.10（亮雪正午奶白罩）、
+夜云 alpha ×(1−0.85·nightVis)。
+
+验证：`make unit` **983/0**、`make doc-check` 绿；`tests/skyShowcase` 三段（cycle 360 / weather 270 /
+aurora 180）640×360 逐帧目视 + `make skyShowcaseVideo` 720p×810 帧 mp4（lavapipe 软渲染）。
+已知边界：gpuCheck 天空站点未加（REMAINING_GAPS B9）； lavapipe 无真 GPU 逐像素基线。
+
 ## 2026-11-28 — B7-7：L2 图形 API static 收敛（B7 遗漏补收）
 
 把 B7-2「留后续批」的 2 个 L2 图形 API 文件级 static 纳入 sEngineContext 门面：

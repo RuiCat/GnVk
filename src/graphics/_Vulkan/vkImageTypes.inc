@@ -147,6 +147,23 @@ struct VkSkyParams {
     float _pad[2] = {0.0f, 0.0f};
 };
 static_assert(sizeof(VkSkyParams) == 80, "VkSkyParams 必须为 80 字节");
+
+// 夜空层参数（SKY_PIPELINE_PLAN P2–P4；CPU → NightSky UBO，std140 逐 vec4 行，160 B）。
+// 与 assets/shaders/skyNight.glsl 的 NightSkyUBO 逐字段一致。
+// 默认 nightVis=0 / enable=0 ⇒ 夜空层零贡献，既有画面逐位不变（回归守卫）。
+struct sNIGHT_SKY_PARAMS {
+    float aWorldToEq0[4] = {1, 0, 0, 0}; // 世界→赤道采样矩阵行 0（skyClock::celestialWorldToEq）
+    float aWorldToEq1[4] = {0, 1, 0, 0}; // 行 1
+    float aWorldToEq2[4] = {0, 0, 1, 0}; // 行 2
+    float aNight[4] = {0, 0.15f, 1.0f, 0}; // x=nightVis, y=星亮度倍率, z=银河倍率, w=闪烁时间
+    float aMoon[4] = {0, 1, 0, 0.02f};   // xyz=月亮方向(世界), w=月盘辐亮度
+    float aMoon2[4] = {0, 0.0f, 0.0045f, 0}; // x=照亮比, y=地照, z=角半径(rad), w=月光washout
+    float aAurora[4] = {0, 0, 0.02f, 3.0f}; // x=强度, y=时间, z=漂移速度, w=帘幕尺度
+    float aSun[4] = {0.45f, 0.78f, 0.44f, 0}; // xyz=太阳方向(月面光照用), w=保留
+    float aCamera[4] = {0, 0, 0, 0};     // xyz=相机世界位置, w=高度归一化(透射率LUT v)
+    float aFlags[4] = {0, 0, 6360000.0f, 0}; // x=overcast, y=enable, z=地面半径(m), w=保留
+};
+static_assert(sizeof(sNIGHT_SKY_PARAMS) == 160, "sNIGHT_SKY_PARAMS 必须为 160 字节");
 #endif // GN_USING_3D
 
 // B7-1（2026-11-26）：VkVertex 完整定义在 vkInternal.h；这里前向声明供 GN_VkContext 指针成员用。
