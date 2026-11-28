@@ -34,6 +34,21 @@ gFbPreviewContext（宏关闭不可验证）为明确保留项，非遗漏。
 验证：`make ci` 全绿（955/0、smoke 13/0、gpuCheck 126/0、warnings 7<500、layers/headers/context_groups 全过）；
 ABI 4 强新增 + 弱 4 移除/4 新增（旧 static 析构→命名空间析构），无强符号移除。
 
+## 2026-11-29 — 玻璃透明（BLEND opacity 管线打通）+ glassBulb 演示
+
+**引擎特性**：此前 eALPHA_BLEND 透明管线（独立混合管线 srcAlpha/oneMinusSrcAlpha、深度写关、
+双面、远→近排序）已具备，但 `GN_VkDraw3DPBR` 的 `pc.albedo[3]` 写死 1.0、sMATERIAL 无 opacity 字段，
+透明值从未传入——BLEND 有形无实。本批打通：
+- `sMATERIAL` 加 `aOpacity`（默认 1.0）；`GN_VkDraw3DPBR` 加 `float opacity=1.0f` 参 → `pc.albedo[3]`；
+  `sMESH::DrawPBRLevel` 传 `aMaterial->aOpacity`。着色器 `alpha=albedoSample.a*pc.diffuse.a` 既有，无需改 SPIR-V。
+- 默认 1.0 保证旧渲染逐位一致；ABI 登记内部绘制 API 签名变更。
+
+**演示** `tests/glassBulb`：半透明玻璃白炽灯——清玻璃壳（opacity 0.16/粗糙度 0.05，镜面高光）
+包裹发光钨丝（aEmissive×aEmissiveIntensity 驱动 bloom），旁置磨砂灯泡（opacity 0.55/粗糙度 0.45）对比；
+玻璃非 OPAQUE 不投影（避免点光自遮挡），暖光慢热渐亮 + 相机环绕。`make glassBulbVideo` → glass-bulb.mp4。
+
+验证：`make ci` 全绿（955/0、smoke 13/0、gpuCheck 126/0、warnings 7<500）；glass-bulb.mp4 8s/720p/30fps。
+
 ## 2026-11-28 — 遗留清理：死代码删除 + 布局栈越界加固 + 过时注释
 
 - **死代码删除**：`fmtPixelUtil.inc` 的 `GT_PixelAvgColor3x3`/`GT_PixelColorAccum`（全仓无调用，

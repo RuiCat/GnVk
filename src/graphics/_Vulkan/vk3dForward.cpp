@@ -454,7 +454,7 @@ void GN_VkDraw3DPBR(const void *vertices, uint32_t vertexCount,
                     float roughness, float metallic, float ao,
                     const sIMAGE *albedoTex, const sIMAGE *normalTex, float alphaCutoff,
                     bool alphaBlend, float emissiveR, float emissiveG, float emissiveB,
-                    float emissiveIntensity) {
+                    float emissiveIntensity, float opacity) {
     if(!GN_Vk.initialized || !GN_Vk.in3DPass || !vertices || vertexCount == 0) return;
     s_last3DIndexCount = (indices && indexCount > 0) ? indexCount : 0;
 
@@ -484,7 +484,7 @@ void GN_VkDraw3DPBR(const void *vertices, uint32_t vertexCount,
     pc.albedo[0] = diffuseR;
     pc.albedo[1] = diffuseG;
     pc.albedo[2] = diffuseB;
-    pc.albedo[3] = 1.0f;
+    pc.albedo[3] = opacity; // BLEND 玻璃不透明度（默认 1）
     pc.pbrParams[0] = roughness;
     pc.pbrParams[1] = metallic;
     pc.pbrParams[2] = ao;

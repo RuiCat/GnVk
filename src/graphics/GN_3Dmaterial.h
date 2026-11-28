@@ -39,6 +39,7 @@ struct sMATERIAL {
     float aMetallic; // 金属度 PBR (0-1, 默认 0.0) — 阶段三使用
     eALPHA_MODE aAlphaMode; // alpha 模式 (默认 eALPHA_OPAQUE)
     float aAlphaCutoff; // alpha test 阈值 (默认 0.5；仅 eALPHA_MASK 生效)
+    float aOpacity; // 不透明度 (默认 1.0；eALPHA_BLEND 时控制玻璃透明度，0=全透 1=不透)
     GNg::sIMAGE *aAlbedoTex; // Albedo 纹理 (可选)
     GNg::sIMAGE *aNormalTex; // 法线贴图 (可选)
 

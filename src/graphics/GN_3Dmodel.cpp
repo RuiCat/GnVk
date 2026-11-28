@@ -137,6 +137,7 @@ void sMESH::DrawPBRLevel(const sMAT44 *modelMatrix, uint32_t level, bool forceBl
     float alphaCutoff = 0.0f; // 0 = 不裁
     // 自发光：颜色 × 强度。默认 0 = 不发光（与加入本字段之前的画面逐位一致）。
     float emissiveR = 0.0f, emissiveG = 0.0f, emissiveB = 0.0f, emissiveIntensity = 0.0f;
+    float opacity = 1.0f; // BLEND 玻璃不透明度
     bool blend = forceBlend; // 排序绘制的第二趟可强制走混合管线
     const GNg::sIMAGE *albTex = aAlbedoTex;
     const GNg::sIMAGE *nrmTex = aNormalTex;
@@ -155,6 +156,7 @@ void sMESH::DrawPBRLevel(const sMAT44 *modelMatrix, uint32_t level, bool forceBl
         emissiveG = aMaterial->aEmissive.y;
         emissiveB = aMaterial->aEmissive.z;
         emissiveIntensity = aMaterial->aEmissiveIntensity;
+        opacity = aMaterial->aOpacity;
     } else {
         dr = aDiffuse[0];
         dg = aDiffuse[1];
@@ -181,7 +183,7 @@ void sMESH::DrawPBRLevel(const sMAT44 *modelMatrix, uint32_t level, bool forceBl
                         rough, metal, ao,
                         albTex, nrmTex,
                         alphaCutoff, blend,
-                        emissiveR, emissiveG, emissiveB, emissiveIntensity);
+                        emissiveR, emissiveG, emissiveB, emissiveIntensity, opacity);
 #else
     (void)modelMatrix;
     (void)level;

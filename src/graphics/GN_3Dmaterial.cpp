@@ -28,6 +28,7 @@ void sMATERIAL::SetDefault() {
     aMetallic = 0.0f;
     aAlphaMode = eALPHA_OPAQUE;
     aAlphaCutoff = 0.5f;
+    aOpacity = 1.0f;
     aAlbedoTex = nullptr;
     aNormalTex = nullptr;
 }
