@@ -83,7 +83,7 @@
 
 | 步 | 项 | 对应审计 # | 设计要点 | 验收 | 设计依据 | 量级 |
 |---|---|---|---|---|---|---|
-| P1.1 | 多层管线 P4：逐物体多 pass | A3 | 按 `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 P4：逐物体走阴影 → G-Buffer → 描边 → 透明四 pass；`sRENDER_QUEUE` 接 `vk3dForward.cpp` | gpuCheck 新站点；现有 129 站无回归 | `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 | ≥1 天 |
+| P1.1 | 多层管线 P4：逐物体多 pass | A3 | 按 `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 P4：逐物体走阴影 → G-Buffer → 描边 → 透明四 pass；`sRENDER_QUEUE` 接 `vk3dForward.cpp`。**起步砖已落地**：P2b canonical 绑定表→真实 VkDescriptorSetLayout（`vkBindingLayoutGpu`，gpuCheck `binding.layouts`）；GPU 侧此前仅 CPU 骨架，尚需 P2b 管线创建 + P3 层队列执行器 | gpuCheck 新站点；现有站点无回归 | `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 | ≥1 天 |
 | P1.2 | 多层管线 P5：外部 SPIR-V 热重载 | A3 | `vkShaderProgram` 的 CPU 校验已做；GPU 侧按程序建管线 + 运行期替换 | gpuCheck：热重载后画面不变 | `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 | 中 |
 | P1.3 | 多层管线 P6：延迟/前向混排 | A3 | 同一帧里不透明走延迟、透明走前向；需裁决 Q3 深度格式 | gpuCheck：混排路径像素正确 | `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 | ≥1 天 |
 | P1.4 | DDGI 探针动态化 | A4 | 决定是否复用 Cornell 的异步更新路径；引擎侧加 `GN_VkUpdateProbes(cb, budget)` | gpuCheck：切光后探针 age 归零；收敛 DC < 1e-3 | `PROBE_BAKE_PLAN.md` §10.3 | 中 |
