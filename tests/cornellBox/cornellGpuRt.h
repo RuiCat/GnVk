@@ -79,7 +79,7 @@ bool gpuRtSubmit(int width, int height, const float eye[3], const float fwd[3],
 bool gpuRtUploadProbes(const float *sh9, const float *depthCubemap, const float origin[3],
                        float spacing, unsigned int cx, unsigned int cy, unsigned int cz,
                        unsigned int depthRes, float weight, float normalBias = 0.0f,
-                       bool relocation = false);
+                       bool relocation = false, float viewBias = 0.0f);
 // B3c-2 异步探针更新：每帧只更新 budget 个探针（0 = 每帧全量，供 parity 校验），
 // samples = 每 texel 的 radiance 样本数，hysteresis = temporal 下限（0.9 → alpha 下限 0.1）。
 // 必须先 gpuRtUploadProbes；失败返回 false 且保持同步（静态资产）路径不变。

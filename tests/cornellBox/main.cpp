@@ -77,6 +77,15 @@ bool uploadProbesForLight(int lightMode) {
             if (normalBias > maxBias) normalBias = maxBias;
         }
     }
+    float viewBias = 0.0f;
+    if (const char *vbText = std::getenv("CORNELL_PROBE_VIEW_BIAS")) {
+        const double fraction = std::atof(vbText);
+        if (fraction > 0.0) {
+            viewBias = static_cast<float>(fraction) * gProbeBake[mode].aSpacing;
+            const float maxBias = 0.5f * gProbeBake[mode].aSpacing;
+            if (viewBias > maxBias) viewBias = maxBias;
+        }
+    }
     const char *relocationText = std::getenv("CORNELL_PROBE_RELOCATION");
     // GPU relocation 接管时不再在上传期跑 CPU v1-lite（两套算法会互相覆盖）。
     const bool relocation = relocationText && std::atoi(relocationText) != 0 && !gProbeRelocGpu;
@@ -84,7 +93,7 @@ bool uploadProbesForLight(int lightMode) {
         gProbeBake[mode].aSh9.data(), gProbeBake[mode].aDepth.data(),
         &gProbeBake[mode].aOrigin.x, gProbeBake[mode].aSpacing, gProbeBake[mode].aCounts[0],
         gProbeBake[mode].aCounts[1], gProbeBake[mode].aCounts[2],
-        gProbeBake[mode].aDepthRes, 1.0f, normalBias, relocation);
+        gProbeBake[mode].aDepthRes, 1.0f, normalBias, relocation, viewBias);
     if (ok && gProbeAsync) {
         const bool asyncOk = Cornell::gpuRtEnableProbeAsync(
             gProbeAsyncBudget, gProbeAsyncSamples, gProbeAsyncHysteresis);

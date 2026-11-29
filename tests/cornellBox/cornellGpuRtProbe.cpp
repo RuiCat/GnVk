@@ -233,6 +233,73 @@ sProbeAsyncResult verifyProbeAsync(const Cornell::sGpuRtContext &ctx, const floa
     return r;
 }
 
+// Stage 2f 法线/视线偏置验收：空间变化 SH9 网格下，normalBias/viewBias 各应改变查询点
+// ⇒ 渲染图像不同（偏置生效），且图像仍有效（nonBlack>50%，不过暗）。
+struct sProbeBiasResult {
+    bool supported = false;
+    bool normalBiasActive = false;
+    bool viewBiasActive = false;
+    bool valid = false;
+    double normalDiff = 0.0;
+    double viewDiff = 0.0;
+};
+
+sProbeBiasResult verifyProbeBias(const Cornell::sGpuRtContext &ctx, const float eye[3],
+                                 const float fwd[3], const float right[3], const float up[3]) {
+    sProbeBiasResult r;
+    const unsigned cx = 8, cy = 6, cz = 8;
+    const unsigned N = cx * cy * cz;
+    const float spacing = Cornell::ROOM_WIDTH / static_cast<float>(cx);
+    const float origin[3] = {0.0f, 0.0f, 0.0f};
+    std::vector<float> sh(static_cast<size_t>(N) * 36u, 0.0f);
+    for(unsigned p = 0; p < N; ++p) {
+        const float t = 0.2f + 0.6f * (static_cast<float>(p) / static_cast<float>(N));
+        sh[p * 36u + 0] = t;
+        sh[p * 36u + 1] = t * 0.8f;
+        sh[p * 36u + 2] = t * 0.6f;
+    }
+    const unsigned depthRes = 4;
+    std::vector<float> depth(static_cast<size_t>(N) * 6u * depthRes * depthRes * 2u);
+    for(size_t i = 0; i < depth.size(); i += 2u) { depth[i] = 10.0f; depth[i + 1] = 100.0f; }
+
+    auto renderWith = [&](float normalBias, float viewBias, std::vector<unsigned char> &out) -> bool {
+        Cornell::shutdownGpuRt();
+        if(!Cornell::initGpuRt(ctx, 96, 96)) return false;
+        if(!Cornell::gpuRtUploadProbes(sh.data(), depth.data(), origin, spacing, cx, cy, cz,
+                                       depthRes, 1.0f, normalBias, false, viewBias))
+            return false;
+        return Cornell::renderGpuRt(96, 96, eye, fwd, right, up, 45.0f, 0, 8, &out);
+    };
+    auto meanDiff = [](const std::vector<unsigned char> &a, const std::vector<unsigned char> &b) -> double {
+        if(a.size() != b.size() || a.empty()) return 0.0;
+        double sum = 0.0;
+        for(size_t i = 0; i < a.size(); i += 4u)
+            sum += std::abs(int(a[i]) - int(b[i])) + std::abs(int(a[i + 1]) - int(b[i + 1])) +
+                   std::abs(int(a[i + 2]) - int(b[i + 2]));
+        return sum / (3.0 * static_cast<double>(a.size() / 4u));
+    };
+    auto nonBlack = [](const std::vector<unsigned char> &a) -> double {
+        if(a.empty()) return 0.0;
+        unsigned nb = 0;
+        for(size_t i = 0; i < a.size(); i += 4u)
+            if(a[i] + a[i + 1] + a[i + 2] > 30) ++nb;
+        return 100.0 * nb / static_cast<double>(a.size() / 4u);
+    };
+
+    std::vector<unsigned char> img0, imgN, imgV;
+    if(!renderWith(0.0f, 0.0f, img0)) return r;
+    r.supported = true;
+    if(!renderWith(0.3f * spacing, 0.0f, imgN)) return r;
+    if(!renderWith(0.0f, 0.3f * spacing, imgV)) return r;
+    r.normalDiff = meanDiff(img0, imgN);
+    r.viewDiff = meanDiff(img0, imgV);
+    r.normalBiasActive = r.normalDiff > 0.05;
+    r.viewBiasActive = r.viewDiff > 0.05;
+    r.valid = nonBlack(img0) > 50.0 && nonBlack(imgN) > 50.0 && nonBlack(imgV) > 50.0;
+    Cornell::shutdownGpuRt();
+    return r;
+}
+
 int main() {
     VkInstance instance = createInstance();
     if (instance == VK_NULL_HANDLE) {
@@ -442,17 +509,24 @@ int main() {
                 (int)probe.supported, probe.ageMax, probe.dcDiff, (int)probe.convergenceParity,
                 probe.ageZeroAfterReset, probe.probeCount);
 
+    // Stage 2f 法线/视线偏置验收（偏置生效 + 图像不过暗）。
+    const sProbeBiasResult bias = verifyProbeBias(ctx, eye, fwd, right, up);
+    std::printf("[cornellGpuRtProbe] 探针偏置: supported=%d normalActive=%d(%.3f) viewActive=%d(%.3f) valid=%d\n",
+                (int)bias.supported, (int)bias.normalBiasActive, bias.normalDiff,
+                (int)bias.viewBiasActive, bias.viewDiff, (int)bias.valid);
+
     vkDestroyDevice(device, nullptr);
     vkDestroyInstance(instance, nullptr);
 
     const bool probePass = probe.supported && probe.ageAdvances && probe.convergenceParity &&
                            probe.resetAgeZero;
+    const bool biasPass = bias.supported && bias.normalBiasActive && bias.viewBiasActive && bias.valid;
     const bool pass = mae <= 2.0 && accumulatedRatio >= 3.0 &&
                       std::fabs(gpuMean[0] - cpuMean[0]) <= 2.0 &&
                       std::fabs(gpuMean[1] - cpuMean[1]) <= 2.0 &&
                       std::fabs(gpuMean[2] - cpuMean[2]) <= 2.0 && gpuNonBlack >= 50.0 &&
                       filterRatio >= 1.5 && filterMeanShift <= 4.0 && motionRatio >= 1.2 &&
-                      probePass;
+                      probePass && biasPass;
     std::printf("[cornellGpuRtProbe] %s\n", pass ? "PASS" : "FAIL");
     return pass ? 0 : 1;
 }

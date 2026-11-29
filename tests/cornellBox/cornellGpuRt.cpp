@@ -850,7 +850,8 @@ const sGpuRtStats &gpuRtStats() {
 
 bool gpuRtUploadProbes(const float *sh9, const float *depthCubemap, const float origin[3],
                        float spacing, unsigned int cx, unsigned int cy, unsigned int cz,
-                       unsigned int depthRes, float weight, float normalBias, bool relocation) {
+                       unsigned int depthRes, float weight, float normalBias, bool relocation,
+                       float viewBias) {
     if (!s_state.aReady || !sh9 || !depthCubemap || !origin || cx == 0u || cy == 0u || cz == 0u ||
         depthRes == 0u) {
         return false;
@@ -926,7 +927,7 @@ bool gpuRtUploadProbes(const float *sh9, const float *depthCubemap, const float 
     vkDeviceWaitIdle(s_state.aCtx.aDevice);
     float ubo[24] = {origin[0], origin[1], origin[2], 0.0f,
                     spacing, static_cast<float>(cx), static_cast<float>(cy),
-                    static_cast<float>(cz), weight, static_cast<float>(depthRes), normalBias, 0.0f};
+                    static_cast<float>(cz), weight, static_cast<float>(depthRes), normalBias, viewBias};
     ubo[12] = 0.5f * spacing; // relocation.x = maxOffset
     ubo[13] = 0.5f;           // relocation.y = insideThreshold
     ubo[16] = 0.0f;           // update.x = rangeStart

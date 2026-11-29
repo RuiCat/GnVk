@@ -199,9 +199,15 @@ vec3 shadeDirect(Hit hit, vec3 p, int lightMode) {
 
 // 调用方自有的探针 SH 采样（渲染路径）：三次线性 + depth moments 可见性。
 vec3 evalProbeSh(vec3 wp, vec3 n) {
-    // B3a：weight.z = normalBias（世界单位，沿表面法线偏移查询点）；weight.w 预留给 viewBias。
+    // B3a：weight.z = normalBias（沿表面法线偏移查询点）；weight.w = viewBias（沿视线反向偏移）。
     const float normalBias = max(probe.weight.z, 0.0);
-    const vec3 wpB = wp + n * normalBias;
+    const float viewBias = max(probe.weight.w, 0.0);
+    vec3 wpB = wp + n * normalBias;
+    // Stage 2f：self-shadow bias——沿相机→表面方向反向偏移，避免法线偏置把查询点推进薄几何。
+    if (viewBias > 0.0) {
+        const vec3 viewDir = normalize(wp - u.eye.xyz);
+        wpB -= viewDir * viewBias;
+    }
     vec3 counts = max(probe.spacingCounts.yzw, vec3(1.0));
     vec3 grid = (wpB - probe.origin.xyz) / max(probe.spacingCounts.x, 1.0e-6);
     grid = clamp(grid, vec3(0.0), counts - vec3(1.0));

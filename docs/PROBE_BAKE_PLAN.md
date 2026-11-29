@@ -115,7 +115,7 @@
 
 ## 10. DDGI 异步更新 / Probe Relocation / 法线偏置（新增任务，2026-11-21）
 
-> 性质：**任务登记 + 设计**。**2026-11-29：Stage 2d 异步更新 + 2e GPU relocation 已落地**（`cornellGpuRt` 预算调度/update compute/temporal hysteresis/切光重传重置；`make cornellProbeCheck` 门禁验收 age 推进+收敛 parity+重传归零）。默认路径（`CORNELL_PROBES` 未设置）不受影响。法线偏置（2f）仍待做。
+> 性质：**任务登记 + 设计**。**2026-11-29：Stage 2d 异步更新 + 2e GPU relocation + 2f 法线/视线偏置已落地**（`cornellGpuRt` 预算调度/update compute/temporal hysteresis/切光重传重置；`cornellRayLib.glsl` `evalProbeSh` normalBias+viewBias+背面降权；`make cornellProbeCheck` 门禁验收 age 推进+收敛 parity+重传归零+偏置生效）。默认路径（`CORNELL_PROBES` 未设置）不受影响。
 > 本节的“DDGI”指 Cornell RT 预览里的探针 GI，不是引擎延迟路径的 G5（8×4×8 SH9）那套。
 
 ### 10.0 现状与差距（必须先说清）
@@ -288,6 +288,8 @@ Frame N+1:
   相邻探针可重叠，但 v1 不做去重。
 
 ### 10.5 法线偏置 / 自阴影偏置（Stage 2f）
+
+> **✅ 2026-11-29 落地**：`cornellRayLib.glsl` `evalProbeSh` normalBias（weight.z）+ viewBias（weight.w，沿相机→表面反向偏移）+ 背面探针降权；`gpuRtUploadProbes` 接 viewBias 参数，`CORNELL_PROBE_VIEW_BIAS` env。验收 `cornellGpuRtProbe` 偏置段：normalBias/viewBias 各改变图像（diff 0.48/0.59>0.05）且不过暗。
 
 - 查询点：
   `wpB = wp + n * normalBias`；`normalBias` 默认 `0.1*spacing`，钳制 `[0, 0.5*spacing]`。
