@@ -79,13 +79,13 @@
 >
 > **进度（2026-11-29）**：P1.5–P1.10 已落地（物理/布料/软体组 + glTF 透明）。
 > 剩 P1.1/P1.2/P1.3（多层管线 GPU 组）与 P1.4（DDGI 探针动态化）。
-> 门禁：单测 955→1010（+55）、gpuCheck 129→143（+rt.giPass、cloth.drawCpu、binding.*3、layer.*6、shader.*3），均 0 失败。
-> 多层管线组已落地：P2b canonical 描述符/管线布局、P3 多着色器闭环（R1）、P4 GPU 层队列执行器（R3）+ 透明 alpha 混合 + 描边趟 + 阴影 4 级 cascade、P5 外部 SPIR-V 稳定地址热重载（R5）。剩 P4 G-Buffer 趟、P6 延迟前向混排。
-> 已知边界：lavapipe 阴影深度绝对值回读偏 0（几何存在性可验，精确深度需真机）；执行器静态 vec3 几何、描边宽度固定。
+> 门禁：单测 955→1010（+55）、gpuCheck 129→144（+rt.giPass、cloth.drawCpu、binding.*3、layer.*7、shader.*3），均 0 失败。
+> 多层管线组 P1.1/P1.2 已✅：P2b canonical 描述符/管线布局、P3 多着色器闭环（R1）、P4 逐物体多 pass（R3：阴影 4 级/G-Buffer 3MRT/前向/描边/透明，`vkRenderQueue`）、P5 外部 SPIR-V 稳定地址热重载（R5）。剩 P1.3/P6 延迟前向混排。
+> 已知边界：lavapipe 阴影深度绝对值回读偏 0（几何存在性可验，精确深度需真机）；执行器静态 vec3 几何（G-Buffer/阴影趟补法线切线）、描边宽度固定。
 
 | 步 | 项 | 对应审计 # | 设计要点 | 验收 | 设计依据 | 量级 |
 |---|---|---|---|---|---|---|
-| P1.1 | 多层管线 P4：逐物体多 pass | A3 | 按 `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 P4：逐物体走阴影 → G-Buffer → 描边 → 透明四 pass；`sRENDER_QUEUE` 接 `vk3dForward.cpp`。**起步砖已落地**：P2b canonical 绑定表→真实 VkDescriptorSetLayout（`vkBindingLayoutGpu`，gpuCheck `binding.layouts`）；GPU 侧此前仅 CPU 骨架，尚需 P2b 管线创建 + P3 层队列执行器 | gpuCheck 新站点；现有站点无回归 | `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 | ≥1 天 |
+| P1.1 ✅ | 多层管线 P4：逐物体多 pass | A3 | `vkRenderQueue` GPU 层队列执行器：`GN_VkFlushLayer`（前向不透明/描边/透明）+ `GN_VkFlushShadowLayer`（4 级 cascade，binding12）+ `GN_VkFlushGBufferLayer`（3 MRT）；层掩码三层回退 + 逐层程序覆盖 + opaque/overlay/blend 深度变体 | gpuCheck `layer.multiPass/shadow.cascades/gbuffer.mrt/outline/blend`；现有站点无回归 | `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 | ≥1 天 |
 | P1.2 ✅ | 多层管线 P5：外部 SPIR-V 热重载 | A3 | `vkShaderProgramGpu`：磁盘加载→校验→自有存储→建管线→原子注册；`ReloadShaderProgramGpu` 原地换 aDesc/aRuntime（地址稳定），旧管线按帧回收；外部程序与内置共用 `sLAYER_RUNTIME` 经 `GN_VkFlushLayer` 绘制 | gpuCheck `shader.external.load/invalid`、`shader.reload`（地址不变+内容切换） | `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 | 中 |
 | P1.3 | 多层管线 P6：延迟/前向混排 | A3 | 同一帧里不透明走延迟、透明走前向；需裁决 Q3 深度格式 | gpuCheck：混排路径像素正确 | `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 | ≥1 天 |
 | P1.4 | DDGI 探针动态化 | A4 | 决定是否复用 Cornell 的异步更新路径；引擎侧加 `GN_VkUpdateProbes(cb, budget)` | gpuCheck：切光后探针 age 归零；收敛 DC < 1e-3 | `PROBE_BAKE_PLAN.md` §10.3 | 中 |
