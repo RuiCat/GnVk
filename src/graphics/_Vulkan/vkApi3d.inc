@@ -263,6 +263,16 @@ void GN_VkRtTemporalSetParams(const struct sRtTemporalParams *params);
 void GN_VkRtTemporalRecord(VkCommandBuffer cb);
 bool GN_VkRtTemporalReady();
 void GN_VkRtTemporalDestroy();
+// 引擎通用 RT-GI 链路组装：trace（ray query TLAS）→ 时域 → 空域 → RGBA8。
+// 需真机 ray-query；lavapipe 下 Create 返回 false（优雅降级）。
+bool GN_VkRtGiCreate(int width, int height);
+bool GN_VkRtGiReady();
+void GN_VkRtGiSetScene();
+void GN_VkRtGiRender(VkCommandBuffer cb, const struct sRtGiParams *params, int denoiseIterations,
+                     float sigmaL, float sigmaZ, float varScale);
+VkBuffer GN_VkRtGiOutput();
+void *GN_VkRtGiOutputMapped();
+void GN_VkRtGiDestroy();
 
 // — 探针（G5b-2）：设置探针权重（0=关，默认；写 probe UBO.weight）。
 void GN_VkSetProbeWeight(float weight);

@@ -357,6 +357,20 @@ VkAccelerationStructureKHR GN_VkRayQuerySceneTlas() {
     return s_scene.aTlas;
 }
 
+// 命中着色缓冲（供 RT-GI trace shader 插值法线/取材质）。
+VkBuffer GN_VkRayQueryScenePositions() {
+    return s_scene.aVertexBuffer.aBuffer;
+}
+VkBuffer GN_VkRayQuerySceneNormals() {
+    return s_scene.aNormalBuffer.aBuffer;
+}
+VkBuffer GN_VkRayQuerySceneMaterials() {
+    return s_scene.aMaterialBuffer.aBuffer;
+}
+uint32_t GN_VkRayQuerySceneTriangleCount() {
+    return s_scene.aTriangleCount;
+}
+
 void GN_VkRayQueryDestroyScene() {
     if (GN_Vk.device == VK_NULL_HANDLE) {
         s_scene = sAsScene{};

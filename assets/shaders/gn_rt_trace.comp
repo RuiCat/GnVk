@@ -1,0 +1,227 @@
+#version 460
+#extension GL_EXT_ray_query : require
+// gn_rt_trace.comp — 引擎通用 RT-GI trace pass（ray query 引擎 TLAS）。
+//
+// 消费 GN_VkRayQuerySceneTlas() 建的加速结构 + 顶点/法线/材质缓冲，做解析路径追踪
+// （主射线 + 漫反射弹射 + 方向光 + 天空 fill），输出当前帧原始辐亮度 curColor 与
+// 主命中世界点 curWorld。下游接 GN_VkRtTemporal（时域）+ GN_VkRtDenoise（空域）。
+// 需 VK_KHR_ray_query（真机）；lavapipe 无此能力时引擎侧 GN_VkRtGiCreate 优雅降级。
+//
+// 布局：0=TLAS, 1=positions(float[]), 2=normals(float[]), 3=materials(uint[]),
+//       4=curColor(vec4[] write), 5=curWorld(vec4[] write), 6=TraceParams UBO。
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT tlas;
+layout(std430, set = 0, binding = 1) readonly buffer Positions { float positions[]; };
+layout(std430, set = 0, binding = 2) readonly buffer Normals { float normals[]; };
+layout(std430, set = 0, binding = 3) readonly buffer Materials { uint materials[]; };
+layout(std430, set = 0, binding = 4) writeonly buffer CurColor { vec4 curColor[]; };
+layout(std430, set = 0, binding = 5) writeonly buffer CurWorld { vec4 curWorld[]; };
+
+layout(std140, set = 0, binding = 6) uniform TraceParams {
+    vec4 eye;    // xyz 相机位置
+    vec4 fwd;    // xyz 前向
+    vec4 right;  // xyz 右向
+    vec4 up;     // xyz 上向
+    vec4 cam;    // x=tanHalfFov, y=aspect, z=width, w=height
+    vec4 sunDir; // xyz 指向太阳, w 强度
+    vec4 misc;   // x=sampleCount, y=frameSeed, z=bounces, w=skyIntensity
+} u;
+
+const float PI = 3.14159265359;
+const float EPS = 1.0e-4;
+
+uint rngStep(inout uint state) {
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return state;
+}
+float rnd(inout uint state) {
+    return float(rngStep(state) & 0x00FFFFFFu) / 16777216.0;
+}
+
+vec3 skyColor(vec3 dir) {
+    const float t = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
+    return mix(vec3(0.62, 0.70, 0.82), vec3(0.12, 0.30, 0.68), t) * u.misc.w;
+}
+
+// 材质 id → 程序化反照率（引擎 v1：无材质贴图时的确定性调色板）。
+vec3 albedoOf(uint mat) {
+    const vec3 palette[6] = vec3[6](
+        vec3(0.80, 0.80, 0.80), vec3(0.75, 0.22, 0.18), vec3(0.20, 0.65, 0.25),
+        vec3(0.85, 0.75, 0.30), vec3(0.30, 0.45, 0.80), vec3(0.80, 0.80, 0.82));
+    return palette[mat % 6u];
+}
+
+vec3 cosineDir(vec3 n, inout uint state) {
+    const float r1 = rnd(state);
+    const float r2 = rnd(state);
+    const float phi = 2.0 * PI * r2;
+    const float radius = sqrt(r1);
+    const float z = sqrt(max(0.0, 1.0 - r1));
+    const vec3 upv = abs(n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    const vec3 t = normalize(cross(upv, n));
+    const vec3 b = cross(n, t);
+    return normalize(t * cos(phi) * radius + b * sin(phi) * radius + n * z);
+}
+
+struct Hit {
+    float t;
+    vec3 normal;
+    vec3 pos;
+    uint material;
+    bool valid;
+};
+
+Hit trace(vec3 ro, vec3 rd, float tMax) {
+    Hit hit;
+    hit.valid = false;
+    hit.t = tMax;
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(rq, tlas, gl_RayFlagsOpaqueEXT, 0xFF, ro, EPS, rd, tMax);
+    while (rayQueryProceedEXT(rq)) {}
+    if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+        return hit;
+    }
+    hit.t = rayQueryGetIntersectionTEXT(rq, true);
+    const uint prim = uint(rayQueryGetIntersectionPrimitiveIndexEXT(rq, true));
+    // 三角形顶点索引 = prim*3（引擎 TLAS 单 BLAS 顺序三角形）。
+    const uint i0 = prim * 3u;
+    const vec3 p0 = vec3(positions[i0 * 3u], positions[i0 * 3u + 1u], positions[i0 * 3u + 2u]);
+    const vec3 p1 = vec3(positions[(i0 + 1u) * 3u], positions[(i0 + 1u) * 3u + 1u],
+                         positions[(i0 + 1u) * 3u + 2u]);
+    const vec3 p2 = vec3(positions[(i0 + 2u) * 3u], positions[(i0 + 2u) * 3u + 1u],
+                         positions[(i0 + 2u) * 3u + 2u]);
+    const vec3 hp = ro + rd * hit.t;
+    const vec3 e0 = p1 - p0;
+    const vec3 e1 = p2 - p0;
+    const vec3 ep = hp - p0;
+    const float d00 = dot(e0, e0);
+    const float d01 = dot(e0, e1);
+    const float d11 = dot(e1, e1);
+    const float d20 = dot(ep, e0);
+    const float d21 = dot(ep, e1);
+    const float denom = d00 * d11 - d01 * d01;
+    vec3 n;
+    if (abs(denom) > 1.0e-12) {
+        const float bv = (d11 * d20 - d01 * d21) / denom;
+        const float bw = (d00 * d21 - d01 * d20) / denom;
+        const float bu = 1.0 - bv - bw;
+        n = vec3(normals[i0 * 3u], normals[i0 * 3u + 1u], normals[i0 * 3u + 2u]) * bu +
+            vec3(normals[(i0 + 1u) * 3u], normals[(i0 + 1u) * 3u + 1u],
+                 normals[(i0 + 1u) * 3u + 2u]) * bv +
+            vec3(normals[(i0 + 2u) * 3u], normals[(i0 + 2u) * 3u + 1u],
+                 normals[(i0 + 2u) * 3u + 2u]) * bw;
+    } else {
+        n = cross(e0, e1);
+    }
+    const float nl2 = dot(n, n);
+    if (!(nl2 > 1.0e-12) || any(isnan(n))) {
+        n = -rd;
+    } else {
+        n *= inversesqrt(nl2);
+    }
+    if (dot(n, rd) > 0.0) n = -n;
+    hit.normal = n;
+    hit.pos = hp;
+    hit.material = materials[prim];
+    hit.valid = true;
+    return hit;
+}
+
+bool occluded(vec3 ro, vec3 rd, float tMax) {
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(rq, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT,
+                          0xFF, ro, EPS, rd, tMax);
+    while (rayQueryProceedEXT(rq)) {}
+    return rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
+vec3 shadeDirect(const Hit hit) {
+    const vec3 albedo = albedoOf(hit.material);
+    const vec3 toSun = normalize(u.sunDir.xyz);
+    const float ndl = dot(hit.normal, toSun);
+    vec3 result = albedo * skyColor(hit.normal) * 0.22; // 天空 fill
+    if (ndl > 0.0) {
+        const vec3 origin = hit.pos + hit.normal * (EPS * 10.0);
+        if (!occluded(origin, toSun, 1.0e30)) {
+            result += albedo * (ndl / PI * 3.0) * u.sunDir.w;
+        }
+    }
+    return result;
+}
+
+vec3 radiance(vec3 ro, vec3 rd, inout uint state, out vec3 primaryP, out bool primaryHit) {
+    primaryP = vec3(0.0);
+    primaryHit = false;
+    vec3 result = vec3(0.0);
+    vec3 throughput = vec3(1.0);
+    vec3 curO = ro;
+    vec3 curD = rd;
+    const int bounces = clamp(int(u.misc.z), 1, 4);
+    for (int b = 0; b < bounces; ++b) {
+        const Hit hit = trace(curO, curD, 1.0e30);
+        if (!hit.valid) {
+            result += throughput * skyColor(curD);
+            break;
+        }
+        if (b == 0) {
+            primaryP = hit.pos;
+            primaryHit = true;
+        }
+        const vec3 direct = shadeDirect(hit);
+        if (!any(isnan(direct)) && !any(isinf(direct))) result += throughput * direct;
+        curO = hit.pos + hit.normal * (EPS * 10.0);
+        curD = cosineDir(hit.normal, state);
+        throughput *= albedoOf(hit.material);
+        if (b >= 2) {
+            if (rnd(state) > 0.8) break;
+            throughput *= 1.25;
+        }
+    }
+    if (any(isnan(result)) || any(isinf(result))) return vec3(0.0);
+    return clamp(result, vec3(0.0), vec3(1.0e4));
+}
+
+void main() {
+    const uvec2 pixel = gl_GlobalInvocationID.xy;
+    const int width = int(u.cam.z);
+    const int height = int(u.cam.w);
+    if (int(pixel.x) >= width || int(pixel.y) >= height) return;
+    const uint idx = pixel.y * uint(width) + pixel.x;
+
+    const vec3 eye = u.eye.xyz;
+    const vec3 forward = normalize(u.fwd.xyz);
+    const vec3 rightDir = normalize(u.right.xyz);
+    const vec3 upDir = normalize(u.up.xyz);
+    const float tanHalf = u.cam.x;
+    const float aspect = u.cam.y;
+    const int sampleCount = max(int(u.misc.x), 1);
+
+    const uint seed = uint(pixel.x) * 1973u + uint(pixel.y) * 9277u + 17u +
+                      uint(u.misc.y) * 0x9E3779B9u;
+    vec3 sum = vec3(0.0);
+    vec3 primaryP = vec3(0.0);
+    bool primaryHit = false;
+    for (int s = 0; s < sampleCount; ++s) {
+        uint state = seed + uint(s) * 0x9E3779B9u;
+        if (state == 0u) state = 1u;
+        const float jx = rnd(state);
+        const float jy = rnd(state);
+        const float uu = (float(pixel.x) + jx) / float(width);
+        const float vv = (float(pixel.y) + jy) / float(height);
+        const vec3 dir = normalize(forward +
+                                   rightDir * ((2.0 * uu - 1.0) * tanHalf * aspect) +
+                                   upDir * ((1.0 - 2.0 * vv) * tanHalf));
+        vec3 p = vec3(0.0);
+        bool hit = false;
+        sum += radiance(eye, dir, state, p, hit);
+        if (s == 0) {
+            primaryP = p;
+            primaryHit = hit;
+        }
+    }
+    curColor[idx] = vec4(sum / float(sampleCount), 1.0);
+    curWorld[idx] = vec4(primaryP, primaryHit ? 1.0 : 0.0);
+}

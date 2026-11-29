@@ -27,6 +27,10 @@ void GN_VkRayQueryAddMesh(const float *positions, const float *normals, const ui
 bool GN_VkRayQueryEndScene();
 bool GN_VkRayQuerySceneReady();
 VkAccelerationStructureKHR GN_VkRayQuerySceneTlas();
+VkBuffer GN_VkRayQueryScenePositions();
+VkBuffer GN_VkRayQuerySceneNormals();
+VkBuffer GN_VkRayQuerySceneMaterials();
+uint32_t GN_VkRayQuerySceneTriangleCount();
 void GN_VkRayQueryDestroyScene();
 bool GN_VkBeginFrame();
 void GN_VkEndFrame();

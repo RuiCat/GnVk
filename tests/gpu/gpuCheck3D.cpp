@@ -12,6 +12,7 @@
 #include "gpuCheckReport.h"
 #include "gpuPixelRead.h"
 #include "vkRtTemporal.h"
+#include "vkRtGi.h"
 
 #include <cmath>
 #include <cstdio>
@@ -739,6 +740,87 @@ void RunRtTemporalCheck() {
     GNg::GN_VkRtTemporalDestroy();
 }
 
+// 引擎 RT-GI 链路组装验收：建一个四边形场景，跑 trace→时域→空域全链路并回读。
+// lavapipe 引擎设备支持 ray-query（与 Cornell 独立设备崩溃无关）；无 ray-query 时优雅降级。
+void RunRtGiCheck() {
+    if(!EngineReady()) {
+        ReportSkip("rt.gi", "engine not ready");
+        return;
+    }
+    if(!GNg::GN_VkRayQuerySupported()) {
+        const bool created = GNg::GN_VkRtGiCreate(64, 64);
+        if(!created) ReportPass("rt.gi.graceful", "no ray-query → Create=false (degraded)");
+        else ReportFail("rt.gi.graceful", "Create succeeded without ray-query support");
+        if(created) GNg::GN_VkRtGiDestroy();
+        return;
+    }
+    // 建四边形场景（z=0.5，法线 +Z，材质 0）。
+    const float positions[12] = {-1, -1, 0.5f, 1, -1, 0.5f, 1, 1, 0.5f, -1, 1, 0.5f};
+    const float normals[12] = {0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1};
+    const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
+    GNg::GN_VkRayQueryBeginScene();
+    GNg::GN_VkRayQueryAddMesh(positions, normals, indices, 4, 6, 0);
+    const bool sceneOk = GNg::GN_VkRayQueryEndScene();
+    if(!sceneOk) {
+        ReportSkip("rt.gi", "AS build unavailable on this device");
+        GNg::GN_VkRayQueryDestroyScene();
+        return;
+    }
+    const bool created = GNg::GN_VkRtGiCreate(64, 64);
+    if(!created) {
+        ReportFail("rt.gi", "RtGiCreate failed with scene + ray-query");
+        GNg::GN_VkRayQueryDestroyScene();
+        return;
+    }
+    GNg::sRtGiParams params{};
+    params.eye[2] = 1.0f;
+    params.fwd[2] = -1.0f;
+    params.right[0] = 1.0f;
+    params.up[1] = 1.0f;
+    params.cam[0] = 1.0f;
+    params.cam[1] = 1.0f;
+    params.cam[2] = 64.0f;
+    params.cam[3] = 64.0f;
+    params.sunDir[0] = 0.3f;
+    params.sunDir[1] = 0.8f;
+    params.sunDir[2] = 0.5f;
+    params.sunDir[3] = 1.0f;
+    params.misc[0] = 4.0f; // sampleCount
+    params.misc[2] = 2.0f; // bounces
+    params.misc[3] = 1.0f; // skyIntensity
+    VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    cai.commandPool = CmdPool();
+    cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cai.commandBufferCount = 1;
+    VkCommandBuffer cb;
+    vkAllocateCommandBuffers(Dev(), &cai, &cb);
+    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(cb, &bi);
+    GNg::GN_VkRtGiRender(cb, &params, 3, 0.5f, 0.5f, 1.0f);
+    vkEndCommandBuffer(cb);
+    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cb;
+    vkQueueSubmit(Queue(), 1, &si, VK_NULL_HANDLE);
+    vkQueueWaitIdle(Queue());
+    const uint32_t *pixels = (const uint32_t *)GNg::GN_VkRtGiOutputMapped();
+    int nonBlack = 0;
+    if(pixels) {
+        for(int i = 0; i < 64 * 64; ++i) {
+            if((pixels[i] & 0x00FFFFFFu) != 0) ++nonBlack;
+        }
+    }
+    char detail[96];
+    std::snprintf(detail, sizeof(detail), "full chain trace→temporal→denoise, nonBlack=%d/4096",
+                  nonBlack);
+    if(nonBlack > 64 * 64 / 2) ReportPass("rt.gi", detail);
+    else ReportFail("rt.gi", detail);
+    vkFreeCommandBuffers(Dev(), CmdPool(), 1, &cb);
+    GNg::GN_VkRtGiDestroy();
+    GNg::GN_VkRayQueryDestroyScene();
+}
+
 void Run3DChecks() {
     GNg::sMAT44 identity;
     GNg::Mat44Identity(&identity);
@@ -755,6 +837,7 @@ void Run3DChecks() {
     RunDeferredChecks(identity, model, eye, sun);
     RunSsgiTemporalCheck(identity, model, eye, sun);
     RunRtTemporalCheck();
+    RunRtGiCheck();
     RunCompositeCheck(identity, model, eye, sun);
     RunAtmosphereLutCheck();
 
