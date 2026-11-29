@@ -14,6 +14,7 @@
 
 #ifdef GN_USING_3D
 #include "_Vulkan/GN_Vk.h"
+#include "_Vulkan/vkLayerPbr.h"
 #endif
 
 namespace GN3d {
@@ -175,6 +176,26 @@ void sMESH::DrawPBRLevel(const sMAT44 *modelMatrix, uint32_t level, bool forceBl
             vertexCount = lod.aVertexCount;
             indexCount = lod.aIndexCount;
         }
+    }
+    // Phase B：feature flag 选 canonical（GN_VkLayerDrawPBRPass）或 legacy（GN_VkDraw3DPBR）。
+    if(GNg::GN_Vk.useCanonicalPbr) {
+        GN3d::sMATERIAL_UBO mat;
+        std::memset(&mat, 0, sizeof(mat));
+        mat.aAlbedo[0] = dr;
+        mat.aAlbedo[1] = dg;
+        mat.aAlbedo[2] = db;
+        mat.aAlbedo[3] = alphaCutoff;
+        mat.aPbr[0] = rough;
+        mat.aPbr[1] = metal;
+        mat.aPbr[2] = ao;
+        mat.aPbr[3] = opacity;
+        mat.aEmissive[0] = emissiveR;
+        mat.aEmissive[1] = emissiveG;
+        mat.aEmissive[2] = emissiveB;
+        mat.aEmissive[3] = emissiveIntensity;
+        GNg::GN_VkLayerDrawPBRPass(*modelMatrix, mat, albTex, nrmTex, blend, vertices, vertexCount,
+                                   indices, indexCount);
+        return;
     }
     GNg::GN_VkDraw3DPBR(vertices, vertexCount,
                         indices, indexCount,

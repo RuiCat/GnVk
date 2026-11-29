@@ -339,6 +339,8 @@ struct GN_VkContext {
         bool ssgiHasPrev = false;
         int ssgiParity = 0;
         bool ssgiTemporalEnabled = false;
+        // Phase B：引擎 PBR 默认路径走 canonical（GN_VkLayerDrawPBRImg）；false=legacy GN_VkDraw3DPBR。
+        bool useCanonicalPbr = false;
         VkImage probeImages[9];
         VkDeviceMemory probeMemories[9];
         VkImageView probeViews[9];

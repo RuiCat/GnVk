@@ -78,7 +78,9 @@
 - **A2 全功能 parity 达成**：直光纹理 PBR + skybox IBL（GI=0）+ split-sum IBL（GI>0）+ CSM 方向光阴影 + cube 点光阴影 + 天气雾 + AP 空气透视，全部与 legacy 线性 HDR parity（diff≤0.008）。canonical PBR 已功能对等 legacy `gn3d_pbr.frag`。
 - **下一步 Phase B**：把 canonical 接引擎默认（`GN_3Dmodel::Draw` 入队 + 帧编排 flush + feature flag），双轨整帧 parity。
 
-### Phase B — 引擎默认接入 canonical（feature flag，双轨并存可切换）
+### Phase B — 引擎默认接入 canonical（feature flag，双轨并存可切换）✅ 已完成（2026-11-29）
+
+> **完成摘要**：B1-B7 全部落地，gpuCheck `path.engineCanonical.parity`（3 OPAQUE mesh）与 `path.engineCanonical.blend`（OPAQUE+BLEND opacity0.5）整帧线性 HDR **maxDiff=0.0000**（逐像素一致）。flag 默认 false=legacy 逐位不变。实现：`GN_Vk.useCanonicalPbr` flag + `sMESH::DrawPBRLevel` 叶分支组装 `sMATERIAL_UBO`（aPbr.w=opacity）→ `GN_VkLayerDrawPBRPass`（复用 pass 的 uniformBuffer3D/lightBuffer3D，免缓存字段）；vkLayerPbr 环形材质槽 kMaterialSlots=8 + blend 管线变体（eBLEND_ALPHA/depthWrite=false）+ sIMAGE 纹理适配（空纹理退 defaultImageView）。**遗留**：环形槽数须≥单帧 draw 数，引擎大规模场景需帧同步分配（Phase D 前评估）；B8 示例真机视觉验收留 Phase 2。
 
 > **接入点裁决（2026-11-29 调研）**：引擎 PBR 默认路径是 `sMESH::DrawPBRLevel` → `GN_VkDraw3DPBR`（叶绘制），上层 `cMODEL::DrawPBR/DrawPBRSorted` → `cullDrawModelsPBR`/`GN_Entity` 在 `GN_VkBegin3DPassPBR…End3DPass` 内逐 mesh 直绘。**不走 `sRENDER_QUEUE`**（层队列执行器是 demonstration 路径）。故 Phase B 在**叶绘制处加 flag 分支**最省：`DrawPBRLevel` 按 flag 选 `GN_VkDraw3DPBR`（legacy）或 `GN_VkLayerDrawPBR`（canonical），上层编排不动。
 

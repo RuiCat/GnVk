@@ -91,7 +91,7 @@ struct sSHADER_PROGRAM {
 // set1 binding0 的 CPU 镜像（256 B，std140）。
 struct sMATERIAL_UBO {
     float aAlbedo[4];    // rgb + alphaCutoff
-    float aPbr[4];       // roughness, metallic, ao, reserved
+    float aPbr[4];       // roughness, metallic, ao, opacity（BLEND 不透明度，默认 1）
     float aEmissive[4];  // rgb + reserved
     float aReserved[4];
     float aCustom[12][4]; // 程序自定义参数

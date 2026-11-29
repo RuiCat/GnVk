@@ -11,6 +11,18 @@ bool GN_VkLayerDrawPBR(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3 
                        const GN3d::sMATERIAL_UBO &material, const sTEXTURE_GPU *albedoTex,
                        const sTEXTURE_GPU *normalTex, const void *vertices, uint32_t vertexCount,
                        const uint32_t *indices, uint32_t indexCount);
+// 引擎入口（Phase B）：收 sIMAGE（vkImageView/vkSampler），空纹理退引擎默认白图；
+// blend=true 走混合管线（BLEND mesh）。material.aPbr.w=opacity。
+bool GN_VkLayerDrawPBRImg(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3 &cameraPos,
+                          const float ambient[4], const void *lightUBO, uint32_t lightUBOSize,
+                          const GN3d::sMATERIAL_UBO &material, const sIMAGE *albedoTex,
+                          const sIMAGE *normalTex, bool blend, const void *vertices,
+                          uint32_t vertexCount, const uint32_t *indices, uint32_t indexCount);
+// 引擎叶绘制入口（Phase B）：复用当前 PBR pass 的 scene/light UBO，上层只传 model+材质+纹理。
+bool GN_VkLayerDrawPBRPass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &material,
+                           const sIMAGE *albedoTex, const sIMAGE *normalTex, bool blend,
+                           const void *vertices, uint32_t vertexCount, const uint32_t *indices,
+                           uint32_t indexCount);
 void GN_VkLayerPbrShutdown();
 } // namespace GNg
 #endif

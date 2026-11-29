@@ -29,20 +29,27 @@ struct alignas(16) sPBR_PUSH {
 VkDescriptorSetLayout s_sceneSetLayout = VK_NULL_HANDLE; // set0
 VkDescriptorSetLayout s_materialSetLayout = VK_NULL_HANDLE; // set1
 VkPipelineLayout s_pbrPipelineLayout = VK_NULL_HANDLE;
-VkPipeline s_pbrPipeline = VK_NULL_HANDLE;
+VkPipeline s_pbrPipeline = VK_NULL_HANDLE;       // OPAQUE/MASK（不混合）
+VkPipeline s_pbrPipelineBlend = VK_NULL_HANDLE;  // BLEND（srcAlpha/oneMinusSrcAlpha）
 std::vector<uint32_t> s_vertSpv, s_fragSpv;
 
-VkBuffer s_sceneUBO = VK_NULL_HANDLE, s_lightUBO = VK_NULL_HANDLE, s_materialUBO = VK_NULL_HANDLE;
-VkDeviceMemory s_sceneMem = VK_NULL_HANDLE, s_lightMem = VK_NULL_HANDLE, s_materialMem = VK_NULL_HANDLE;
+// B4：引擎一帧多 mesh，材质 UBO+纹理用环形槽（每 draw 占一槽，避免覆写冲突）。
+constexpr uint32_t kMaterialSlots = 8u;
+VkBuffer s_sceneUBO = VK_NULL_HANDLE, s_lightUBO = VK_NULL_HANDLE;
+VkBuffer s_materialUBO[kMaterialSlots] = {};
+VkDeviceMemory s_sceneMem = VK_NULL_HANDLE, s_lightMem = VK_NULL_HANDLE;
+VkDeviceMemory s_materialMem[kMaterialSlots] = {};
 VkBuffer s_vertexBuffer = VK_NULL_HANDLE, s_indexBuffer = VK_NULL_HANDLE;
 VkDeviceMemory s_vertexMem = VK_NULL_HANDLE, s_indexMem = VK_NULL_HANDLE;
-VkDescriptorSet s_sceneSet = VK_NULL_HANDLE, s_materialSet = VK_NULL_HANDLE;
+VkDescriptorSet s_sceneSet = VK_NULL_HANDLE;
+VkDescriptorSet s_materialSet[kMaterialSlots] = {};
+uint32_t s_slotCursor = 0u;
 bool s_ready = false;
 
 const VkDeviceSize kVertexBytes = sizeof(VkVertex3D) * 4096u;
 const VkDeviceSize kIndexBytes = 4u * 16384u;
 
-GN3d::sPIPELINE_DESC makePbrPipelineDesc() {
+GN3d::sPIPELINE_DESC makePbrPipelineDesc(bool blend) {
     GN3d::sPIPELINE_DESC desc;
     desc.aKind = GN3d::ePIPE_GRAPHICS;
     desc.aVertSpv = s_vertSpv.data();
@@ -59,12 +66,12 @@ GN3d::sPIPELINE_DESC makePbrPipelineDesc() {
     desc.aSubpass = 0;
     desc.aLayout = s_pbrPipelineLayout;
     desc.aDepthTest = true;
-    desc.aDepthWrite = true;
+    desc.aDepthWrite = !blend;
     desc.aDepthCompare = VK_COMPARE_OP_LESS;
     desc.aDepthStencil = true;
     desc.aCullBack = false;
     desc.aFrontFace = VK_FRONT_FACE_CLOCKWISE;
-    desc.aBlend = GN3d::eBLEND_NONE;
+    desc.aBlend = blend ? GN3d::eBLEND_ALPHA : GN3d::eBLEND_NONE;
     desc.aTopology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     desc.aSamples = GN_Vk.msaaSamples;
     desc.aColorAttachmentCount = 1;
@@ -175,29 +182,34 @@ bool createPbrBuffers() {
     CreateBuf(sizeof(GN3d::sLIGHT_UBO), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
               s_lightUBO, s_lightMem);
-    CreateBuf(256, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-              s_materialUBO, s_materialMem);
+    for(uint32_t i = 0; i < kMaterialSlots; ++i)
+        CreateBuf(256, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                  s_materialUBO[i], s_materialMem[i]);
     CreateBuf(kVertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
               s_vertexBuffer, s_vertexMem);
     CreateBuf(kIndexBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
               s_indexBuffer, s_indexMem);
-    return s_sceneUBO && s_lightUBO && s_materialUBO && s_vertexBuffer && s_indexBuffer;
+    bool ok = s_sceneUBO && s_lightUBO && s_vertexBuffer && s_indexBuffer;
+    for(uint32_t i = 0; i < kMaterialSlots; ++i) ok = ok && s_materialUBO[i];
+    return ok;
 }
 
 bool createPbrSets() {
-    VkDescriptorSetLayout setLayouts[2] = {s_sceneSetLayout, s_materialSetLayout};
-    VkDescriptorSet sets[2] = {};
+    VkDescriptorSetLayout setLayouts[1 + kMaterialSlots];
+    setLayouts[0] = s_sceneSetLayout;
+    for(uint32_t i = 0; i < kMaterialSlots; ++i) setLayouts[1 + i] = s_materialSetLayout;
+    VkDescriptorSet sets[1 + kMaterialSlots] = {};
     VkDescriptorSetAllocateInfo alloc{};
     alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     alloc.descriptorPool = GN_Vk.descriptorPool;
-    alloc.descriptorSetCount = 2;
+    alloc.descriptorSetCount = 1 + kMaterialSlots;
     alloc.pSetLayouts = setLayouts;
     if(vkAllocateDescriptorSets(GN_Vk.device, &alloc, sets) != VK_SUCCESS) return false;
     s_sceneSet = sets[0];
-    s_materialSet = sets[1];
+    for(uint32_t i = 0; i < kMaterialSlots; ++i) s_materialSet[i] = sets[1 + i];
 
     VkDescriptorBufferInfo sceneInfo{};
     sceneInfo.buffer = s_sceneUBO;
@@ -311,17 +323,19 @@ bool createPbrSets() {
     sw[10].pImageInfo = &skyViewInfo;
     vkUpdateDescriptorSets(GN_Vk.device, 11, sw, 0, nullptr);
 
-    VkDescriptorBufferInfo matInfo{};
-    matInfo.buffer = s_materialUBO;
-    matInfo.range = 256;
-    VkWriteDescriptorSet mw{};
-    mw.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    mw.dstSet = s_materialSet;
-    mw.dstBinding = 0;
-    mw.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    mw.descriptorCount = 1;
-    mw.pBufferInfo = &matInfo;
-    vkUpdateDescriptorSets(GN_Vk.device, 1, &mw, 0, nullptr);
+    VkDescriptorBufferInfo matInfo[kMaterialSlots] = {};
+    VkWriteDescriptorSet mw[kMaterialSlots] = {};
+    for(uint32_t i = 0; i < kMaterialSlots; ++i) {
+        matInfo[i].buffer = s_materialUBO[i];
+        matInfo[i].range = 256;
+        mw[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        mw[i].dstSet = s_materialSet[i];
+        mw[i].dstBinding = 0;
+        mw[i].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        mw[i].descriptorCount = 1;
+        mw[i].pBufferInfo = &matInfo[i];
+    }
+    vkUpdateDescriptorSets(GN_Vk.device, kMaterialSlots, mw, 0, nullptr);
     return true;
 }
 
@@ -335,8 +349,9 @@ bool ensurePbrReady() {
     s_vertSpv = LoadSPIRVFile("assets/shaders/gn3d_pbr_canonical.vert.spv");
     s_fragSpv = LoadSPIRVFile("assets/shaders/gn3d_pbr_canonical.frag.spv");
     if(s_vertSpv.empty() || s_fragSpv.empty()) { GN_VkLayerPbrShutdown(); return false; }
-    s_pbrPipeline = GN_Vk.aPipelineCache.GetOrCreate(makePbrPipelineDesc());
-    if(!s_pbrPipeline) { GN_VkLayerPbrShutdown(); return false; }
+    s_pbrPipeline = GN_Vk.aPipelineCache.GetOrCreate(makePbrPipelineDesc(false));
+    s_pbrPipelineBlend = GN_Vk.aPipelineCache.GetOrCreate(makePbrPipelineDesc(true));
+    if(!s_pbrPipeline || !s_pbrPipelineBlend) { GN_VkLayerPbrShutdown(); return false; }
     if(!createPbrBuffers() || !createPbrSets()) { GN_VkLayerPbrShutdown(); return false; }
     s_ready = true;
     return true;
@@ -356,13 +371,15 @@ void destroyPbrBuffer(VkBuffer &buf, VkDeviceMemory &mem) {
 void GN_VkLayerPbrShutdown() {
     if(GN_Vk.device && GN_Vk.descriptorPool) {
         if(s_sceneSet) vkFreeDescriptorSets(GN_Vk.device, GN_Vk.descriptorPool, 1, &s_sceneSet);
-        if(s_materialSet) vkFreeDescriptorSets(GN_Vk.device, GN_Vk.descriptorPool, 1, &s_materialSet);
+        for(uint32_t i = 0; i < kMaterialSlots; ++i)
+            if(s_materialSet[i])
+                vkFreeDescriptorSets(GN_Vk.device, GN_Vk.descriptorPool, 1, &s_materialSet[i]);
     }
     s_sceneSet = VK_NULL_HANDLE;
-    s_materialSet = VK_NULL_HANDLE;
+    for(uint32_t i = 0; i < kMaterialSlots; ++i) s_materialSet[i] = VK_NULL_HANDLE;
     destroyPbrBuffer(s_sceneUBO, s_sceneMem);
     destroyPbrBuffer(s_lightUBO, s_lightMem);
-    destroyPbrBuffer(s_materialUBO, s_materialMem);
+    for(uint32_t i = 0; i < kMaterialSlots; ++i) destroyPbrBuffer(s_materialUBO[i], s_materialMem[i]);
     destroyPbrBuffer(s_vertexBuffer, s_vertexMem);
     destroyPbrBuffer(s_indexBuffer, s_indexMem);
     if(GN_Vk.device) {
@@ -374,28 +391,35 @@ void GN_VkLayerPbrShutdown() {
     s_sceneSetLayout = VK_NULL_HANDLE;
     s_materialSetLayout = VK_NULL_HANDLE;
     s_pbrPipeline = VK_NULL_HANDLE;
+    s_pbrPipelineBlend = VK_NULL_HANDLE;
+    s_slotCursor = 0u;
     s_vertSpv.clear();
     s_fragSpv.clear();
     s_ready = false;
 }
 
-bool GN_VkLayerDrawPBR(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3 &cameraPos,
-                       const float ambient[4], const void *lightUBO, uint32_t lightUBOSize,
-                       const GN3d::sMATERIAL_UBO &material, const sTEXTURE_GPU *albedoTex,
-                       const sTEXTURE_GPU *normalTex, const void *vertices, uint32_t vertexCount,
-                       const uint32_t *indices, uint32_t indexCount) {
+// 核心绘制：纹理以 view+sampler 传入（兼容 sTEXTURE_GPU 与引擎 sIMAGE）；blend 选管线。
+// B4：材质 UBO+纹理用环形槽（每 draw 占一槽）。注意：槽数须≥单帧 draw 数，否则回收会
+// 覆写尚未执行的 draw 数据；引擎大规模场景需帧同步分配（Phase B 后续）。
+static bool drawPbrCore(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3 &cameraPos,
+                        const float ambient[4], const void *lightUBO, uint32_t lightUBOSize,
+                        const GN3d::sMATERIAL_UBO &material, VkImageView albedoView,
+                        VkSampler albedoSamp, VkImageView normalView, VkSampler normalSamp,
+                        const void *vertices, uint32_t vertexCount, const uint32_t *indices,
+                        uint32_t indexCount, bool blend) {
     if(!GN_Vk.initialized || !GN_Vk.in3DPass) return false;
-    if(!vertices || vertexCount == 0 || !lightUBO || !albedoTex || !normalTex) return false;
+    if(!vertices || vertexCount == 0 || !lightUBO) return false;
     if(lightUBOSize < sizeof(GN3d::sLIGHT_UBO)) return false;
-    if(!albedoTex->aView || !albedoTex->aSampler || !normalTex->aView || !normalTex->aSampler)
-        return false;
+    if(!albedoView || !albedoSamp || !normalView || !normalSamp) return false;
     const VkDeviceSize vtxSize = (VkDeviceSize)vertexCount * sizeof(VkVertex3D);
     const VkDeviceSize idxSize = (indices && indexCount > 0) ? (VkDeviceSize)indexCount * 4u : 0u;
     if(vtxSize > kVertexBytes || idxSize > kIndexBytes) return false;
     if(!ensurePbrReady()) return false;
 
+    const uint32_t slot = s_slotCursor;
+    s_slotCursor = (s_slotCursor + 1u) % kMaterialSlots;
+
     void *mapped = nullptr;
-    // SceneUBO
     VkSceneUBO scene{};
     std::memcpy(scene.viewProj, viewProj.m, 64);
     scene.cameraPos[0] = cameraPos.x;
@@ -406,16 +430,13 @@ bool GN_VkLayerDrawPBR(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3 
     if(vkMapMemory(GN_Vk.device, s_sceneMem, 0, sizeof(scene), 0, &mapped) != VK_SUCCESS) return false;
     std::memcpy(mapped, &scene, sizeof(scene));
     vkUnmapMemory(GN_Vk.device, s_sceneMem);
-    // LightUBO
     if(vkMapMemory(GN_Vk.device, s_lightMem, 0, sizeof(GN3d::sLIGHT_UBO), 0, &mapped) != VK_SUCCESS)
         return false;
     std::memcpy(mapped, lightUBO, sizeof(GN3d::sLIGHT_UBO));
     vkUnmapMemory(GN_Vk.device, s_lightMem);
-    // MaterialUBO
-    if(vkMapMemory(GN_Vk.device, s_materialMem, 0, 256, 0, &mapped) != VK_SUCCESS) return false;
+    if(vkMapMemory(GN_Vk.device, s_materialMem[slot], 0, 256, 0, &mapped) != VK_SUCCESS) return false;
     std::memcpy(mapped, &material, sizeof(material));
-    vkUnmapMemory(GN_Vk.device, s_materialMem);
-    // 顶点/索引
+    vkUnmapMemory(GN_Vk.device, s_materialMem[slot]);
     if(vkMapMemory(GN_Vk.device, s_vertexMem, 0, vtxSize, 0, &mapped) != VK_SUCCESS) return false;
     std::memcpy(mapped, vertices, (size_t)vtxSize);
     vkUnmapMemory(GN_Vk.device, s_vertexMem);
@@ -424,24 +445,23 @@ bool GN_VkLayerDrawPBR(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3 
         std::memcpy(mapped, indices, (size_t)idxSize);
         vkUnmapMemory(GN_Vk.device, s_indexMem);
     }
-    // 纹理描述符（每 draw 写 set1 binding1/2）。
     VkDescriptorImageInfo albInfo{};
-    albInfo.sampler = albedoTex->aSampler;
-    albInfo.imageView = albedoTex->aView;
+    albInfo.sampler = albedoSamp;
+    albInfo.imageView = albedoView;
     albInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     VkDescriptorImageInfo nrmInfo{};
-    nrmInfo.sampler = normalTex->aSampler;
-    nrmInfo.imageView = normalTex->aView;
+    nrmInfo.sampler = normalSamp;
+    nrmInfo.imageView = normalView;
     nrmInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     VkWriteDescriptorSet tw[2] = {};
     tw[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    tw[0].dstSet = s_materialSet;
+    tw[0].dstSet = s_materialSet[slot];
     tw[0].dstBinding = 1;
     tw[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     tw[0].descriptorCount = 1;
     tw[0].pImageInfo = &albInfo;
     tw[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    tw[1].dstSet = s_materialSet;
+    tw[1].dstSet = s_materialSet[slot];
     tw[1].dstBinding = 2;
     tw[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     tw[1].descriptorCount = 1;
@@ -451,8 +471,9 @@ bool GN_VkLayerDrawPBR(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3 
     VkCommandBuffer cb = GN_Vk.commandBuffers[GN_Vk.currentFrame];
     sPBR_PUSH push{};
     std::memcpy(push.aModel, model.m, 64);
-    const VkDescriptorSet sets[2] = {s_sceneSet, s_materialSet};
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s_pbrPipeline);
+    const VkDescriptorSet sets[2] = {s_sceneSet, s_materialSet[slot]};
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                      blend ? s_pbrPipelineBlend : s_pbrPipeline);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s_pbrPipelineLayout, 0, 2, sets, 0,
                             nullptr);
     vkCmdPushConstants(cb, s_pbrPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
@@ -465,6 +486,65 @@ bool GN_VkLayerDrawPBR(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3 
         vkCmdDraw(cb, vertexCount, 1, 0, 0);
     }
     return true;
+}
+
+bool GN_VkLayerDrawPBR(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3 &cameraPos,
+                       const float ambient[4], const void *lightUBO, uint32_t lightUBOSize,
+                       const GN3d::sMATERIAL_UBO &material, const sTEXTURE_GPU *albedoTex,
+                       const sTEXTURE_GPU *normalTex, const void *vertices, uint32_t vertexCount,
+                       const uint32_t *indices, uint32_t indexCount) {
+    if(!albedoTex || !normalTex) return false;
+    return drawPbrCore(viewProj, model, cameraPos, ambient, lightUBO, lightUBOSize, material,
+                       albedoTex->aView, albedoTex->aSampler, normalTex->aView, normalTex->aSampler,
+                       vertices, vertexCount, indices, indexCount, false);
+}
+
+// 引擎入口（B3）：收 sIMAGE（vkImageView/vkSampler），空纹理退引擎默认白图；blend 选混合管线。
+bool GN_VkLayerDrawPBRImg(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3 &cameraPos,
+                          const float ambient[4], const void *lightUBO, uint32_t lightUBOSize,
+                          const GN3d::sMATERIAL_UBO &material, const sIMAGE *albedoTex,
+                          const sIMAGE *normalTex, bool blend, const void *vertices,
+                          uint32_t vertexCount, const uint32_t *indices, uint32_t indexCount) {
+    VkImageView av = (albedoTex && albedoTex->vkImageView) ? albedoTex->vkImageView
+                                                           : GN_Vk.defaultImageView;
+    VkSampler as = (albedoTex && albedoTex->vkSampler) ? albedoTex->vkSampler : GN_Vk.defaultSampler;
+    VkImageView nv = (normalTex && normalTex->vkImageView) ? normalTex->vkImageView
+                                                           : GN_Vk.defaultImageView;
+    VkSampler ns = (normalTex && normalTex->vkSampler) ? normalTex->vkSampler : GN_Vk.defaultSampler;
+    return drawPbrCore(viewProj, model, cameraPos, ambient, lightUBO, lightUBOSize, material, av, as,
+                       nv, ns, vertices, vertexCount, indices, indexCount, blend);
+}
+
+// 引擎叶绘制入口（B2/B6）：复用当前 PBR pass 已写好的 scene/light UBO（uniformBuffer3D/
+// lightBuffer3D，host-visible），无需上层再传 viewProj/cameraPos/lightUBO。
+bool GN_VkLayerDrawPBRPass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &material,
+                           const sIMAGE *albedoTex, const sIMAGE *normalTex, bool blend,
+                           const void *vertices, uint32_t vertexCount, const uint32_t *indices,
+                           uint32_t indexCount) {
+    if(!GN_Vk.initialized || !GN_Vk.in3DPass) return false;
+    if(!GN_Vk.uniformBuffer3D || !GN_Vk.lightBuffer3D) return false;
+    VkSceneUBO scene{};
+    GN3d::sLIGHT_UBO light{};
+    void *m = nullptr;
+    if(vkMapMemory(GN_Vk.device, GN_Vk.uniformMemory3D, 0, sizeof(VkSceneUBO), 0, &m) != VK_SUCCESS)
+        return false;
+    std::memcpy(&scene, m, sizeof(VkSceneUBO));
+    vkUnmapMemory(GN_Vk.device, GN_Vk.uniformMemory3D);
+    if(vkMapMemory(GN_Vk.device, GN_Vk.lightMemory3D, 0, sizeof(GN3d::sLIGHT_UBO), 0, &m) != VK_SUCCESS)
+        return false;
+    std::memcpy(&light, m, sizeof(GN3d::sLIGHT_UBO));
+    vkUnmapMemory(GN_Vk.device, GN_Vk.lightMemory3D);
+    sMAT44 vp;
+    std::memcpy(vp.m, scene.viewProj, 64);
+    const sVEC3 eye = {scene.cameraPos[0], scene.cameraPos[1], scene.cameraPos[2]};
+    VkImageView av = (albedoTex && albedoTex->vkImageView) ? albedoTex->vkImageView
+                                                           : GN_Vk.defaultImageView;
+    VkSampler as = (albedoTex && albedoTex->vkSampler) ? albedoTex->vkSampler : GN_Vk.defaultSampler;
+    VkImageView nv = (normalTex && normalTex->vkImageView) ? normalTex->vkImageView
+                                                           : GN_Vk.defaultImageView;
+    VkSampler ns = (normalTex && normalTex->vkSampler) ? normalTex->vkSampler : GN_Vk.defaultSampler;
+    return drawPbrCore(vp, model, eye, scene.ambientLight, &light, sizeof(light), material, av, as,
+                       nv, ns, vertices, vertexCount, indices, indexCount, blend);
 }
 
 } // namespace GNg

@@ -83,6 +83,7 @@ GN3d::sMATERIAL_UBO makeMaterial() {
     mat.aPbr[0] = 0.5f; // roughness
     mat.aPbr[1] = 0.0f; // metallic
     mat.aPbr[2] = 1.0f; // ao
+    mat.aPbr[3] = 1.0f; // opacity（默认不透明）
     return mat;
 }
 

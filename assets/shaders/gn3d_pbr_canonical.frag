@@ -368,7 +368,7 @@ void main() {
     vec4 albedoSample = texture(albedoTex, fragUV);
     vec3 texNormal = texture(normalTex, fragUV).rgb;
     float alphaCutoff = mat.albedo.a;
-    float alpha = albedoSample.a;
+    float alpha = albedoSample.a * mat.pbr.w; // pbr.w=opacity（BLEND 不透明度，默认 1）
     if (alphaCutoff > 0.0 && alpha < alphaCutoff) discard;
 
     vec3 N = normalize(fragNormal);
