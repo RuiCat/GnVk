@@ -350,16 +350,16 @@ vec3 radiance(vec3 ro, vec3 rd, int lightMode, inout uint state,
     return clamp(result, vec3(0.0), vec3(1.0e4));
 }
 
-float toLinearByte(float value) {
+float tonemapAndEncode(float value) {
     value = (value * (2.51 * value + 0.03)) / (value * (2.43 * value + 0.59) + 0.14);
     value = clamp(value, 0.0, 1.0);
     return pow(value, 1.0 / 2.2);
 }
 
 uint packRgba(vec3 color) {
-    const uint r = uint(toLinearByte(color.r) * 255.0 + 0.5);
-    const uint g = uint(toLinearByte(color.g) * 255.0 + 0.5);
-    const uint b = uint(toLinearByte(color.b) * 255.0 + 0.5);
+    const uint r = uint(tonemapAndEncode(color.r) * 255.0 + 0.5);
+    const uint g = uint(tonemapAndEncode(color.g) * 255.0 + 0.5);
+    const uint b = uint(tonemapAndEncode(color.b) * 255.0 + 0.5);
     return r | (g << 8) | (b << 16) | (255u << 24);
 }
 

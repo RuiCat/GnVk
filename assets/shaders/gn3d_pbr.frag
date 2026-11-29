@@ -383,8 +383,8 @@ void main() {
     
     // 注：输出为线性 HDR；sRGB/非 sRGB 交换链的色彩编码统一由 composite 处理。
     
-    // 输出 alpha：BLEND 管线（srcAlpha/oneMinusSrcAlpha）靠它做透明；不透明/MASK
-    // 管线忽略 alpha 通道，行为不变。雾只混 rgb，不把透明片元的不透明度拉满。
+    // 输出 alpha：BLEND 管线靠它做透明；不透明/MASK 管线忽略 alpha。
+    // 雾同时混 rgb 和 alpha：远处半透明物体在雾中应趋于不透明（雾遮挡了背景）。
     float outAlpha = alpha;
     // L4/L5：空气透视（AP）只负责远处的物理大气辉光；天气雾（fogParams.x / maxOpacity）
     // 必须独立叠加——否则 FOG/STORM 下 fog.density 被完全绕过：AP 的散射系数是物理量级
@@ -393,6 +393,7 @@ void main() {
     if (fog.atmosphere2.w > 0.5 && fog.atmosphere.w > 0.0) {
         baseColor = applyAerialPerspective(color, fragWorldPos);
     }
-    vec3 fogged = mix(fog.fogColor.rgb, baseColor, 1.0 - fogAmountAt(fragWorldPos));
-    outColor = vec4(fogged, outAlpha);
+    float fogAmount = fogAmountAt(fragWorldPos);
+    vec3 fogged = mix(fog.fogColor.rgb, baseColor, 1.0 - fogAmount);
+    outColor = vec4(fogged, mix(outAlpha, 1.0, fogAmount));
 }

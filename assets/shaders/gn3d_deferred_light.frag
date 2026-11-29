@@ -137,13 +137,23 @@ layout(location = 0) out vec4 outColor;
 // ═══════════════════════════════════════════════════════════
 //  Poisson 圆盘采样点 (16 点, 用于 PCF 软阴影)
 // ═══════════════════════════════════════════════════════════
-const vec2 pd[16] = vec2[](
-    vec2(-0.942, -0.399), vec2( 0.946, -0.769), vec2(-0.094, -0.929),
-    vec2( 0.345,  0.294), vec2(-0.916,  0.458), vec2(-0.815, -0.879),
-    vec2(-0.383,  0.277), vec2( 0.975,  0.756), vec2( 0.443, -0.975),
-    vec2( 0.537, -0.474), vec2(-0.265, -0.419), vec2( 0.792,  0.191),
-    vec2(-0.242,  0.997), vec2(-0.814,  0.914), vec2( 0.200,  0.786),
-    vec2( 0.144, -0.141)
+const vec2 poissonDisk[16] = vec2[](
+    vec2(-0.94201624, -0.39906216),
+    vec2( 0.94558609, -0.76890725),
+    vec2(-0.094184101, -0.92938870),
+    vec2( 0.34495938,  0.29387760),
+    vec2(-0.91588581,  0.45771432),
+    vec2(-0.81544232, -0.87912464),
+    vec2(-0.38277543,  0.27676845),
+    vec2( 0.97484398,  0.75648379),
+    vec2( 0.44323325, -0.97511554),
+    vec2( 0.53742981, -0.47373420),
+    vec2(-0.26496911, -0.41893023),
+    vec2( 0.79197514,  0.19090188),
+    vec2(-0.24188840,  0.99706507),
+    vec2(-0.81409955,  0.91437590),
+    vec2( 0.19984126,  0.78641367),
+    vec2( 0.14383161, -0.14100790)
 );
 
 // ═══════════════════════════════════════════════════════════
@@ -155,8 +165,8 @@ const float PCSS_DEPTH_TO_TEXELS = 400.0;
 const float PCSS_MIN_TEXELS = 1.0;
 const float PCSS_MAX_TEXELS = 24.0;
 // PCSS 采样数：12 blocker + 8 PCF（原 16+16）。待真机 A/B；噪点明显时升到 12/12。
-const int PCSS_BLOCKER_SAMPLES = 12;
-const int PCSS_PCF_SAMPLES = 8;
+#define PCSS_BLOCKER_SAMPLES 12
+#define PCSS_PCF_SAMPLES 8
 // L3c 法线偏移：按选中级的 texel 世界尺寸平移世界位置（契约 §8；2 texel 为经验值，待桌面标定）。
 const float SHADOW_NORMAL_OFFSET_TEXELS = 2.0;
 
@@ -182,8 +192,8 @@ float pcf(vec4 fls, float layer, vec3 N, vec3 L, vec3 wp) {
     float blockerSum = 0.0;
     float blockerCount = 0.0;
     for (int i = 0; i < PCSS_BLOCKER_SAMPLES; i++) {
-        vec2 o = vec2(pd[i].x * ca - pd[i].y * sa,
-                      pd[i].x * sa + pd[i].y * ca);
+        vec2 o = vec2(poissonDisk[i].x * ca - poissonDisk[i].y * sa,
+                      poissonDisk[i].x * sa + poissonDisk[i].y * ca);
         float occluder = textureLod(shadowSampler,
                                     vec3(uv + o * ts * PCSS_SEARCH_TEXELS, layer), 0.0).r;
         if (occluder < receiver) {
@@ -199,8 +209,8 @@ float pcf(vec4 fls, float layer, vec3 N, vec3 L, vec3 wp) {
                              PCSS_MIN_TEXELS, PCSS_MAX_TEXELS);
     float shadow = 0.0;
     for (int i = 0; i < PCSS_PCF_SAMPLES; i++) {
-        vec2 o = vec2(pd[i].x * ca - pd[i].y * sa,
-                      pd[i].x * sa + pd[i].y * ca);
+        vec2 o = vec2(poissonDisk[i].x * ca - poissonDisk[i].y * sa,
+                      poissonDisk[i].x * sa + poissonDisk[i].y * ca);
         shadow += shadowCompare(uv + o * ts * filterSize, layer, receiver);
     }
     return shadow / float(PCSS_PCF_SAMPLES);
@@ -218,8 +228,8 @@ vec3 wpFromDepth(float d, vec2 uv) {
 
 // 屏幕空间反射（v1，仅金属/低粗糙度）：沿反射方向步进，用深度重建判断命中。
 // 未命中返回 false，调用方回退到预滤波环境 cubemap。
-bool traceSsr(vec3 wp, vec3 N, vec3 V, out vec3 outColor) {
-    outColor = vec3(0.0);
+bool traceSsr(vec3 wp, vec3 N, vec3 V, out vec3 ssrColor) {
+    ssrColor = vec3(0.0);
     vec3 R = reflect(-V, N);
     vec3 origin = wp + N * 0.02;
     // 0.08 m 步长 / 64 步 ≈ 5.1 m：保证不会跨过墙面（原 0.30 m 步长会直接跳过）。
@@ -242,7 +252,7 @@ bool traceSsr(vec3 wp, vec3 N, vec3 V, out vec3 outColor) {
             if (dot(hn, -R) <= 0.0) continue; // 只接受朝向反射射线的表面
             vec3 ha = textureLod(gAlbedoMetalTex, uv, 0.0).rgb;
             // evalSH9 返回 irradiance；Lambertian 出射 radiance 需要 /π。
-            outColor = ha * evalSH9(hn) / PI;
+            ssrColor = ha * evalSH9(hn) / PI;
             return true;
         }
     }
@@ -392,7 +402,9 @@ void main() {
         vec3 skySpecular = texture(skyboxCubemap, R).rgb;
         // Fresnel → 漫反射/镜面反射比例
         vec3 F = FresnelSchlick(NdotV, F0);
-        vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+        // kD 用 F0（常数）而非 F（角相关），与 gn3d_pbr.frag 一致：
+        // 避免掠射角 kD→0 导致地面出现随视角滑动的暗带。
+        vec3 kD = (vec3(1.0) - F0) * (1.0 - metallic);
         // 漫反射 IBL: 天空漫反射 × albedo, 混合分析环境光
         vec3 diffuseIBL = kD * albedo * mix(amb, skyDiffuse, 0.5) * ao;
         // 镜面反射 IBL: 天空反射 × Fresnel × 粗糙度调制
@@ -402,7 +414,7 @@ void main() {
     } else {
         // ─ split-sum IBL：SH9 漫反射 + 预滤波 cubemap × BRDF LUT 镜面 ─
         vec3 F = FresnelSchlick(NdotV, F0);
-        vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+        vec3 kD = (vec3(1.0) - F0) * (1.0 - metallic);
         // G5b-2：probe weight=0 时走原 evalSH9（逐像素等同现状，不采样探针纹理）。
         vec3 ambientEnv = evalSH9(N);
         if (probe.weight.x > 0.0) {
