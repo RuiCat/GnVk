@@ -271,6 +271,48 @@ void solveHingeAngularVelocity(sJOINT_CONSTRAINT &joint, float dt) {
     }
 }
 
+
+// P1.7：锥限角向行——两轴夹角超出 aConeAngle 时，沿缩小夹角的方向施加角冲量。
+// 夹角在锥内时不约束（布娃娃自由下垂）；超出时按超出量做 Baumgarte 偏置。
+void solveConeLimitAngularVelocity(sJOINT_CONSTRAINT &joint, float dt) {
+    sRIGID_BODY *a = joint.aBodyA;
+    sRIGID_BODY *b = joint.aBodyB;
+    GNg::sVEC3 axisA, axisB;
+    if(!normalizeVec(rotateVec(a->aRot, joint.aLocalAxisA), axisA)) return;
+    if(!normalizeVec(rotateVec(b->aRot, joint.aLocalAxisB), axisB)) return;
+    float cosAngle = dotVec(axisA, axisB);
+    if(cosAngle > 1.0f) cosAngle = 1.0f;
+    if(cosAngle < -1.0f) cosAngle = -1.0f;
+    const float angle = acosf(cosAngle);
+    if(angle <= joint.aConeAngle) return; // 锥内：自由
+    GNg::sVEC3 rotAxis = crossVec(axisA, axisB);
+    if(!normalizeVec(rotAxis, rotAxis)) return; // 两轴平行/反平行：无唯一旋转轴
+    const float excess = angle - joint.aConeAngle;
+    const float mass = angularEffectiveMass(a, joint.aMovableA, b, joint.aMovableB, rotAxis);
+    if(mass <= kJointMinMass) return;
+    const GNg::sVEC3 relative = subVec(b->aAngVel, a->aAngVel);
+    const float bias = kJointBeta / dt * excess;
+    const float impulse = -(dotVec(relative, rotAxis) + bias) / mass;
+    applyAngularImpulse(a, joint.aMovableA, scaleVec(rotAxis, -impulse));
+    applyAngularImpulse(b, joint.aMovableB, scaleVec(rotAxis, impulse));
+}
+
+// 锥限位置修正：超出锥角时按超出量沿 rotAxis 旋转两端。
+void correctConeLimitError(sJOINT_CONSTRAINT &joint, float factor) {
+    GNg::sVEC3 axisA, axisB;
+    if(!normalizeVec(rotateVec(joint.aBodyA->aRot, joint.aLocalAxisA), axisA)) return;
+    if(!normalizeVec(rotateVec(joint.aBodyB->aRot, joint.aLocalAxisB), axisB)) return;
+    float cosAngle = dotVec(axisA, axisB);
+    if(cosAngle > 1.0f) cosAngle = 1.0f;
+    if(cosAngle < -1.0f) cosAngle = -1.0f;
+    const float angle = acosf(cosAngle);
+    if(angle <= joint.aConeAngle) return;
+    GNg::sVEC3 rotAxis = crossVec(axisA, axisB);
+    if(!normalizeVec(rotAxis, rotAxis)) return;
+    const GNg::sVEC3 error = scaleVec(rotAxis, angle - joint.aConeAngle);
+    correctAngularError(joint, error, factor);
+}
+
 } // namespace
 
 // ═══════════════════════════════════════════════════════════
@@ -278,7 +320,8 @@ void solveHingeAngularVelocity(sJOINT_CONSTRAINT &joint, float dt) {
 // ═══════════════════════════════════════════════════════════
 
 uint32_t cPHYSICS_WORLD::AddJoint(const sJOINT_DESC &desc) {
-    if(desc.aType != eJOINT_DISTANCE && desc.aType != eJOINT_HINGE && desc.aType != eJOINT_FIXED) {
+    if(desc.aType != eJOINT_DISTANCE && desc.aType != eJOINT_HINGE && desc.aType != eJOINT_FIXED &&
+       desc.aType != eJOINT_CONE_LIMIT) {
         return INVALID_HANDLE;
     }
     if(desc.aBodyA == desc.aBodyB) return INVALID_HANDLE;
@@ -296,12 +339,13 @@ uint32_t cPHYSICS_WORLD::AddJoint(const sJOINT_DESC &desc) {
     joint.aLocalAnchorB = desc.aLocalAnchorB;
     joint.aLocalAxisA = makeVec3(0.0f, 1.0f, 0.0f);
     joint.aLocalAxisB = makeVec3(0.0f, 1.0f, 0.0f);
-    if(desc.aType == eJOINT_HINGE) {
+    if(desc.aType == eJOINT_HINGE || desc.aType == eJOINT_CONE_LIMIT) {
         GNg::sVEC3 axisA;
         GNg::sVEC3 axisB;
         if(normalizeVec(desc.aLocalAxisA, axisA)) joint.aLocalAxisA = axisA;
         if(normalizeVec(desc.aLocalAxisB, axisB)) joint.aLocalAxisB = axisB;
     }
+    joint.aConeAngle = (desc.aConeAngle > 0.0f) ? desc.aConeAngle : 0.7853981f;
     if(desc.aType == eJOINT_DISTANCE && desc.aDistance >= 0.0f) {
         joint.aRestLength = desc.aDistance;
     } else {
@@ -373,6 +417,7 @@ void cPHYSICS_WORLD::buildJoints() {
         constraint.aLocalAxisA = joint.aLocalAxisA;
         constraint.aLocalAxisB = joint.aLocalAxisB;
         constraint.aRestLength = joint.aRestLength;
+        constraint.aConeAngle = joint.aConeAngle;
         constraint.aMovableA = movableA;
         constraint.aMovableB = movableB;
         aJointConstraints.push_back(constraint);
@@ -411,6 +456,8 @@ void solveJointVelocities(sJOINT_CONSTRAINT *joints, uint32_t count, float dt, u
                 solveAnchorVelocity(joint, dt);
                 if(joint.aType == eJOINT_HINGE) {
                     solveHingeAngularVelocity(joint, dt);
+                } else if(joint.aType == eJOINT_CONE_LIMIT) {
+                    solveConeLimitAngularVelocity(joint, dt);
                 } else {
                     solveFixedAngularVelocity(joint, dt);
                 }
@@ -446,6 +493,8 @@ void solveJointPositions(sJOINT_CONSTRAINT *joints, uint32_t count, uint32_t ite
                 if(joint.aType == eJOINT_HINGE) {
                     const GNg::sVEC3 error = hingeAlignmentError(joint);
                     correctAngularError(joint, error, kJointPositionFactor);
+                } else if(joint.aType == eJOINT_CONE_LIMIT) {
+                    correctConeLimitError(joint, kJointPositionFactor);
                 } else {
                     const GNg::sVEC3 error = orientationError(*joint.aBodyA, *joint.aBodyB);
                     correctAngularError(joint, error, kJointPositionFactor);

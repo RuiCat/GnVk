@@ -26,8 +26,8 @@
 //   * distance 只约束"锚点重合"，正是布娃娃最核心的一条：**骨长不变、位置连着**。
 //     旋转完全自由 ⇒ 自然下垂、自然扭曲，视觉上最像"软掉的尸体"。
 //
-// 代价：没有关节角限制（膝盖能反向弯）。这是刻意的取舍 ——
-// 引擎目前没有"带角限制的球窝关节"，硬加会引入一个大得多的求解器改动。
+// 关节角限制（P1.7）：默认仍无角限制（软塌塌）；设 aUseConeLimits=true（胶囊模式）
+// 即启用锥限关节，把相邻骨夹角钳在 aConeAngle 内（膝盖不反向弯）。
 //
 // ═══ 自碰撞 ═══
 // 同一个布娃娃的所有刚体用同一个非零 aNoCollideGroup ⇒ **内部不互撞**。
@@ -62,6 +62,10 @@ struct sRAGDOLL_DESC {
     float aMassScale; // 质量 = 骨长 × aMassScale（默认 8 kg/m）
     float aJointStiffness; // 预留：关节软硬度（当前未用于 distance 约束）
     uint32_t aNoCollideGroup; // 非 0 时同组互不碰撞（默认自动分配）
+    // P1.7：关节角限制（仅胶囊模式有效——球体各向同性、旋转无物理意义）。
+    // 开启后每对相邻骨额外加一个锥限关节，把两骨夹角钳在 aConeAngle 内（膝盖不反向弯）。
+    bool aUseConeLimits;
+    float aConeAngle; // 锥限最大夹角（弧度，默认≈45°）
 
     sRAGDOLL_DESC();
 };

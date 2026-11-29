@@ -149,7 +149,8 @@ void SolvePositions(sCONTACT_CONSTRAINT *constraints, uint32_t count, uint32_t i
 enum eJOINT_TYPE {
     eJOINT_DISTANCE = 0, // 两锚点保持固定距离（1 个平移自由度）
     eJOINT_HINGE = 1, // 锚点重合 + 两局部轴对齐，只允许绕轴旋转（1 个旋转自由度）
-    eJOINT_FIXED = 2 // 锚点重合 + 朝向锁定（0 个自由度）
+    eJOINT_FIXED = 2, // 锚点重合 + 朝向锁定（0 个自由度）
+    eJOINT_CONE_LIMIT = 3 // 锚点重合 + 两局部轴夹角 ≤ aConeAngle（P1.7 布娃娃关节角限制）
 };
 
 struct sJOINT_DESC {
@@ -161,6 +162,7 @@ struct sJOINT_DESC {
     GNg::sVEC3 aLocalAxisA; // 仅 hinge：局部轴（默认 (0,1,0)，内部归一化）
     GNg::sVEC3 aLocalAxisB;
     float aDistance; // 仅 distance：静止长度；<0 表示按添加时的当前锚点距离
+    float aConeAngle = 0.7853981f; // 仅 cone_limit：两轴最大夹角（弧度，默认≈45°）
 };
 
 // 每步构建的运行时关节（指针只在本次 Step 内有效；世界量每步按当前位姿重算）
@@ -173,6 +175,7 @@ struct sJOINT_CONSTRAINT {
     GNg::sVEC3 aLocalAxisA; // hinge：局部单位轴
     GNg::sVEC3 aLocalAxisB;
     float aRestLength;
+    float aConeAngle; // cone_limit：最大夹角（弧度）
     bool aMovableA; // 动态且醒着才可动；静态/运动学/睡着的刚体视为无限质量
     bool aMovableB;
 };
@@ -331,6 +334,7 @@ class cPHYSICS_WORLD {
         GNg::sVEC3 aLocalAxisA;
         GNg::sVEC3 aLocalAxisB;
         float aRestLength;
+        float aConeAngle;
     };
 
     void StepOnce(float fixedDt);

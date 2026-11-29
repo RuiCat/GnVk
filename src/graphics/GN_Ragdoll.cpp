@@ -65,6 +65,7 @@ GNg::sQUAT quatFromUpTo(const GNg::sVEC3 &dir) {
 // ═══════════════════════════════════════════════════════════
 sRAGDOLL_DESC::sRAGDOLL_DESC()
     : aUseSpheres(true), aBoneRadius(0.09f), aMassScale(8.0f), aJointStiffness(1.0f),
+      aUseConeLimits(false), aConeAngle(0.7853981f),
       aNoCollideGroup(0) {}
 
 // ═══════════════════════════════════════════════════════════
@@ -250,6 +251,21 @@ bool cRAGDOLL::Build(cPHYSICS_WORLD *world, const sSKELETON &skeleton,
         if(jh != cPHYSICS_WORLD::INVALID_HANDLE) {
             aJoints.push_back(jh);
             aBoneJoints.push_back(std::make_pair((uint32_t)b, (uint32_t)parentJoint));
+        }
+
+        // P1.7：胶囊模式下可选锥限关节，钳制两骨夹角（膝盖不反向弯）。
+        if(desc.aUseConeLimits && !desc.aUseSpheres) {
+            sJOINT_DESC cone;
+            cone.aType = eJOINT_CONE_LIMIT;
+            cone.aBodyA = bodyA;
+            cone.aBodyB = bodyB;
+            cone.aLocalAnchorA = joint.aLocalAnchorA;
+            cone.aLocalAnchorB = joint.aLocalAnchorB;
+            cone.aLocalAxisA = v3(0.0f, 1.0f, 0.0f); // 骨方向（胶囊局部 +Y）
+            cone.aLocalAxisB = v3(0.0f, 1.0f, 0.0f);
+            cone.aConeAngle = desc.aConeAngle;
+            const uint32_t ch = world->AddJoint(cone);
+            if(ch != cPHYSICS_WORLD::INVALID_HANDLE) aJoints.push_back(ch);
         }
     }
 

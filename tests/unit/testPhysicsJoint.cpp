@@ -224,6 +224,65 @@ TEST_CASE(jointHingeResistsPerpendicularRotation) {
     CHECK(std::fabs(b->aRot.x) < 0.2f);
 }
 
+// P1.7：锥限关节——锥内自由旋转。
+TEST_CASE(jointConeLimitAllowsInsideCone) {
+    cPHYSICS_WORLD world;
+    world.SetGravity(GNg::sVEC3{0.0f, 0.0f, 0.0f});
+    const uint32_t handleA = world.AddBody(
+        MakeBoxBody(eBODY_STATIC, GNg::sVEC3{0.0f, 0.0f, 0.0f}, GNg::sVEC3{0.5f, 0.5f, 0.5f}, 0.0f));
+    const uint32_t handleB = world.AddBody(
+        MakeBoxBody(eBODY_DYNAMIC, GNg::sVEC3{0.0f, 1.0f, 0.0f}, GNg::sVEC3{0.5f, 0.5f, 0.5f}, 1.0f));
+    sJOINT_DESC desc = makeJointDesc(eJOINT_CONE_LIMIT, handleA, handleB);
+    desc.aLocalAnchorA = GNg::sVEC3{0.0f, 1.0f, 0.0f};
+    desc.aLocalAnchorB = GNg::sVEC3{0.0f, 0.0f, 0.0f};
+    desc.aConeAngle = 0.7853981f; // 45°
+    CHECK(world.AddJoint(desc) != cPHYSICS_WORLD::INVALID_HANDLE);
+
+    // 绕 Y 自转不改变两轴夹角（始终 0），锥内应完全自由。
+    world.GetBody(handleB)->aAngVel.y = 2.0f;
+    world.WakeBody(handleB);
+    for(int i = 0; i < 120; ++i) world.Step(kDt);
+    const sRIGID_BODY *b = world.GetBody(handleB);
+    CHECK(b != 0);
+    if(!b) return;
+    CHECK(std::fabs(b->aAngVel.y - 2.0f) < 0.5f); // 锥内角速度未被消去
+    CHECK(std::fabs(b->aRot.y) > 0.1f); // 确实转了
+}
+
+// P1.7：锥限关节——超出锥角被钳回（膝盖不能反向弯）。
+TEST_CASE(jointConeLimitClampsBeyondCone) {
+    cPHYSICS_WORLD world;
+    world.SetGravity(GNg::sVEC3{0.0f, 0.0f, 0.0f});
+    const uint32_t handleA = world.AddBody(
+        MakeBoxBody(eBODY_STATIC, GNg::sVEC3{0.0f, 0.0f, 0.0f}, GNg::sVEC3{0.5f, 0.5f, 0.5f}, 0.0f));
+    const uint32_t handleB = world.AddBody(
+        MakeBoxBody(eBODY_DYNAMIC, GNg::sVEC3{0.0f, 1.0f, 0.0f}, GNg::sVEC3{0.5f, 0.5f, 0.5f}, 1.0f));
+    sJOINT_DESC desc = makeJointDesc(eJOINT_CONE_LIMIT, handleA, handleB);
+    desc.aLocalAnchorA = GNg::sVEC3{0.0f, 1.0f, 0.0f};
+    desc.aLocalAnchorB = GNg::sVEC3{0.0f, 0.0f, 0.0f};
+    desc.aConeAngle = 0.5235988f; // 30°
+    CHECK(world.AddJoint(desc) != cPHYSICS_WORLD::INVALID_HANDLE);
+
+    // 绕 X 大幅弯曲（无约束会转到 90°+）；锥限应把夹角钳在 30° 附近。
+    world.GetBody(handleB)->aAngVel.x = 5.0f;
+    world.WakeBody(handleB);
+    for(int i = 0; i < 240; ++i) world.Step(kDt);
+    const sRIGID_BODY *a = world.GetBody(handleA);
+    const sRIGID_BODY *b = world.GetBody(handleB);
+    CHECK(a != 0 && b != 0);
+    if(!a || !b) return;
+    GNg::sVEC3 axisA, axisB;
+    GNg::QuatRotateVec3(&axisA, &desc.aLocalAxisA, &a->aRot);
+    GNg::QuatRotateVec3(&axisB, &desc.aLocalAxisB, &b->aRot);
+    float cosAngle = axisA.x * axisB.x + axisA.y * axisB.y + axisA.z * axisB.z;
+    if(cosAngle > 1.0f) cosAngle = 1.0f;
+    if(cosAngle < -1.0f) cosAngle = -1.0f;
+    const float angle = acosf(cosAngle);
+    // 夹角应被钳在锥角附近（留求解余量），远小于无约束的 90°。
+    CHECK(angle < 0.5235988f + 0.15f);
+    CHECK(allFinite(b->aPos));
+}
+
 // 确定性：同一初态两次构建/求解结果逐位相同。
 TEST_CASE(jointDeterministicRepeat) {
     cPHYSICS_WORLD first;

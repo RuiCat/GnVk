@@ -13,6 +13,7 @@
 #include "GN_3Dskeleton.h"
 
 #include <cmath>
+#include <cstdio>
 #include <vector>
 
 using namespace GN3d;
@@ -389,4 +390,33 @@ TEST_CASE(ragdollSyncPoseRejectsWrongSize) {
 
     std::vector<sANIM_TRANSFORM> empty;
     CHECK(!ragdoll.SyncPose(empty));
+}
+
+// ── P1.7：锥限关节角限制（胶囊模式 opt-in）──────────────────
+TEST_CASE(ragdollConeLimitsBuildAndStayStable) {
+    sSKELETON sk = makeSkeleton();
+    cPHYSICS_WORLD world;
+    cRAGDOLL ragdoll;
+    sRAGDOLL_DESC desc;
+    desc.aUseSpheres = false;      // 胶囊模式：旋转有物理意义，锥限才生效
+    desc.aUseConeLimits = true;
+    desc.aConeAngle = 0.6f;
+    CHECK(ragdoll.Build(&world, sk, bindPose(sk), desc));
+    CHECK(ragdoll.IsBuilt());
+    // 基线：同样胶囊模式但不开锥限，关节数应更少（锥限额外加关节）。
+    cPHYSICS_WORLD baseWorld;
+    cRAGDOLL baseRagdoll;
+    sRAGDOLL_DESC baseDesc = desc;
+    baseDesc.aUseConeLimits = false;
+    CHECK(baseRagdoll.Build(&baseWorld, sk, bindPose(sk), baseDesc));
+    CHECK(world.GetJointCount() > baseWorld.GetJointCount());
+    for (int i = 0; i < 240; ++i) world.Step(kDt);
+    // 不炸：所有刚体位姿有限。
+    for (uint32_t i = 0; i < ragdoll.BoneCount(); ++i) {
+        const sRIGID_BODY *b = world.GetBody(ragdoll.BoneAt(i).aBody);
+        CHECK(b != nullptr);
+        if (b == nullptr) continue;
+        CHECK(std::isfinite(b->aPos.x) && std::isfinite(b->aPos.y) && std::isfinite(b->aPos.z));
+        CHECK(std::isfinite(b->aRot.x) && std::isfinite(b->aRot.w));
+    }
 }
