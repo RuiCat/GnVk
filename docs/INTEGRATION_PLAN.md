@@ -1,7 +1,7 @@
 # 未接入实现整合规划
 
 > **状态**：🚧 规划（大部分已执行）— 2026-11-29 审计。把引擎中已实现但未接入主渲染路径的模块、以及明确标记未实现的功能，统一整理为可执行的分阶段计划。取代 `NEXT_PHASE_PLAN.md` 的排序职能（该文件冻结为历史）。
-> **执行进度**：Phase 0 全 ✅；Phase 1 全 ✅（P1.1/P1.2/P1.3 多层管线 GPU 全路径 + 蒙皮 canonical + P1.4 DDGI 探针动态化 + P1.5–P1.10 物理/布料/软体/glTF 透明）；剩 Phase 2（需真机/资产）+ 多层管线双轨清理。
+> **执行进度**：Phase 0 全 ✅；Phase 1 全 ✅（P1.1/P1.2/P1.3 多层管线 GPU 全路径 + 蒙皮 canonical + P1.4 DDGI 探针动态化 + P1.5–P1.10 物理/布料/软体/glTF 透明）；多层管线双轨清理 ✅（canonical 唯一 PBR/蒙皮，见 DUAL_TRACK_CLEANUP_PLAN）；剩 Phase 2（需真机/资产）。
 
 本文只排**顺序、接入点与验收**，不复制设计依据。设计依据在对应 PLAN 文档；
 缺口条目在 `REMAINING_GAPS.md`；本文是两者的**执行桥**。
@@ -34,7 +34,7 @@
 |---|---|---|---|---|---|
 | A1 | RT-GI 全链路（trace + à-trous 时空去噪） | `vkRtGi.cpp` / `vkRtDenoise.cpp` / `vkRtTemporal.cpp` / `vkRayQuery.cpp` | `tests/cornellBox/`、`tests/gpu/gpuCheck3D.cpp` | 主渲染路径不调用 `GN_VkRtGi*`；`GN_VkRtGiOutput()` 结果无人消费；demo 不构建场景 AS | 容器可验（lavapipe 端到端已通） |
 | A2 | Hi-Z 遮挡剔除 `cHIZ` | `GN_HiZ.h/.cpp` | `tests/unit/testHiZ.cpp` | `cSCENE::PrepareRender` 不查询遮挡；绘制路径不调 `IsOccluded` | 容器可验（纯 CPU） |
-| A3 | 多层渲染管线 GPU 侧 P4–P6 | CPU 契约 `GN_RenderPipeline` / `GN_RenderQueue` 完整 | ✅ `vkRenderQueue` 层队列执行器（前向/阴影/G-Buffer/混排）+ `vkShaderProgramGpu` 热重载 | 已落地（P1.1–P1.3 ✅）；蒙皮 canonical + 双轨清理待做 | ✅ 已接入 |
+| A3 | 多层渲染管线 GPU 侧 P4–P6 | CPU 契约 `GN_RenderPipeline` / `GN_RenderQueue` 完整 | ✅ `vkRenderQueue` 层队列执行器（前向/阴影/G-Buffer/混排）+ `vkShaderProgramGpu` 热重载 | 已落地（P1.1–P1.3 ✅）；蒙皮 canonical + 双轨清理 ✅（canonical 唯一） | ✅ 已接入 |
 | A4 | DDGI 探针动态更新 | Cornell 测试 `gn_cornell_probe_update.comp` + `GN_3DprobeUpdate.*` | `tests/cornellBox/` | 引擎 `vkProbe.cpp` 只填一次静态 SH9；主渲染循环不触发动态更新 | 需设计 |
 | A5 | SSGI 时域累积 | `vkSsgi.cpp` 内 `recordSsgiPasses` 已调时域 pass | 引擎代码内，但 **默认关闭** | `GN_Vk.ssgiTemporalEnabled=false`；demo 不启用；无公开 API 给场景层开关 | 容器可验 |
 

@@ -69,7 +69,7 @@
 | gpuCheck 实跑 | `pass=159 fail=0 skip=0` |
 | 单测实跑 | `1011 cases, 0 failed, 0 assertions failed` |
 | src 源文件 | 204 个 .cpp |
-| src 总行数 | 101592 |
+| src 总行数 | 101634 |
 | 编译产物着色器 | 58 个 .spv |
 
 <!-- AUTO-STATS:END -->

@@ -2,6 +2,34 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — 双轨清理收官（canonical 唯一 PBR/蒙皮）+ 天空视频回归修复
+
+**双轨清理 A/B/C/D 全部完成**（详见 [DUAL_TRACK_CLEANUP_PLAN.md](DUAL_TRACK_CLEANUP_PLAN.md)）：
+- **A 功能对等**：canonical PBR 逐式 parity（直光 Cook-Torrance + skybox/split-sum IBL + CSM/cube
+  阴影 + 天气雾 + AP 空气透视），线性 HDR diff≤0.008。
+- **B 接引擎**：`sMESH::DrawPBRLevel` 叶绘制走 `GN_VkLayerDrawPBRPass`；多 mesh 整帧逐像素 parity。
+- **C 蒙皮收敛**：`GN_VkDrawSkinnedAuto` 恒 canonical SSBO（1–4096 关节），全关节数 parity。
+- **D 删 legacy**：D0 材质槽/顶点缓冲帧同步加固（动态扩容 + 单调偏移）；D1 裁决保留 Blinn-Phong；
+  D2 默认翻转；D3 生产 demos 迁移；D4 测试去 oracle（golden 校验和）+ 绕序对齐（CCW+剔背面）；
+  D5 删 `GN_VkDraw3DPBR`/`GN_VkDraw3DSkinned`/`Ssbo` + `vkSkinDraw`/`vkSkinSsbo` + PBR 纹理环集 +
+  `pipelinePBR`/`descriptorSetPBR` + `gn3d_pbr`/`gn3d_skinned` 着色器 + flag（**-5781 行**）。
+  canonical 成唯一 PBR/蒙皮路径；Blinn-Phong `GN_VkDraw3D` + `gn3d.vert/frag` 保留。
+
+**两个回归修复**（视频导出时发现）：
+- **IBL 重烘悬垂绑定**（`6e9818b`）：`GN_VkRebakeEnvironment` 重建 `envPrefilteredView`，canonical
+  `s_sceneSet` 静态绑定悬垂 → 高分辨率（≥960×540）第 1 帧 segfault。新增 `GN_VkLayerPbrRefreshEnv`
+  重烘后刷新 binding8/5/9，`updateEnvironmentDescriptors` 调用。
+- **极光压暗**（`83bc3ad`）：二分定位 `0dd16e1` 闭环曝光 `min(开环, log2(0.18/(SH9_L0-0.02)))` 深夜也
+  压低曝光（夜 EV≈7→2.58），极光 G213→G76。修复：闭环仅在昼/暮光（nightVis<0.5）生效，深夜
+  `smoothstep(0.5,0.9,nightVis)` 淡出回开环夜曝光。极光帧亮绿 0→128656/maxG251 恢复；暮光地面
+  纯白 0%/平均 138（`0dd16e1` 地面过曝修复保留）。
+
+**验收**：gpuCheck **159/0/0**、单测 **1011/0**、spv-check 3 头、doc-check 绿；imoScene/mmdViewer
+编译通过；`skyShowcase` 重出 720p×810 帧 mp4（昼夜+雨雪云+极光全正常）。
+
+**已知边界**：Blinn-Phong 非 PBR 路径保留（decal/调试）；canonical 动态环境重烘经
+`GN_VkLayerPbrRefreshEnv` 同步（生产动态重烘场景已覆盖）。
+
 ## 2026-11-29 — 区域时间平均光追 GI：时空去噪引擎化 + 通用 RT-GI 链路组装
 
 把"区域时间平均"光追从 Cornell 预览上升为引擎能力，分四批落地（详见

@@ -1,6 +1,6 @@
 # 双轨清理规划（legacy / canonical 收敛）
 
-> **状态**：🚧 规划 — 2026-11-29。多层管线 canonical 路径已全功能落地并容器验收（gpuCheck 151），但**引擎默认渲染仍走 legacy**，canonical 目前只被 gpuCheck 调用。本文规划如何把引擎默认安全收敛到 canonical、再移除 legacy 双轨。
+> **状态**：✅ 已完成 — 2026-11-30。双轨清理 A/B/C/D 全部落地：canonical 成引擎唯一 PBR/蒙皮路径，legacy `GN_VkDraw3DPBR`/`GN_VkDraw3DSkinned`/`Ssbo` + `gn3d_pbr`/`gn3d_skinned` 着色器删除（-5781 行），Blinn-Phong `GN_VkDraw3D` 保留。gpuCheck 159/0、单测 1011/0。本文保留各阶段裁决与踩坑留档（D4 绕序对齐、D5 重烘悬垂绑定/极光曝光回归修复见 CHANGELOG 2026-11-30）。
 
 > 设计依据：`MULTILAYER_RENDER_PIPELINE_PLAN.md`（canonical 契约）、`MIXED_DEFERRED_FORWARD_DESIGN.md`（混排）。缺口账本 `REMAINING_GAPS.md` B8「双轨清理待做」。本文是 B8 的执行规划。
 
