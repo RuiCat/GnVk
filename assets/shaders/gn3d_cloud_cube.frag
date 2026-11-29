@@ -132,7 +132,8 @@ void main() {
     // 云盖是大面积像素：步数少一点（薄板 + 粗噪声已经足够），把预算留给近处的云团。
     const int stepCount = vIsDeck > 0.5 ? 16 : MARCH_STEPS;
     const float dt = (tf - tn) / float(stepCount);
-    const vec3 ambCol = mix(vec3(0.34, 0.40, 0.52), u.aAmbient.rgb, 0.55);
+    // 环境色底是白天尺度：夜间必须随 sunIntensity 收掉，否则 ×夜曝光 后云是自亮白团。
+    const vec3 ambCol = mix(vec3(0.34, 0.40, 0.52) * sunIntensity, u.aAmbient.rgb, 0.55);
     float transmittance = 1.0;
     vec3 scatter = vec3(0.0);
 
@@ -154,12 +155,12 @@ void main() {
         if(vIsDeck > 0.5) {
             // 云盖：阴天太阳被完全漫射，sunT 只会把整片压成"深蓝天空"，所以只用它做起伏。
             const vec3 deckColor = vColor * mix(vec3(1.0), vec3(0.78, 0.80, 0.84), overcast);
-            lit = deckColor * (0.72 + 0.22 * h) * (1.0 - 0.22 * overcast);
+            lit = deckColor * (0.72 + 0.22 * h) * (1.0 - 0.22 * overcast) * sunIntensity;
             lit += ambCol * 0.34;
             lit *= 0.92 + 0.18 * (1.0 - sunT); // 团块起伏（云厚的方向略暗）
         } else {
             const vec3 bodyColor = vColor * mix(vec3(1.0), vec3(0.50, 0.53, 0.58), overcast);
-            lit = bodyColor * sunT * (0.55 + 0.45 * h) * (0.35 + 1.65 * sunIntensity);
+            lit = bodyColor * sunT * (0.55 + 0.45 * h) * (2.0 * sunIntensity); // 白天=2.0 逐位不变；夜=0 只留环境/月光
             lit += ambCol * (0.42 + 0.28 * h) * (1.0 - 0.45 * overcast);
         }
 
@@ -170,7 +171,10 @@ void main() {
     }
 
     // 距离雾（与 gn3d_pbr 同形）：远处云块与天空/地形同色。
-    const float fogAmount = 1.0 - exp(-max(u.aFog.w, 0.0) * vViewDist);
+    // 云盖的 vViewDist 是大盒远表面（公里级）⇒ 必须改用薄板近交点 tn，
+    // 否则雾在 deck 上恒饱和、整片云盖被染成天空雾色而"看不见"。
+    const float fogDist = vIsDeck > 0.5 ? tn : vViewDist;
+    const float fogAmount = 1.0 - exp(-max(u.aFog.w, 0.0) * fogDist);
     scatter = mix(scatter, u.aFog.rgb * (1.0 - transmittance), clamp(fogAmount, 0.0, 1.0));
 
     outColor = vec4(scatter, 1.0 - transmittance);

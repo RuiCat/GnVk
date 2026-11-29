@@ -329,7 +329,7 @@ void createEmitters(const GNg::sVEC3 &camPos, const GNg::sVEC3 &tint) {
 void drawClouds(const GNg::sMAT44 &vp, const GNg::sVEC3 &camPos,
                 const GN3d::sCELESTIAL_STATE &cel, const GN3d::sSKY_ENVIRONMENT &env,
                 float coverage) {
-    static GNg::sCLOUD_CUBE_INSTANCE inst[12];
+    static GNg::sCLOUD_CUBE_INSTANCE inst[32];
     static bool init = false;
     if (!init) {
         for (int i = 0; i < 12; ++i) {
@@ -342,7 +342,22 @@ void drawClouds(const GNg::sMAT44 &vp, const GNg::sVEC3 &camPos,
         init = true;
     }
     for (int i = 0; i < 12; ++i)
-        inst[i].aAlpha = (0.25f + 0.65f * coverage) * (1.0f - 0.85f * env.nightVis);
+        inst[i].aAlpha = (0.25f + 0.65f * coverage) * (1.0f - 0.35f * env.nightVis);
+    // 阴天云盖：coverage 高时在云底铺一片 4×5 网格云块（正半边长）。
+    // 密度只依赖世界坐标 ⇒ 相邻盒噪声连续、叠成整片云层；不用负半边长 deck 大盒
+    // （软渲染下公里级大盒不 rasterize，2026-11-29 实测）。
+    uint32_t cloudCount = 12;
+    if (coverage > 0.45f) {
+        for (int gz = 0; gz < 5; ++gz)
+            for (int gx = 0; gx < 4; ++gx) {
+                GNg::sCLOUD_CUBE_INSTANCE &d = inst[cloudCount++];
+                d.aCenter[0] = camPos.x + (gx - 1.5f) * 240.0f;
+                d.aCenter[1] = 260.0f;
+                d.aCenter[2] = camPos.z + (gz - 2.0f) * 240.0f;
+                d.aHalfSize = 150.0f;
+                d.aAlpha = coverage;
+            }
+    }
     GNg::sCLOUD_CUBE_PARAMS p;
     p.aViewProj = vp;
     p.aCameraPos = camPos;
@@ -352,10 +367,10 @@ void drawClouds(const GNg::sMAT44 &vp, const GNg::sVEC3 &camPos,
                   env.ambientColor.y * 2.5f + 0.72f * env.moonLightIntensity * 0.12f,
                   env.ambientColor.z * 2.5f + 1.0f * env.moonLightIntensity * 0.12f};
     p.aFogColor = env.fogColor;
-    p.aFogDensity = 0.0005f + gWeather.state().fog * 0.0295f;
+    p.aFogDensity = 0.0005f + gWeather.state().fog * 0.006f;
     p.aOvercast = coverage * 0.7f;
     p.aInstances = inst;
-    p.aCount = 12;
+    p.aCount = cloudCount;
     GNg::GN_VkDrawCloudCubes(p);
 }
 
@@ -435,7 +450,7 @@ void applySky(double jd, float lat, const GNg::sVEC3 &camPos, float camH) {
     std::memset(&fog, 0, sizeof(fog));
     fog.aColor[0] = env.fogColor.x; fog.aColor[1] = env.fogColor.y; fog.aColor[2] = env.fogColor.z;
     fog.aColor[3] = 1.0f;
-    fog.aParams[0] = 0.0005f + w.fog * 0.0295f;
+    fog.aParams[0] = 0.0005f + w.fog * 0.006f;
     fog.aParams[1] = 0.15f;
     fog.aParams[3] = 0.9f;
     fog.aAtmosphere[0] = cel.sunDir.x; fog.aAtmosphere[1] = cel.sunDir.y; fog.aAtmosphere[2] = cel.sunDir.z;
