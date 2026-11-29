@@ -57,10 +57,20 @@
 ## 3. 分阶段
 
 ### Phase A — canonical 功能对等（不接引擎，纯补齐 + gpuCheck）
-- A1：`gn3d_pbr_canonical.frag`（纹理 PBR），`gn3d_pbr_canonical.vert`（完整 VkVertex3D：pos/normal/tangent/uv）。
-- A2：`vkRenderQueue` 材质集扩纹理槽（set1 binding1..7），`uploadItem` 已支持 stride 44。
-- A3：gpuCheck `layer.texturedPbr`：带 albedo/normal 纹理的四边形，与 legacy `GN_VkDraw3DPBR` 同输入逐像素 parity。
-- **验收**：gpuCheck 纹理 PBR parity maxDiff≤2；单测无回归。
+
+> **⚠️  scope 修正（2026-11-29 执行时发现）**：legacy `gn3d_pbr.frag` 是**全功能** PBR（Cook-Torrance + 多光 + 法线贴图 + PCSS/CSM 阴影 + cube 阴影 + skybox/split-sum IBL + 雾 + 大气透视 + 自发光），全量逐像素 parity 远大于原估计。Phase A 拆为 A1（直光纹理 PBR 基座）+ A2（全量 parity）。
+
+**A1 — 直光纹理 PBR 基座 ✅ 2026-11-29 落地**
+- `gn3d_pbr_canonical.vert/frag`：VkVertex3D（stride 44）+ set0 SceneUBO（viewProj/cameraPos/ambient）+ LightUBO（binding2）+ set1 MaterialUBO（binding0）+ albedo（binding1）/normal（binding2）纹理；直光 Cook-Torrance（复用 `brdfLighting.glsl`）+ 法线贴图 + alphaCutoff + 自发光；ambient 用分析环境光近似（v1 无 IBL/阴影/雾）。
+- `vkLayerPbr.cpp` `GN_VkLayerDrawPBR`：自包含 set0/set1 描述符 + 纹理绑定 + 管线缓存。
+- gpuCheck `layer.pbr.textured`（红/绿 albedo 纹理调制受光）/`layer.pbr.normalMap`（法线贴图改变受光 diff>0.05）/`layer.pbr.invalid`。gpuCheck 151→154。
+- **验收**：纹理 PBR 功能正确（纹理调制 + 法线贴图 + 参数校验）。
+
+**A2 — 全量 legacy parity（待做，巨砖）**
+- 补 skybox/split-sum IBL（SH9 + 预滤波 cubemap + BRDF LUT）、PCSS/CSM 阴影、cube 阴影、雾/大气透视，逐项与 legacy `gn3d_pbr.frag` 对齐。
+- 执行器接引擎默认所需的完整 set0 绑定（shadowSampler/skybox/FogUBO/GIUBO/envPrefiltered/brdfLut/transmittance/skyView/cubeShadow）。
+- gpuCheck `layer.texturedPbr.parity`：受控场景（逐项开关阴影/IBL/雾）与 legacy `GN_VkDraw3DPBR` 整帧 maxDiff≤2。
+- **验收**：全功能 parity；此后方可进 Phase B 接引擎。
 
 ### Phase B — 引擎默认接入 canonical（feature flag，双轨并存可切换）
 - B1：`GN_Vk.useCanonicalPath` flag；`GN_3Dmodel::Draw` 按 flag 选 legacy 直绘 or 入队。

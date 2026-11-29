@@ -1,0 +1,223 @@
+// gpuCheckLayerPbr.cpp — Phase A1 canonical 纹理 PBR 功能验收。
+//
+// 覆盖三条：
+//   1) layer.pbr.textured：红色 albedo 纹理 + 方向光 → 中心红色受光（r>g/b）；换绿纹理 → 绿。
+//   2) layer.pbr.normalMap：非平面法线贴图改变受光（与平面法线像素不同），证明 TBN 法线贴图生效。
+//   3) layer.pbr.invalid：空顶点/空纹理/光 UBO 过小/pass 外调用返回 false。
+#include <GN.h>
+#include "gpuTestHooks.h"
+#include "GN_Vk.h"
+#include "GN_3Dlight.h"
+#include "GN_3Dtexture.h"
+#include "vkLayerPbr.h"
+
+#include "gpuCheckLayerPbr.h"
+#include "gpuCheckReport.h"
+#include "gpuPixelRead.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+namespace GpuCheck {
+namespace {
+
+const float kTol = 0.06f;
+
+std::vector<uint8_t> solidPixels(uint32_t w, uint32_t h, uint8_t r, uint8_t g, uint8_t b,
+                                 uint8_t a = 255) {
+    std::vector<uint8_t> p((size_t)w * h * 4u);
+    for(size_t i = 0; i < p.size(); i += 4u) {
+        p[i] = r;
+        p[i + 1] = g;
+        p[i + 2] = b;
+        p[i + 3] = a;
+    }
+    return p;
+}
+
+void makeQuad(GNg::VkVertex3D quad[4]) {
+    const float xs[4] = {-0.5f, 0.5f, 0.5f, -0.5f};
+    const float ys[4] = {-0.5f, -0.5f, 0.5f, 0.5f};
+    const float us[4] = {0.0f, 1.0f, 1.0f, 0.0f};
+    const float vs[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+    for(int i = 0; i < 4; ++i) {
+        std::memset(&quad[i], 0, sizeof(quad[i]));
+        quad[i].px = xs[i];
+        quad[i].py = ys[i];
+        quad[i].pz = 0.5f;
+        quad[i].nz = 1.0f;
+        quad[i].tx = 1.0f;
+        quad[i].u = us[i];
+        quad[i].v = vs[i];
+    }
+}
+
+GN3d::sLIGHT_UBO makeDirLight() {
+    GN3d::sLIGHT_UBO ubo;
+    std::memset(&ubo, 0, sizeof(ubo));
+    ubo.lights[0].color[0] = 1.0f;
+    ubo.lights[0].color[1] = 1.0f;
+    ubo.lights[0].color[2] = 1.0f;
+    ubo.lights[0].color[3] = 1.0f; // intensity
+    ubo.lights[0].position[3] = 0.0f; // 方向光
+    ubo.lights[0].direction[2] = -1.0f; // 指向 -z ⇒ 表面 +z 受光
+    ubo.lights[0].direction[3] = 0.0f; // shadowType=0 无阴影
+    ubo.lights[0].attenuation[0] = 1.0f;
+    ubo.ambientLight[0] = 1.0f;
+    ubo.ambientLight[1] = 1.0f;
+    ubo.ambientLight[2] = 1.0f;
+    ubo.ambientLight[3] = 1.0f;
+    ubo.lightCount = 1.0f;
+    return ubo;
+}
+
+GN3d::sMATERIAL_UBO makeMaterial() {
+    GN3d::sMATERIAL_UBO mat;
+    std::memset(&mat, 0, sizeof(mat));
+    mat.aAlbedo[0] = 1.0f;
+    mat.aAlbedo[1] = 1.0f;
+    mat.aAlbedo[2] = 1.0f;
+    mat.aAlbedo[3] = 0.0f; // alphaCutoff 0
+    mat.aPbr[0] = 0.5f; // roughness
+    mat.aPbr[1] = 0.0f; // metallic
+    mat.aPbr[2] = 1.0f; // ao
+    return mat;
+}
+
+// 渲染一帧纹理 PBR 四边形并回读中心像素。
+bool drawAndRead(const GNg::sTEXTURE_GPU &albedo, const GNg::sTEXTURE_GPU &normal,
+                 const GN3d::sMATERIAL_UBO &mat, sFLOAT_PIXEL &center) {
+    GNg::VkVertex3D quad[4];
+    makeQuad(quad);
+    const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+    const float ambient[4] = {0.1f, 0.1f, 0.1f, 1.0f};
+    const GN3d::sLIGHT_UBO light = makeDirLight();
+    if(!GNg::GN_VkBeginFrame()) return false;
+    GNg::GN_VkBegin3DPass(&identity, &eye, 0, 0);
+    const bool drew = GNg::GN_VkLayerDrawPBR(identity, identity, eye, ambient, &light,
+                                             sizeof(light), mat, &albedo, &normal, quad, 4, indices, 6);
+    GNg::GN_VkEnd3DPass();
+    GNg::GN_VkEndFrame();
+    vkQueueWaitIdle(Queue());
+    if(!drew) return false;
+    const int width = (int)Extent().width, height = (int)Extent().height;
+    std::vector<uint8_t> pixels;
+    if(!ReadSwapchain(0, 0, width, height, pixels)) return false;
+    center = SampleSwapchain(pixels, width, width / 2, height / 2);
+    return true;
+}
+
+void reportTextured() {
+    GN3d::sTEXTURE_SAMPLER sampler;
+    GNg::sTEXTURE_GPU redTex, greenTex, flatNormal;
+    const auto red = solidPixels(8, 8, 255, 0, 0);
+    const auto green = solidPixels(8, 8, 0, 255, 0);
+    const auto flat = solidPixels(8, 8, 128, 128, 255); // 切线空间 (0,0,1)
+    if(!GNg::GN_VkCreateTextureRGBA8(red.data(), 8, 8, sampler, redTex) ||
+       !GNg::GN_VkCreateTextureRGBA8(green.data(), 8, 8, sampler, greenTex) ||
+       !GNg::GN_VkCreateTextureRGBA8(flat.data(), 8, 8, sampler, flatNormal)) {
+        ReportFail("layer.pbr.textured", "texture create failed");
+        return;
+    }
+    const GN3d::sMATERIAL_UBO mat = makeMaterial();
+    sFLOAT_PIXEL redCenter{}, greenCenter{};
+    const bool okR = drawAndRead(redTex, flatNormal, mat, redCenter);
+    const bool okG = drawAndRead(greenTex, flatNormal, mat, greenCenter);
+    char detail[224];
+    std::snprintf(detail, sizeof(detail),
+                  "red=%.2f,%.2f,%.2f green=%.2f,%.2f,%.2f (exp red r>g/b, green g>r/b)",
+                  redCenter.r, redCenter.g, redCenter.b, greenCenter.r, greenCenter.g, greenCenter.b);
+    const bool redOk = okR && redCenter.r > redCenter.g + 0.1f && redCenter.r > redCenter.b + 0.1f &&
+                       redCenter.r > 0.15f;
+    const bool greenOk = okG && greenCenter.g > greenCenter.r + 0.1f &&
+                         greenCenter.g > greenCenter.b + 0.1f && greenCenter.g > 0.15f;
+    if(redOk && greenOk) ReportPass("layer.pbr.textured", detail);
+    else ReportFail("layer.pbr.textured", detail);
+    GNg::GN_VkDestroyTexture(redTex);
+    GNg::GN_VkDestroyTexture(greenTex);
+    GNg::GN_VkDestroyTexture(flatNormal);
+}
+
+void reportNormalMap() {
+    GN3d::sTEXTURE_SAMPLER sampler;
+    GNg::sTEXTURE_GPU redTex, flatNormal, tiltedNormal;
+    const auto red = solidPixels(8, 8, 255, 0, 0);
+    const auto flat = solidPixels(8, 8, 128, 128, 255); // (0,0,1)
+    const auto tilted = solidPixels(8, 8, 255, 128, 128); // (1,0,0) 切线空间 ⇒ 法线偏向 +X
+    if(!GNg::GN_VkCreateTextureRGBA8(red.data(), 8, 8, sampler, redTex) ||
+       !GNg::GN_VkCreateTextureRGBA8(flat.data(), 8, 8, sampler, flatNormal) ||
+       !GNg::GN_VkCreateTextureRGBA8(tilted.data(), 8, 8, sampler, tiltedNormal)) {
+        ReportFail("layer.pbr.normalMap", "texture create failed");
+        return;
+    }
+    const GN3d::sMATERIAL_UBO mat = makeMaterial();
+    sFLOAT_PIXEL flatCenter{}, tiltedCenter{};
+    const bool okF = drawAndRead(redTex, flatNormal, mat, flatCenter);
+    const bool okT = drawAndRead(redTex, tiltedNormal, mat, tiltedCenter);
+    const float diff = std::fabs(flatCenter.r - tiltedCenter.r) +
+                       std::fabs(flatCenter.g - tiltedCenter.g) +
+                       std::fabs(flatCenter.b - tiltedCenter.b);
+    char detail[192];
+    std::snprintf(detail, sizeof(detail), "flat=%.2f,%.2f,%.2f tilted=%.2f,%.2f,%.2f diff=%.3f",
+                  flatCenter.r, flatCenter.g, flatCenter.b, tiltedCenter.r, tiltedCenter.g,
+                  tiltedCenter.b, diff);
+    if(okF && okT && diff > 0.05f) ReportPass("layer.pbr.normalMap", detail);
+    else ReportFail("layer.pbr.normalMap", detail);
+    GNg::GN_VkDestroyTexture(redTex);
+    GNg::GN_VkDestroyTexture(flatNormal);
+    GNg::GN_VkDestroyTexture(tiltedNormal);
+}
+
+void reportInvalid() {
+    GN3d::sTEXTURE_SAMPLER sampler;
+    GNg::sTEXTURE_GPU tex;
+    const auto red = solidPixels(4, 4, 255, 0, 0);
+    if(!GNg::GN_VkCreateTextureRGBA8(red.data(), 4, 4, sampler, tex)) {
+        ReportFail("layer.pbr.invalid", "texture create failed");
+        return;
+    }
+    GNg::VkVertex3D quad[4];
+    makeQuad(quad);
+    const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+    const float ambient[4] = {0.1f, 0.1f, 0.1f, 1.0f};
+    const GN3d::sLIGHT_UBO light = makeDirLight();
+    const GN3d::sMATERIAL_UBO mat = makeMaterial();
+    const bool nullVerts = !GNg::GN_VkLayerDrawPBR(identity, identity, eye, ambient, &light,
+                                                   sizeof(light), mat, &tex, &tex, 0, 4, indices, 6);
+    const bool nullTex = !GNg::GN_VkLayerDrawPBR(identity, identity, eye, ambient, &light,
+                                                 sizeof(light), mat, 0, &tex, quad, 4, indices, 6);
+    const bool smallLight = !GNg::GN_VkLayerDrawPBR(identity, identity, eye, ambient, &light, 4, mat,
+                                                    &tex, &tex, quad, 4, indices, 6);
+    const bool outsidePass = !GNg::GN_VkLayerDrawPBR(identity, identity, eye, ambient, &light,
+                                                     sizeof(light), mat, &tex, &tex, quad, 4,
+                                                     indices, 6);
+    char detail[160];
+    std::snprintf(detail, sizeof(detail), "nullVerts=%d nullTex=%d smallLight=%d outsidePass=%d",
+                  (int)nullVerts, (int)nullTex, (int)smallLight, (int)outsidePass);
+    if(nullVerts && nullTex && smallLight && outsidePass) ReportPass("layer.pbr.invalid", detail);
+    else ReportFail("layer.pbr.invalid", detail);
+    GNg::GN_VkDestroyTexture(tex);
+}
+
+} // namespace
+
+void RunLayerPbrChecks() {
+    if(!EngineReady()) {
+        ReportSkip("layer.pbr.setup", "GN_Vk not initialized");
+        return;
+    }
+    reportTextured();
+    reportNormalMap();
+    reportInvalid();
+    GNg::GN_VkLayerPbrShutdown();
+}
+
+} // namespace GpuCheck

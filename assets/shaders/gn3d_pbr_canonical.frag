@@ -1,0 +1,119 @@
+// gn3d_pbr_canonical.frag — canonical 纹理 PBR 片段着色器（Phase A1：直光 + 纹理）。
+//
+// 绑定契约：
+//   set0 binding0 = SceneUBO（viewProj/cameraPos/ambientLight）；binding2 = LightUBO（lights[8]）。
+//   set1 binding0 = MaterialUBO（albedo/pbr/emissive）；binding1 = albedo 纹理；binding2 = normal 纹理。
+// 直光 Cook-Torrance（GGX/Smith/Fresnel，复用 brdfLighting.glsl）+ 法线贴图 + alphaCutoff + 自发光。
+// v1 不含阴影/IBL/雾（与 legacy 全量 parity 留 Phase A2）；ambient 用分析环境光近似。
+#version 450
+#define MAX_LIGHTS 8
+#extension GL_GOOGLE_include_directive : require
+#define PI 3.14159265359
+#include "brdfLighting.glsl"
+
+layout(location = 0) in vec3 fragWorldPos;
+layout(location = 1) in vec3 fragNormal;
+layout(location = 2) in vec2 fragUV;
+layout(location = 3) in mat3 fragTBN;
+
+layout(binding = 0, set = 0) uniform SceneUBO {
+    mat4 viewProj;
+    vec4 cameraPos;
+    vec4 ambientLight;
+} scene;
+
+struct Light {
+    vec4 color;
+    vec4 position;
+    vec4 direction;
+    vec4 attenuation;
+    vec4 coneAngles;
+};
+layout(binding = 2, set = 0) uniform LightUBO {
+    Light lights[MAX_LIGHTS];
+    vec4 ambientLight;
+    float lightCount;
+    float _pad0, _pad1, _pad2;
+} lightData;
+
+layout(binding = 0, set = 1) uniform MaterialUBO {
+    vec4 albedo;    // rgb + alphaCutoff
+    vec4 pbr;       // roughness, metallic, ao, reserved
+    vec4 emissive;  // rgb + intensity
+    vec4 reserved;
+    vec4 custom[12];
+} mat;
+
+layout(binding = 1, set = 1) uniform sampler2D albedoTex;
+layout(binding = 2, set = 1) uniform sampler2D normalTex;
+
+layout(location = 0) out vec4 outColor;
+
+vec3 CalcPBRLight(Light L, vec3 N, vec3 V, vec3 albedo, float roughness, float metallic, vec3 F0) {
+    vec3 lightColor = L.color.rgb * L.color.a;
+    vec3 Ldir;
+    float attenuation = 1.0;
+    if (L.position.w < 0.5) {
+        Ldir = normalize(-L.direction.xyz);
+    } else if (L.position.w < 1.5) {
+        vec3 toLight = L.position.xyz - fragWorldPos;
+        float dist = length(toLight);
+        if (L.attenuation.w > 0.0 && dist > L.attenuation.w) return vec3(0.0);
+        Ldir = toLight / max(dist, 0.0001);
+        attenuation = 1.0 / (L.attenuation.x + L.attenuation.y * dist + L.attenuation.z * dist * dist);
+    } else {
+        vec3 toLight = L.position.xyz - fragWorldPos;
+        float dist = length(toLight);
+        if (L.attenuation.w > 0.0 && dist > L.attenuation.w) return vec3(0.0);
+        Ldir = toLight / max(dist, 0.0001);
+        float theta = dot(-Ldir, normalize(L.direction.xyz));
+        float epsilon = L.coneAngles.x - L.coneAngles.y;
+        float spot = clamp((theta - L.coneAngles.y) / max(epsilon, 0.0001), 0.0, 1.0);
+        attenuation = spot / (L.attenuation.x + L.attenuation.y * dist + L.attenuation.z * dist * dist);
+    }
+    float NdotL = max(dot(N, Ldir), 0.0);
+    if (NdotL <= 0.0) return vec3(0.0);
+    vec3 H = normalize(V + Ldir);
+    vec3 radiance = lightColor * attenuation;
+    float NDF = DistributionGGX(N, H, roughness);
+    float G = GeometrySmith(N, V, Ldir, roughness);
+    vec3 F = FresnelSchlick(max(dot(H, V), 0.0), F0);
+    vec3 numerator = NDF * G * F;
+    float denominator = 4.0 * max(dot(N, V), 0.0) * max(dot(N, Ldir), 0.0) + 0.0001;
+    vec3 specularBRDF = numerator / denominator;
+    vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+    return (kD * albedo / PI + specularBRDF) * radiance * NdotL;
+}
+
+void main() {
+    vec4 albedoSample = texture(albedoTex, fragUV);
+    vec3 texNormal = texture(normalTex, fragUV).rgb;
+    float alphaCutoff = mat.albedo.a;
+    float alpha = albedoSample.a;
+    if (alphaCutoff > 0.0 && alpha < alphaCutoff) discard;
+
+    vec3 N = normalize(fragNormal);
+    if (!all(greaterThan(texNormal, vec3(0.999))) && length(texNormal) > 0.01) {
+        texNormal = normalize(texNormal * 2.0 - 1.0);
+        N = normalize(fragTBN * texNormal);
+    }
+
+    vec3 V = normalize(scene.cameraPos.xyz - fragWorldPos);
+    vec3 albedo = albedoSample.rgb * mat.albedo.rgb;
+    float roughness = clamp(mat.pbr.x, 0.04, 1.0);
+    float metallic = clamp(mat.pbr.y, 0.0, 1.0);
+    float ao = clamp(mat.pbr.z, 0.0, 1.0);
+    vec3 F0 = mix(vec3(0.04), albedo, metallic);
+
+    vec3 Lo = vec3(0.0);
+    int count = int(lightData.lightCount);
+    for (int i = 0; i < count && i < MAX_LIGHTS; i++)
+        Lo += CalcPBRLight(lightData.lights[i], N, V, albedo, roughness, metallic, F0);
+
+    // ambient：分析环境光近似（v1 无 skybox IBL；Phase A2 补 split-sum）。
+    vec3 ambientColor = scene.ambientLight.rgb * lightData.ambientLight.rgb;
+    vec3 ambient = ambientColor * albedo * ao;
+
+    vec3 color = ambient + Lo + mat.emissive.rgb * mat.emissive.a;
+    outColor = vec4(color, alpha);
+}
