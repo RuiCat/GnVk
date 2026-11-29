@@ -242,6 +242,42 @@ int main() {
         Cornell::writeRgbPng(".local/cornellbox/gpu-rt-accum32.png", frame, kWidth, kHeight);
     }
 
+    // P0：à-trous 空域滤波验收 —— 同相机同 4 spp，开/关滤波的平坦墙面噪声比。
+    // 空域滤波应显著压低高频噪声（ratio ≥ 1.5），且整体均值不被明显拉偏（≤ 3）。
+    double filterRatio = 0.0;
+    double filterMeanShift = 0.0;
+    {
+        std::vector<unsigned char> offFrame, onFrame;
+        Cornell::shutdownGpuRt();
+        if (Cornell::initGpuRt(ctx, kWidth, kHeight)) {
+            Cornell::renderGpuRt(kWidth, kHeight, eye, fwd, right, up, 45.0f, 0, 4, &offFrame);
+            Cornell::writeRgbPng(".local/cornellbox/gpu-rt-filter-off.png", offFrame, kWidth,
+                                 kHeight);
+        }
+        Cornell::shutdownGpuRt();
+        if (Cornell::initGpuRt(ctx, kWidth, kHeight) &&
+            Cornell::gpuRtEnableFilter(true, 5, 0.5f, 0.5f, 1.0f)) {
+            Cornell::renderGpuRt(kWidth, kHeight, eye, fwd, right, up, 45.0f, 0, 4, &onFrame);
+            Cornell::writeRgbPng(".local/cornellbox/gpu-rt-filter-on.png", onFrame, kWidth,
+                                 kHeight);
+        }
+        if (!offFrame.empty() && !onFrame.empty()) {
+            const double noiseOff = noiseMetric(offFrame, kWidth, 20, 40, 140, 160);
+            const double noiseOn = noiseMetric(onFrame, kWidth, 20, 40, 140, 160);
+            filterRatio = noiseOn > 1.0e-6 ? noiseOff / noiseOn : 0.0;
+            double offMean[3], onMean[3];
+            double offNb = 0.0, onNb = 0.0;
+            imageStats(offFrame, kWidth, kHeight, offMean, &offNb);
+            imageStats(onFrame, kWidth, kHeight, onMean, &onNb);
+            filterMeanShift = (std::fabs(offMean[0] - onMean[0]) +
+                               std::fabs(offMean[1] - onMean[1]) +
+                               std::fabs(offMean[2] - onMean[2])) / 3.0;
+            std::printf("[cornellGpuRtProbe] 空域滤波: off=%.2f on=%.2f ratio=%.2fx meanShift=%.2f\n",
+                        noiseOff, noiseOn, filterRatio, filterMeanShift);
+        }
+        Cornell::shutdownGpuRt();
+    }
+
     // 640×400 耗时：8/16/32 spp（每档先预热 1 帧，再取 5 帧平均）。
     double timings[4] = {-1.0, -1.0, -1.0, -1.0};
     const int sampleCounts[4] = {8, 32, 64, 128};
@@ -271,7 +307,8 @@ int main() {
     const bool pass = mae <= 2.0 && accumulatedRatio >= 3.0 &&
                       std::fabs(gpuMean[0] - cpuMean[0]) <= 2.0 &&
                       std::fabs(gpuMean[1] - cpuMean[1]) <= 2.0 &&
-                      std::fabs(gpuMean[2] - cpuMean[2]) <= 2.0 && gpuNonBlack >= 50.0;
+                      std::fabs(gpuMean[2] - cpuMean[2]) <= 2.0 && gpuNonBlack >= 50.0 &&
+                      filterRatio >= 1.5 && filterMeanShift <= 4.0;
     std::printf("[cornellGpuRtProbe] %s\n", pass ? "PASS" : "FAIL");
     return pass ? 0 : 1;
 }

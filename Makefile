@@ -231,7 +231,7 @@ imoScene:
 	@echo "$(GREEN)✅ 运行: ./$(BUILD)/imoScene$(RESET)"
 
 # ── Cornell 家族 ────────────────────────────────────────
-CORNELL_SHADERS := assets/shaders/gn_cornell_rt.comp.spv assets/shaders/gn_cornell_rq.comp.spv
+CORNELL_SHADERS := assets/shaders/gn_cornell_rt.comp.spv assets/shaders/gn_cornell_rq.comp.spv assets/shaders/gn_cornell_filter.comp.spv
 
 assets/shaders/gn_cornell_rt.comp.spv: assets/shaders/gn_cornell_rt.comp assets/shaders/cornellRayLib.glsl
 	@glslangValidator -V -Iassets/shaders $< -o $@

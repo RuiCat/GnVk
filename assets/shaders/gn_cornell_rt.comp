@@ -123,6 +123,22 @@ void main() {
             histDepth = dsum / wsum;
             if (abs(zPrev - histDepth) > max(0.05 * zPrev, 0.05)) histOk = false;
         }
+        // P0 防鬼影：把历史色钳到重投影点 3×3 历史邻域的 [min,max]（历史空间钳制，
+        // 压制 firefly/陈旧极值的传播）。由 temporal.w 门控；默认 0 ⇒ 逐位不变。
+        if (histOk && u.temporal.w > 0.5) {
+            vec3 mn = vec3(1.0e30);
+            vec3 mx = vec3(-1.0e30);
+            for (int yy = -1; yy <= 1; ++yy) {
+                for (int xx = -1; xx <= 1; ++xx) {
+                    const int ix = clamp(i0.x + xx, 0, iw - 1);
+                    const int iy = clamp(i0.y + yy, 0, ih - 1);
+                    const vec3 s = historyIn.historyColorIn[iy * iw + ix].rgb;
+                    mn = min(mn, s);
+                    mx = max(mx, s);
+                }
+            }
+            histColor.rgb = clamp(histColor.rgb, mn, mx);
+        }
     }
 
     float newCount = 1.0;

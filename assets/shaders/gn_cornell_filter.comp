@@ -1,0 +1,104 @@
+// gn_cornell_filter.comp — P0：区域时间平均的空域半（à-trous  cross-bilateral）。
+//
+// 时域累积已由 gn_cornell_rt.comp 完成（历史缓冲里是 running-mean 的线性 HDR 色）。
+// 本 shader 读累积色 + 深度，做 N 次 à-trous 小波迭代（CPU 侧 ping-pong 多次 dispatch），
+// 每次步长翻倍（1/2/4/8/16），用深度 + 亮度边缘停止保边，用局部方差自适应核宽。
+// 最后一次迭代顺带 tonemap+编码写显示像素（与 rt.comp 的 tonemapAndEncode 同式）。
+//
+// 布局（独立 descriptor set，4 个 storage + push constant）：
+//   binding 0 = inColor  (vec4[]，累积线性色，.w=样本数)
+//   binding 1 = inDepth  (float[]，视空间前向距离；天空=1e30)
+//   binding 2 = outColor (vec4[]，滤波后线性色，ping-pong scratch)
+//   binding 3 = outPixels(uint[]，RGBA8 显示输出，仅 isLast 时写)
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(std430, binding = 0) readonly buffer InColor { vec4 inColor[]; };
+layout(std430, binding = 1) readonly buffer InDepth { float inDepth[]; };
+layout(std430, binding = 2) writeonly buffer OutColor { vec4 outColor[]; };
+layout(std430, binding = 3) writeonly buffer OutPixels { uint outPixels[]; };
+
+layout(push_constant) uniform FilterPC {
+    int width;
+    int height;
+    int step;       // à-trous 步长（1/2/4/8/16）
+    float isLast;   // 1 = 顺带写显示像素
+    float sigmaL;   // 亮度边缘停止 σ
+    float sigmaZ;   // 深度边缘停止 σ（×step）
+    float varScale; // 方差 → σ 放大系数
+    float pad;
+} pc;
+
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// 与 gn_cornell_rt.comp 的 tonemapAndEncode 逐字一致（ACES fit + gamma 2.2）。
+float tonemapAndEncode(float value) {
+    value = (value * (2.51 * value + 0.03)) / (value * (2.43 * value + 0.59) + 0.14);
+    value = clamp(value, 0.0, 1.0);
+    return pow(value, 1.0 / 2.2);
+}
+
+uint packRgba(vec3 color) {
+    const uint r = uint(tonemapAndEncode(color.r) * 255.0 + 0.5);
+    const uint g = uint(tonemapAndEncode(color.g) * 255.0 + 0.5);
+    const uint b = uint(tonemapAndEncode(color.b) * 255.0 + 0.5);
+    return r | (g << 8) | (b << 16) | (255u << 24);
+}
+
+void main() {
+    const ivec2 pix = ivec2(gl_GlobalInvocationID.xy);
+    if (pix.x >= pc.width || pix.y >= pc.height) return;
+    const int idx = pix.y * pc.width + pix.x;
+
+    const vec3 center = inColor[idx].rgb;
+    const float centerZ = inDepth[idx];
+    const float centerL = luma(center);
+
+    // ── 局部方差估计（固定 3×3 @ step=1，衡量噪声水平）──
+    // 方差大 ⇒ 噪声重 ⇒ 放大亮度 σ ⇒ 更宽的模糊；方差小 ⇒ 保细节。
+    float sumL = 0.0;
+    float sumL2 = 0.0;
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            const ivec2 q = clamp(pix + ivec2(dx, dy), ivec2(0), ivec2(pc.width - 1, pc.height - 1));
+            const float l = luma(inColor[q.y * pc.width + q.x].rgb);
+            sumL += l;
+            sumL2 += l * l;
+        }
+    }
+    const float meanL = sumL / 9.0;
+    const float variance = max(sumL2 / 9.0 - meanL * meanL, 0.0);
+    const float sigmaLEff = pc.sigmaL * (1.0 + pc.varScale * sqrt(variance));
+
+    // ── à-trous 3×3 B3-spline 核，按 step 跨步采样 ──
+    // 权重：1/16 1/8 1/16 / 1/8 1/4 1/8 / 1/16 1/8 1/16
+    const float kW[9] = float[9](0.0625, 0.125, 0.0625,
+                                 0.125,  0.25,  0.125,
+                                 0.0625, 0.125, 0.0625);
+    vec3 sum = vec3(0.0);
+    float wsum = 0.0;
+    int k = 0;
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx, ++k) {
+            const ivec2 q = clamp(pix + ivec2(dx, dy) * pc.step, ivec2(0),
+                                  ivec2(pc.width - 1, pc.height - 1));
+            const int qi = q.y * pc.width + q.x;
+            const vec3 sc = inColor[qi].rgb;
+            const float sz = inDepth[qi];
+            // 深度边缘停止：同表面（深度接近）才互相模糊；天空(1e30)与几何互不串。
+            const float wz = exp(-abs(sz - centerZ) / max(pc.sigmaZ * float(pc.step), 1.0e-4));
+            // 亮度边缘停止：保高光/轮廓边。
+            const float wl = exp(-abs(luma(sc) - centerL) / max(sigmaLEff, 1.0e-4));
+            const float w = kW[k] * wz * wl;
+            sum += sc * w;
+            wsum += w;
+        }
+    }
+    const vec3 filtered = wsum > 1.0e-6 ? sum / wsum : center;
+
+    outColor[idx] = vec4(filtered, inColor[idx].a);
+    if (pc.isLast > 0.5) {
+        outPixels[idx] = packRgba(filtered);
+    }
+}

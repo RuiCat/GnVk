@@ -86,6 +86,15 @@ bool gpuRtUploadProbes(const float *sh9, const float *depthCubemap, const float 
 bool gpuRtEnableProbeAsync(unsigned int budget, unsigned int samples, float hysteresis);
 // 异步更新是否已启用。
 bool gpuRtProbeAsyncActive();
+
+// P0：区域时间平均的空域半 —— à-trous cross-bilateral 滤波（深度+亮度边缘停止、
+// 局部方差自适应核宽）。时域累积仍由 RT shader 完成；本开关只追加空域迭代。
+// 默认关闭（保持与 CPU 参考的逐像素 parity）；开启后历史缓存失效重新收敛。
+// iterations 钳到 1..5（步长 1/2/4/8/16）；sigmaL/sigmaZ/varScale <=0 时用默认。
+// 开启会同时启用 RT shader 的历史邻域防鬼影钳制（temporal.w）。
+bool gpuRtEnableFilter(bool enabled, int iterations = 5, float sigmaL = 0.5f,
+                       float sigmaZ = 0.5f, float varScale = 2.0f);
+bool gpuRtFilterActive();
 // 把前 count 个探针标为 inactive（class=2），供“跳过 inactive”验收；需先 gpuRtEnableProbeAsync。
 bool gpuRtMarkInactiveProbes(unsigned int count);
 // 启用 GPU 端 6 轴 probe relocation（B3b-full）：与异步更新同批 dispatch，读刚更新的 depth。
