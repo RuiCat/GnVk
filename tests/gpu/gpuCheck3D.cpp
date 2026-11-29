@@ -11,6 +11,7 @@
 
 #include "gpuCheckReport.h"
 #include "gpuPixelRead.h"
+#include "vkRtTemporal.h"
 
 #include <cmath>
 #include <cstdio>
@@ -596,6 +597,148 @@ void RunSsgiTemporalCheck(const GNg::sMAT44 &identity, const GNg::sMAT44 &model,
     else ReportFail("3d.ssgi.temporal", "frame/readback failed");
 }
 
+// 引擎通用时域累积模块验收：合成缓冲（静态相机 + 均匀历史），running-mean 应降噪。
+void RunRtTemporalCheck() {
+    if(!EngineReady()) {
+        ReportSkip("rt.temporal", "engine not ready");
+        return;
+    }
+    const int N = 64;
+    if(!GNg::GN_VkRtTemporalCreate(N, N)) {
+        ReportSkip("rt.temporal", "temporal module unavailable");
+        return;
+    }
+    struct Buf {
+        VkBuffer b = VK_NULL_HANDLE;
+        VkDeviceMemory m = VK_NULL_HANDLE;
+        void *map = nullptr;
+    };
+    auto mkBuf = [&](VkDeviceSize size, Buf &out) {
+        VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        bci.size = size;
+        bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        vkCreateBuffer(Dev(), &bci, nullptr, &out.b);
+        VkMemoryRequirements req;
+        vkGetBufferMemoryRequirements(Dev(), out.b, &req);
+        VkPhysicalDeviceMemoryProperties props;
+        vkGetPhysicalDeviceMemoryProperties(PhysDev(), &props);
+        uint32_t type = UINT32_MAX;
+        for(uint32_t i = 0; i < props.memoryTypeCount; ++i) {
+            if((req.memoryTypeBits & (1u << i)) &&
+               (props.memoryTypes[i].propertyFlags &
+                (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
+                   (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
+                type = i;
+                break;
+            }
+        }
+        VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        mai.allocationSize = req.size;
+        mai.memoryTypeIndex = type;
+        vkAllocateMemory(Dev(), &mai, nullptr, &out.m);
+        vkBindBufferMemory(Dev(), out.b, out.m, 0);
+        vkMapMemory(Dev(), out.m, 0, size, 0, &out.map);
+    };
+    const VkDeviceSize colorBytes = (VkDeviceSize)N * N * 16u;
+    const VkDeviceSize depthBytes = (VkDeviceSize)N * N * 4u;
+    Buf curColor, curWorld, histColor, histDepth, outColor, outDepth;
+    mkBuf(colorBytes, curColor);
+    mkBuf(colorBytes, curWorld);
+    mkBuf(colorBytes, histColor);
+    mkBuf(depthBytes, histDepth);
+    mkBuf(colorBytes, outColor);
+    mkBuf(depthBytes, outDepth);
+    float *cc = (float *)curColor.map;
+    float *cw = (float *)curWorld.map;
+    float *hc = (float *)histColor.map;
+    float *hd = (float *)histDepth.map;
+    const float base = 0.5f;
+    for(int y = 0; y < N; ++y) {
+        for(int x = 0; x < N; ++x) {
+            const int i = y * N + x;
+            const float noise = 0.2f * std::sin(x * 1.3f + y * 0.7f);
+            cc[i * 4 + 0] = base + noise;
+            cc[i * 4 + 1] = base + noise;
+            cc[i * 4 + 2] = base + noise;
+            cc[i * 4 + 3] = 1.0f;
+            // 前平行平面世界点：静态相机下重投影回同像素（tanHalf=aspect=1, z=0.5）。
+            cw[i * 4 + 0] = (2.0f * (x + 0.5f) / N - 1.0f) * 0.5f;
+            cw[i * 4 + 1] = (1.0f - 2.0f * (y + 0.5f) / N) * 0.5f;
+            cw[i * 4 + 2] = 0.5f;
+            cw[i * 4 + 3] = 1.0f;
+            hc[i * 4 + 0] = base;
+            hc[i * 4 + 1] = base;
+            hc[i * 4 + 2] = base;
+            hc[i * 4 + 3] = 16.0f; // 累积 16 样本 → alpha=1/17
+            hd[i] = 0.5f;
+        }
+    }
+    GNg::sRtTemporalParams params{};
+    params.eye[2] = 1.0f;
+    params.fwd[2] = -1.0f;
+    params.right[0] = 1.0f;
+    params.up[1] = 1.0f;
+    params.prevEye[2] = 1.0f;
+    params.prevFwd[2] = -1.0f;
+    params.prevRight[0] = 1.0f;
+    params.prevUp[1] = 1.0f;
+    params.cam[0] = 1.0f;
+    params.cam[1] = 1.0f;
+    params.cam[2] = (float)N;
+    params.cam[3] = (float)N;
+    params.flags[0] = 1.0f; // historyValid
+    params.flags[2] = 1.0f; // clampEnable
+    GNg::GN_VkRtTemporalSetInputs(curColor.b, curWorld.b, histColor.b, histDepth.b, outColor.b,
+                                  outDepth.b);
+    GNg::GN_VkRtTemporalSetParams(&params);
+    VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    cai.commandPool = CmdPool();
+    cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cai.commandBufferCount = 1;
+    VkCommandBuffer cb;
+    vkAllocateCommandBuffers(Dev(), &cai, &cb);
+    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(cb, &bi);
+    GNg::GN_VkRtTemporalRecord(cb);
+    vkEndCommandBuffer(cb);
+    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cb;
+    vkQueueSubmit(Queue(), 1, &si, VK_NULL_HANDLE);
+    vkQueueWaitIdle(Queue());
+    const float *oc = (const float *)outColor.map;
+    double curVar = 0.0, outVar = 0.0;
+    for(int i = 0; i < N * N; ++i) {
+        const float cd = cc[i * 4] - base;
+        const float od = oc[i * 4] - base;
+        curVar += cd * cd;
+        outVar += od * od;
+    }
+    curVar /= (N * N);
+    outVar /= (N * N);
+    const double ratio = outVar > 1e-12 ? curVar / outVar : 0.0;
+    char detail[128];
+    std::snprintf(detail, sizeof(detail), "curVar=%.5f outVar=%.5f noiseReduction=%.1fx", curVar,
+                  outVar, ratio);
+    if(ratio >= 4.0) ReportPass("rt.temporal", detail);
+    else ReportFail("rt.temporal", detail);
+    vkFreeCommandBuffers(Dev(), CmdPool(), 1, &cb);
+    auto freeBuf = [&](Buf &b) {
+        vkUnmapMemory(Dev(), b.m);
+        vkDestroyBuffer(Dev(), b.b, nullptr);
+        vkFreeMemory(Dev(), b.m, nullptr);
+    };
+    freeBuf(curColor);
+    freeBuf(curWorld);
+    freeBuf(histColor);
+    freeBuf(histDepth);
+    freeBuf(outColor);
+    freeBuf(outDepth);
+    GNg::GN_VkRtTemporalDestroy();
+}
+
 void Run3DChecks() {
     GNg::sMAT44 identity;
     GNg::Mat44Identity(&identity);
@@ -611,6 +754,7 @@ void Run3DChecks() {
     RunPbrChecks(identity, model, eye, sun);
     RunDeferredChecks(identity, model, eye, sun);
     RunSsgiTemporalCheck(identity, model, eye, sun);
+    RunRtTemporalCheck();
     RunCompositeCheck(identity, model, eye, sun);
     RunAtmosphereLutCheck();
 

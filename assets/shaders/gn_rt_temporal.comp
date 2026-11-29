@@ -1,0 +1,131 @@
+#version 450
+// gn_rt_temporal.comp — 引擎通用时域累积（区域时间平均的时域半）。
+//
+// 从 Cornell RT 预览的 inline 时域逻辑抽进引擎，设备无关、缓冲化：读当前帧原始色 +
+// 世界命中点 + 历史色/深度，做相机重投影（可选物体运动重投影）+ 深度校验 + 历史邻域
+// 钳制防鬼影 + running-mean/EMA 混合，写 resolved 色（vec4 rgb+count）+ 深度。
+// 输出接口与 gn_rt_denoise.comp 的输入对齐（vec4 color + float depth），可直接串接。
+//
+// 布局（6 storage + 1 UBO）：
+//   binding 0 = curColor  (vec4[]，当前帧原始线性色)
+//   binding 1 = curWorld  (vec4[]，xyz=世界命中点, w=valid>0.5)
+//   binding 2 = histColor (vec4[]，历史 resolved rgb + .a=累积样本数)
+//   binding 3 = histDepth (float[]，历史视空间前向距离)
+//   binding 4 = outColor  (vec4[]，resolved rgb + newCount)
+//   binding 5 = outDepth  (float[]，当前视空间前向距离)
+//   binding 6 = TemporalParams UBO
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(std430, binding = 0) readonly buffer CurColor { vec4 curColor[]; };
+layout(std430, binding = 1) readonly buffer CurWorld { vec4 curWorld[]; };
+layout(std430, binding = 2) readonly buffer HistColor { vec4 histColor[]; };
+layout(std430, binding = 3) readonly buffer HistDepth { float histDepth[]; };
+layout(std430, binding = 4) writeonly buffer OutColor { vec4 outColor[]; };
+layout(std430, binding = 5) writeonly buffer OutDepth { float outDepth[]; };
+
+layout(std140, binding = 6) uniform TemporalParams {
+    vec4 eye;           // xyz 当前相机位置
+    vec4 fwd;           // xyz 当前前向
+    vec4 right;         // xyz 当前右向
+    vec4 up;            // xyz 当前上向
+    vec4 prevEye;
+    vec4 prevFwd;
+    vec4 prevRight;
+    vec4 prevUp;
+    vec4 cam;           // x=tanHalfFov, y=aspect, z=width, w=height
+    vec4 flags;         // x=historyValid, y=moving(EMA), z=clampEnable, w=保留
+    vec4 dynSphere;     // xyz 当前球心, w=半径
+    vec4 dynSpherePrev; // xyz 上一帧球心, w=启用
+} u;
+
+void main() {
+    const uvec2 pixel = gl_GlobalInvocationID.xy;
+    const int width = int(u.cam.z);
+    const int height = int(u.cam.w);
+    if (int(pixel.x) >= width || int(pixel.y) >= height) return;
+    const uint idx = pixel.y * uint(width) + pixel.x;
+
+    vec3 color = curColor[idx].rgb;
+    const vec3 primaryP = curWorld[idx].xyz;
+    const bool primaryHit = curWorld[idx].w > 0.5;
+    const float tanHalf = u.cam.x;
+    const float aspect = u.cam.y;
+
+    // 相机重投影（命中动态球时用物体运动重投影）。
+    bool histOk = primaryHit && u.flags.x > 0.5;
+    vec3 reprojP = primaryP;
+    if (histOk && u.dynSpherePrev.w > 0.5 &&
+        abs(length(primaryP - u.dynSphere.xyz) - u.dynSphere.w) < 1.0e-3) {
+        reprojP = primaryP - u.dynSphere.xyz + u.dynSpherePrev.xyz;
+    }
+    vec2 prevUV = vec2(0.0);
+    float zPrev = 0.0;
+    if (histOk) {
+        const vec3 d = reprojP - u.prevEye.xyz;
+        zPrev = dot(d, u.prevFwd.xyz);
+        if (zPrev <= 1.0e-4) {
+            histOk = false;
+        } else {
+            const vec2 ndc = vec2(dot(d, u.prevRight.xyz) / (zPrev * tanHalf * aspect),
+                                  dot(d, u.prevUp.xyz) / (zPrev * tanHalf));
+            prevUV = vec2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y);
+            histOk = all(greaterThanEqual(prevUV, vec2(0.0))) &&
+                     all(lessThanEqual(prevUV, vec2(1.0)));
+        }
+    }
+
+    vec4 hist = vec4(0.0);
+    if (histOk) {
+        const vec2 texel = prevUV * u.cam.zw - 0.5;
+        const ivec2 i0 = ivec2(floor(texel));
+        const vec2 f = fract(texel);
+        vec4 c = vec4(0.0);
+        float dsum = 0.0;
+        float wsum = 0.0;
+        for (int y = 0; y < 2; ++y) {
+            for (int x = 0; x < 2; ++x) {
+                const int ix = clamp(i0.x + x, 0, width - 1);
+                const int iy = clamp(i0.y + y, 0, height - 1);
+                const float ww = ((x == 0) ? (1.0 - f.x) : f.x) *
+                                 ((y == 0) ? (1.0 - f.y) : f.y);
+                const int hi = iy * width + ix;
+                c += histColor[hi] * ww;
+                dsum += histDepth[hi] * ww;
+                wsum += ww;
+            }
+        }
+        if (wsum > 1.0e-6) {
+            hist = c / wsum;
+            if (abs(zPrev - dsum / wsum) > max(0.05 * zPrev, 0.05)) histOk = false;
+        }
+        // 防鬼影：历史色钳到重投影点 3×3 历史邻域 [min,max]（flags.z 门控）。
+        if (histOk && u.flags.z > 0.5) {
+            vec3 mn = vec3(1.0e30);
+            vec3 mx = vec3(-1.0e30);
+            for (int yy = -1; yy <= 1; ++yy) {
+                for (int xx = -1; xx <= 1; ++xx) {
+                    const int ix = clamp(i0.x + xx, 0, width - 1);
+                    const int iy = clamp(i0.y + yy, 0, height - 1);
+                    const vec3 s = histColor[iy * width + ix].rgb;
+                    mn = min(mn, s);
+                    mx = max(mx, s);
+                }
+            }
+            hist.rgb = clamp(hist.rgb, mn, mx);
+        }
+    }
+
+    float newCount = 1.0;
+    if (histOk) {
+        if (u.flags.y > 0.5) {
+            color = mix(hist.rgb, color, 0.15); // 运动：EMA
+            newCount = 1.0;
+        } else {
+            const float n = clamp(hist.a, 1.0, 1024.0); // 静止：running-mean
+            color = mix(hist.rgb, color, 1.0 / (n + 1.0));
+            newCount = min(n + 1.0, 1024.0);
+        }
+    }
+    outColor[idx] = vec4(color, newCount);
+    outDepth[idx] = primaryHit ? dot(primaryP - u.eye.xyz, normalize(u.fwd.xyz)) : 1.0e30;
+}

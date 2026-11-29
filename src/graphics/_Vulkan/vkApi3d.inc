@@ -254,6 +254,15 @@ void GN_VkRtDenoiseRecord(VkCommandBuffer cb, int iterations, float sigmaL, floa
                           float varScale);
 bool GN_VkRtDenoiseReady();
 void GN_VkRtDenoiseDestroy();
+// 引擎通用时域累积（区域时间平均的时域半，设备绑定 GN_Vk）。与 GN_VkRtDenoise 串接
+// 成完整时空去噪后端：trace 写 curColor/curWorld → 时域 resolve → 空域 à-trous。
+bool GN_VkRtTemporalCreate(int width, int height);
+void GN_VkRtTemporalSetInputs(VkBuffer curColor, VkBuffer curWorld, VkBuffer histColor,
+                              VkBuffer histDepth, VkBuffer outColor, VkBuffer outDepth);
+void GN_VkRtTemporalSetParams(const struct sRtTemporalParams *params);
+void GN_VkRtTemporalRecord(VkCommandBuffer cb);
+bool GN_VkRtTemporalReady();
+void GN_VkRtTemporalDestroy();
 
 // — 探针（G5b-2）：设置探针权重（0=关，默认；写 probe UBO.weight）。
 void GN_VkSetProbeWeight(float weight);
