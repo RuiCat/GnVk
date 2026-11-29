@@ -121,4 +121,25 @@ void sMATERIAL::SetPlastic(float r, float g, float b, float shininess) {
     aMetallic = 0.0f;
 }
 
+// P1.5：asset 材质 → 渲染材质；BLEND 的 alpha 因子接 aOpacity。
+void buildMaterialFromAsset(const sASSET_MATERIAL &src, sMATERIAL &out) {
+    out.SetDefault();
+    out.aDiffuse = GNg::sVEC3{src.aBaseColorFactor[0], src.aBaseColorFactor[1],
+                              src.aBaseColorFactor[2]};
+    out.aMetallic = src.aMetallic;
+    out.aRoughness = src.aRoughness;
+    out.aEmissive = GNg::sVEC3{src.aEmissive[0], src.aEmissive[1], src.aEmissive[2]};
+    out.aAlphaMode = src.aAlphaMode;
+    out.aAlphaCutoff = src.aAlphaCutoff;
+    // glTF BLEND：baseColorFactor.w 即不透明度；OPAQUE/MASK 保持 1（cutout 由 alpha test 处理）。
+    if(src.aAlphaMode == eALPHA_BLEND) {
+        float a = src.aBaseColorFactor[3];
+        if(a < 0.0f) a = 0.0f;
+        if(a > 1.0f) a = 1.0f;
+        out.aOpacity = a;
+    } else {
+        out.aOpacity = 1.0f;
+    }
+}
+
 } // namespace GN3d

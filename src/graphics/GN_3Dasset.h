@@ -96,7 +96,7 @@ struct sASSET_MATERIAL {
     float aMetallic;
     float aRoughness;
     float aEmissive[3];
-    eALPHA_MODE aAlphaMode; // glTF alphaMode；BLEND 本轮按 MASK 存（TODO：透明排序/双 pass）
+    eALPHA_MODE aAlphaMode; // glTF alphaMode；BLEND 走混合管线（DrawPBRSorted 排序，P1.5）
     float aAlphaCutoff; // alpha test 阈值（glTF 缺省 0.5）
     int32_t aAlbedoTexture; // baseColorTexture 索引，-1 = 无
     int32_t aNormalTexture; // normalTexture 索引，-1 = 无

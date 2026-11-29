@@ -63,5 +63,11 @@ struct alignas(16) sMATERIAL_PC {
     float specular[4]; // 镜面反射 RGB + shininess
 };
 
+// P1.5：把 glTF 资产材质（sASSET_MATERIAL）转成渲染材质 sMATERIAL。
+// BLEND 时把 baseColorFactor[3]（alpha）接到 aOpacity，使 glTF 半透明真正生效；
+// 贴图指针不接（由调用方按 aAlbedoTexture/aNormalTexture 索引自行绑定）。
+struct sASSET_MATERIAL; // 前置声明（定义在 GN_3Dasset.h）
+void buildMaterialFromAsset(const sASSET_MATERIAL &src, sMATERIAL &out);
+
 } // namespace GN3d
 #endif // _GN_3DMATERIAL_H_

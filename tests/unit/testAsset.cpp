@@ -232,3 +232,43 @@ TEST_CASE(assetRejectsInvalidInput) {
     CHECK(!asset.loadFromFile("/nonexistent/asset.gltf"));
     CHECK(!asset.isLoaded());
 }
+
+// ── P1.5: buildMaterialFromAsset —— BLEND alpha 接 aOpacity ──
+#include "GN_3Dmaterial.h"
+TEST_CASE(assetMaterialBlendOpacityWired) {
+    using namespace GN3d;
+    sASSET_MATERIAL src;
+    src.aBaseColorFactor[0] = 0.2f; src.aBaseColorFactor[1] = 0.4f;
+    src.aBaseColorFactor[2] = 0.6f; src.aBaseColorFactor[3] = 0.35f;
+    src.aMetallic = 0.1f; src.aRoughness = 0.7f;
+    src.aAlphaMode = eALPHA_BLEND;
+    sMATERIAL out;
+    buildMaterialFromAsset(src, out);
+    CHECK(out.aAlphaMode == eALPHA_BLEND);
+    CHECK(std::abs(out.aOpacity - 0.35f) < 1e-5f);
+    CHECK(std::abs(out.aDiffuse.x - 0.2f) < 1e-5f);
+    CHECK(std::abs(out.aMetallic - 0.1f) < 1e-5f);
+}
+
+TEST_CASE(assetMaterialOpaqueOpacityStaysOne) {
+    using namespace GN3d;
+    sASSET_MATERIAL src;
+    src.aBaseColorFactor[3] = 0.2f; // alpha 低但 OPAQUE 不应变透明
+    src.aAlphaMode = eALPHA_OPAQUE;
+    sMATERIAL out;
+    buildMaterialFromAsset(src, out);
+    CHECK(std::abs(out.aOpacity - 1.0f) < 1e-5f);
+}
+
+TEST_CASE(assetMaterialBlendOpacityClamped) {
+    using namespace GN3d;
+    sASSET_MATERIAL src;
+    src.aAlphaMode = eALPHA_BLEND;
+    sMATERIAL out;
+    src.aBaseColorFactor[3] = 2.0f;
+    buildMaterialFromAsset(src, out);
+    CHECK(std::abs(out.aOpacity - 1.0f) < 1e-5f);
+    src.aBaseColorFactor[3] = -1.0f;
+    buildMaterialFromAsset(src, out);
+    CHECK(std::abs(out.aOpacity) < 1e-5f);
+}
