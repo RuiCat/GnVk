@@ -29,5 +29,19 @@ bool CreateCanonicalBindingLayouts(VkDevice device, sVK_BINDING_LAYOUTS &out);
 // 销毁非空句柄并清零（重复调用安全）。
 void DestroyCanonicalBindingLayouts(VkDevice device, sVK_BINDING_LAYOUTS &layouts);
 
+// 由描述符布局组合出的 VkPipelineLayout（§3.4.4 按层三种 + 阴影例外）。
+// push constant 固定 128 B（模型矩阵 64 + 每 draw 覆盖 64），VERTEX|FRAGMENT 可见。
+struct sVK_BINDING_PIPELINE_LAYOUTS {
+    VkPipelineLayout aStatic;     // set0 + set1（静态网格前向/G-Buffer/描边）
+    VkPipelineLayout aSkinnedUbo; // set0 + set1 + set2(UBO)
+    VkPipelineLayout aSkinnedSsbo;// set0 + set1 + set2(SSBO)
+    VkPipelineLayout aShadow;     // 仅阴影 set0（binding12）；push constant 仅模型 64 B
+};
+
+// 依赖已创建的描述符布局；任一失败原子销毁并清零，返回 false。
+bool CreateCanonicalPipelineLayouts(VkDevice device, const sVK_BINDING_LAYOUTS &layouts,
+                                    sVK_BINDING_PIPELINE_LAYOUTS &out);
+void DestroyCanonicalPipelineLayouts(VkDevice device, sVK_BINDING_PIPELINE_LAYOUTS &layouts);
+
 } // namespace GN3d
 #endif // _GN_VK_BINDING_LAYOUT_GPU_H_

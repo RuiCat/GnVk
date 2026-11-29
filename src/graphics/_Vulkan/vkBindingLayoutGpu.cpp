@@ -95,4 +95,68 @@ void DestroyCanonicalBindingLayouts(VkDevice device, sVK_BINDING_LAYOUTS &layout
     DestroyOne(device, layouts.aShadow);
 }
 
+namespace {
+
+// 由若干描述符布局 + 一段 push constant 建 VkPipelineLayout。
+VkPipelineLayout CreatePipelineLayout(VkDevice device, const VkDescriptorSetLayout *sets,
+                                      uint32_t setCount, uint32_t pushBytes) {
+    VkPushConstantRange range{};
+    range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    range.offset = 0;
+    range.size = pushBytes;
+    VkPipelineLayoutCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    info.setLayoutCount = setCount;
+    info.pSetLayouts = sets;
+    info.pushConstantRangeCount = pushBytes ? 1u : 0u;
+    info.pPushConstantRanges = pushBytes ? &range : nullptr;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    if(vkCreatePipelineLayout(device, &info, nullptr, &layout) != VK_SUCCESS)
+        return VK_NULL_HANDLE;
+    return layout;
+}
+
+void DestroyPipelineLayout(VkDevice device, VkPipelineLayout &layout) {
+    if(layout != VK_NULL_HANDLE) {
+        vkDestroyPipelineLayout(device, layout, nullptr);
+        layout = VK_NULL_HANDLE;
+    }
+}
+
+} // namespace
+
+bool CreateCanonicalPipelineLayouts(VkDevice device, const sVK_BINDING_LAYOUTS &layouts,
+                                    sVK_BINDING_PIPELINE_LAYOUTS &out) {
+    std::memset(&out, 0, sizeof(out));
+    if(device == VK_NULL_HANDLE) return false;
+    if(!layouts.aScene || !layouts.aMaterial || !layouts.aSkinUbo || !layouts.aSkinSsbo ||
+       !layouts.aShadow)
+        return false;
+
+    const VkDescriptorSetLayout staticSets[2] = {layouts.aScene, layouts.aMaterial};
+    const VkDescriptorSetLayout skinUboSets[3] = {layouts.aScene, layouts.aMaterial, layouts.aSkinUbo};
+    const VkDescriptorSetLayout skinSsboSets[3] = {layouts.aScene, layouts.aMaterial, layouts.aSkinSsbo};
+    const VkDescriptorSetLayout shadowSets[1] = {layouts.aShadow};
+
+    out.aStatic = CreatePipelineLayout(device, staticSets, 2u, 128u);
+    out.aSkinnedUbo = CreatePipelineLayout(device, skinUboSets, 3u, 128u);
+    out.aSkinnedSsbo = CreatePipelineLayout(device, skinSsboSets, 3u, 128u);
+    out.aShadow = CreatePipelineLayout(device, shadowSets, 1u, 64u); // 阴影仅模型矩阵
+
+    if(out.aStatic && out.aSkinnedUbo && out.aSkinnedSsbo && out.aShadow) return true;
+    DestroyCanonicalPipelineLayouts(device, out);
+    return false;
+}
+
+void DestroyCanonicalPipelineLayouts(VkDevice device, sVK_BINDING_PIPELINE_LAYOUTS &layouts) {
+    if(device == VK_NULL_HANDLE) {
+        std::memset(&layouts, 0, sizeof(layouts));
+        return;
+    }
+    DestroyPipelineLayout(device, layouts.aStatic);
+    DestroyPipelineLayout(device, layouts.aSkinnedUbo);
+    DestroyPipelineLayout(device, layouts.aSkinnedSsbo);
+    DestroyPipelineLayout(device, layouts.aShadow);
+}
+
 } // namespace GN3d

@@ -48,6 +48,33 @@ void reportLayouts() {
     GN3d::DestroyCanonicalBindingLayouts(Dev(), layouts); // 重复销毁安全
 }
 
+void reportPipelineLayouts() {
+    GN3d::sVK_BINDING_LAYOUTS layouts;
+    std::memset(&layouts, 0, sizeof(layouts));
+    if(!GN3d::CreateCanonicalBindingLayouts(Dev(), layouts)) {
+        ReportFail("binding.pipelineLayouts", "descriptor layouts create failed");
+        return;
+    }
+    GN3d::sVK_BINDING_PIPELINE_LAYOUTS pipeLayouts;
+    std::memset(&pipeLayouts, 0, sizeof(pipeLayouts));
+    const bool created = GN3d::CreateCanonicalPipelineLayouts(Dev(), layouts, pipeLayouts);
+    const bool allNonNull = pipeLayouts.aStatic && pipeLayouts.aSkinnedUbo &&
+                            pipeLayouts.aSkinnedSsbo && pipeLayouts.aShadow;
+    char detail[224];
+    std::snprintf(detail, sizeof(detail),
+                  "create=%d static=%d skinnedUbo=%d skinnedSsbo=%d shadow=%d", (int)created,
+                  (int)(pipeLayouts.aStatic != VK_NULL_HANDLE),
+                  (int)(pipeLayouts.aSkinnedUbo != VK_NULL_HANDLE),
+                  (int)(pipeLayouts.aSkinnedSsbo != VK_NULL_HANDLE),
+                  (int)(pipeLayouts.aShadow != VK_NULL_HANDLE));
+    if(created && allNonNull) ReportPass("binding.pipelineLayouts", detail);
+    else ReportFail("binding.pipelineLayouts", detail);
+
+    GN3d::DestroyCanonicalPipelineLayouts(Dev(), pipeLayouts);
+    GN3d::DestroyCanonicalPipelineLayouts(Dev(), pipeLayouts); // 重复销毁安全
+    GN3d::DestroyCanonicalBindingLayouts(Dev(), layouts);
+}
+
 } // namespace
 
 void RunBindingChecks() {
@@ -57,6 +84,7 @@ void RunBindingChecks() {
     }
     reportTable();
     reportLayouts();
+    reportPipelineLayouts();
 }
 
 } // namespace GpuCheck
