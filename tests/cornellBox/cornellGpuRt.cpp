@@ -44,6 +44,8 @@ struct sRtParams {
     float aPrevRight[4];
     float aPrevUp[4];
     float aTemporal[4];      // x=historyValid, y=moving, z=targetSamples, w=reserved
+    float aDynSphere[4];     // P1：xyz=当前球心, w=半径
+    float aDynSpherePrev[4]; // P1：xyz=上一帧球心, w=启用(>0.5)
 };
 
 using sBuffer = sVkBuffer;
@@ -111,6 +113,11 @@ struct sState {
     float aFilterSigmaL;
     float aFilterSigmaZ;
     float aFilterVarScale;
+    // P1：动态球（物体运动重投影）。aDynEnable=false 时逐位等同静态场景。
+    bool aDynEnable;
+    float aDynCur[3];
+    float aDynPrev[3];
+    float aDynRadius;
     VkShaderModule aFilterShader;
     VkDescriptorSetLayout aFilterSetLayout;
     VkPipelineLayout aFilterPipelineLayout;
@@ -827,9 +834,17 @@ void fillParams(int width, int height, const float eye[3], const float fwd[3],
         params->aPrevUp[i] = s_state.aPrevValid ? s_state.aPrevUp[i] : up[i];
     }
     params->aTemporal[0] = s_state.aHistoryValid ? 1.0f : 0.0f;
-    params->aTemporal[1] = reset ? 1.0f : 0.0f;
+    params->aTemporal[1] = (reset || s_state.aDynEnable) ? 1.0f : 0.0f;
     params->aTemporal[2] = static_cast<float>(s_state.aTargetSamples);
     params->aTemporal[3] = s_state.aFilterEnabled ? 1.0f : 0.0f; // 防鬼影钳制开关
+    params->aDynSphere[0] = s_state.aDynCur[0];
+    params->aDynSphere[1] = s_state.aDynCur[1];
+    params->aDynSphere[2] = s_state.aDynCur[2];
+    params->aDynSphere[3] = s_state.aDynRadius;
+    params->aDynSpherePrev[0] = s_state.aDynPrev[0];
+    params->aDynSpherePrev[1] = s_state.aDynPrev[1];
+    params->aDynSpherePrev[2] = s_state.aDynPrev[2];
+    params->aDynSpherePrev[3] = s_state.aDynEnable ? 1.0f : 0.0f;
 }
 
 void rememberCamera(const float eye[3], const float fwd[3], const float right[3],
@@ -959,7 +974,8 @@ bool renderGpuRt(int width, int height, const float eye[3], const float fwd[3],
     const bool reset = cameraChanged(eye, fwd, right, up, fovYDeg, lightMode);
     if (reset) s_state.aAccumTotal = 0;
     if (s_state.aPrevValid && lightMode != s_state.aPrevLight) s_state.aHistoryValid = false;
-    if (!reset && s_state.aAccumTotal >= s_state.aTargetSamples && !s_state.aLastPixels.empty()) {
+    if (!reset && !s_state.aDynEnable && s_state.aAccumTotal >= s_state.aTargetSamples &&
+        !s_state.aLastPixels.empty()) {
         *outRgba = s_state.aLastPixels;
         return true;
     }
@@ -992,7 +1008,8 @@ bool gpuRtSubmit(int width, int height, const float eye[3], const float fwd[3],
     const bool reset = cameraChanged(eye, fwd, right, up, fovYDeg, lightMode);
     if (reset) s_state.aAccumTotal = 0;
     if (s_state.aPrevValid && lightMode != s_state.aPrevLight) s_state.aHistoryValid = false;
-    if (!reset && s_state.aAccumTotal >= s_state.aTargetSamples && !s_state.aLastPixels.empty()) {
+    if (!reset && !s_state.aDynEnable && s_state.aAccumTotal >= s_state.aTargetSamples &&
+        !s_state.aLastPixels.empty()) {
         return true; // 已收敛：不再 dispatch，复用上一帧
     }
     sRtParams params;
@@ -1239,6 +1256,19 @@ bool gpuRtEnableFilter(bool enabled, int iterations, float sigmaL, float sigmaZ,
 
 bool gpuRtFilterActive() {
     return s_state.aFilterEnabled;
+}
+
+bool gpuRtSetDynamicSphere(const float cur[3], const float prev[3], float radius, bool enable) {
+    if (!s_state.aReady) return false;
+    s_state.aDynEnable = enable;
+    if (enable) {
+        for (int i = 0; i < 3; ++i) {
+            s_state.aDynCur[i] = cur[i];
+            s_state.aDynPrev[i] = prev[i];
+        }
+        s_state.aDynRadius = radius > 0.0f ? radius : 0.5f;
+    }
+    return true;
 }
 
 bool gpuRtEnableProbeRelocationGpu(bool enabled) {

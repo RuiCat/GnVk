@@ -77,11 +77,18 @@ void main() {
     vec3 color = sum / float(sampleCount);
 
     // 相机-only 重投影 + 时域 history：用主命中点投到上一帧相机屏幕空间。
+    // P1：命中动态球时改用「球局部坐标 + 上一帧球心」得到上一帧世界位置（物体运动重投影），
+    // 使运动物体也能正确时域复用；静态命中退化为原相机-only 行为。
     vec2 prevUV = vec2(0.0);
     float zPrev = 0.0;
     bool histOk = primaryHit && u.temporal.x > 0.5;
+    vec3 reprojP = primaryP;
+    if (histOk && u.dynSpherePrev.w > 0.5 &&
+        abs(length(primaryP - u.dynSphere.xyz) - u.dynSphere.w) < 1.0e-3) {
+        reprojP = primaryP - u.dynSphere.xyz + u.dynSpherePrev.xyz;
+    }
     if (histOk) {
-        const vec3 d = primaryP - u.prevEye.xyz;
+        const vec3 d = reprojP - u.prevEye.xyz;
         zPrev = dot(d, u.prevFwd.xyz);
         if (zPrev <= 1.0e-4) {
             histOk = false;

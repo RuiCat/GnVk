@@ -278,6 +278,50 @@ int main() {
         Cornell::shutdownGpuRt();
     }
 
+    // P1：物体运动重投影验收 —— 动态球水平摆动，对比「物体运动重投影」与
+    // 「相机-only 基线」（prev=cur 伪装静止）的时域噪声。运动重投影应让运动球
+    // 也能时域复用 ⇒ 噪声更低（ratio ≥ 1.2）。墙面在两模式下同样累积，差异来自球。
+    double motionRatio = 0.0;
+    {
+        const float baseX = Cornell::ROOM_WIDTH * 0.5f;
+        const float cy = 2.0f, cz = Cornell::ROOM_DEPTH * 0.5f, radius = 0.9f, amp = 0.6f;
+        const int frames = 12;
+        std::vector<unsigned char> motionFrame, camOnlyFrame;
+        for (int mode = 0; mode < 2; ++mode) {
+            Cornell::shutdownGpuRt();
+            if (!Cornell::initGpuRt(ctx, kWidth, kHeight)) continue;
+            std::vector<unsigned char> frame;
+            float prevX = baseX;
+            for (int f = 0; f < frames; ++f) {
+                const float cx = baseX + amp * std::sin(f * 0.5f);
+                const float cur[3] = {cx, cy, cz};
+                // mode0=物体运动重投影（prev=上一帧真实球心）；mode1=相机-only（prev=cur）。
+                const float px = (mode == 0) ? prevX : cx;
+                const float prev[3] = {px, cy, cz};
+                Cornell::gpuRtSetDynamicSphere(cur, prev, radius, true);
+                Cornell::renderGpuRt(kWidth, kHeight, eye, fwd, right, up, 45.0f, 0, 4, &frame);
+                prevX = cx;
+            }
+            if (mode == 0) {
+                motionFrame = frame;
+                Cornell::writeRgbPng(".local/cornellbox/gpu-rt-motion-obj.png", frame, kWidth,
+                                     kHeight);
+            } else {
+                camOnlyFrame = frame;
+                Cornell::writeRgbPng(".local/cornellbox/gpu-rt-motion-cam.png", frame, kWidth,
+                                     kHeight);
+            }
+        }
+        if (!motionFrame.empty() && !camOnlyFrame.empty()) {
+            const double noiseObj = noiseMetric(motionFrame, kWidth, 1, 1, kWidth - 1, kHeight - 1);
+            const double noiseCam = noiseMetric(camOnlyFrame, kWidth, 1, 1, kWidth - 1, kHeight - 1);
+            motionRatio = noiseObj > 1.0e-6 ? noiseCam / noiseObj : 0.0;
+            std::printf("[cornellGpuRtProbe] 物体运动重投影: camOnly=%.2f obj=%.2f ratio=%.2fx\n",
+                        noiseCam, noiseObj, motionRatio);
+        }
+        Cornell::shutdownGpuRt();
+    }
+
     // 640×400 耗时：8/16/32 spp（每档先预热 1 帧，再取 5 帧平均）。
     double timings[4] = {-1.0, -1.0, -1.0, -1.0};
     const int sampleCounts[4] = {8, 32, 64, 128};
@@ -308,7 +352,7 @@ int main() {
                       std::fabs(gpuMean[0] - cpuMean[0]) <= 2.0 &&
                       std::fabs(gpuMean[1] - cpuMean[1]) <= 2.0 &&
                       std::fabs(gpuMean[2] - cpuMean[2]) <= 2.0 && gpuNonBlack >= 50.0 &&
-                      filterRatio >= 1.5 && filterMeanShift <= 4.0;
+                      filterRatio >= 1.5 && filterMeanShift <= 4.0 && motionRatio >= 1.2;
     std::printf("[cornellGpuRtProbe] %s\n", pass ? "PASS" : "FAIL");
     return pass ? 0 : 1;
 }

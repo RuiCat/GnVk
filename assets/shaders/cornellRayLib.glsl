@@ -25,6 +25,10 @@ layout(std140, binding = 2) uniform RtParams {
     vec4 prevRight;
     vec4 prevUp;
     vec4 temporal; // x=historyValid, y=moving, z=targetSamples
+    // P1：动态球（物体运动重投影演示）。dynSphere.xyz=当前球心 w=半径；
+    // dynSpherePrev.xyz=上一帧球心 w=启用(>0.5)。默认 w=0 ⇒ 无动态球，逐位不变。
+    vec4 dynSphere;
+    vec4 dynSpherePrev;
 } u;
 
 // 96 B 探针 UBO（前 48 B 与静态路径逐字段一致）与探针 SSBO。
@@ -150,6 +154,13 @@ Hit traceCornell(vec3 ro, vec3 rd, float tMax) {
         const float radius = sceneData.data[base + 0u].w;
         const int material = int(sceneData.data[base + 1u].x);
         if (intersectSphere(center, radius, material, ro, rd, best.t, cur) && cur.valid) {
+            best = cur;
+            cur.valid = false;
+        }
+    }
+    // P1：动态球（材质 1=红，漫反射，便于观察运动物体的时域噪声）。门控，默认无。
+    if (u.dynSpherePrev.w > 0.5) {
+        if (intersectSphere(u.dynSphere.xyz, u.dynSphere.w, 1, ro, rd, best.t, cur) && cur.valid) {
             best = cur;
             cur.valid = false;
         }

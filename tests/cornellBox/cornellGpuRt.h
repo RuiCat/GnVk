@@ -95,6 +95,13 @@ bool gpuRtProbeAsyncActive();
 bool gpuRtEnableFilter(bool enabled, int iterations = 5, float sigmaL = 0.5f,
                        float sigmaZ = 0.5f, float varScale = 2.0f);
 bool gpuRtFilterActive();
+
+// P1：动态球（物体运动重投影演示）。cur/prev = 当前/上一帧球心，radius 半径。
+// enable=false 时移除动态球（逐位等同静态场景）。每帧调用以推进运动；
+// 启用时改用 EMA 时域混合（避免运动拖影）并绕过静止收敛缓存。
+// 物体运动重投影：命中动态球的像素用「球局部坐标 + prev 球心」投到上一帧相机，
+// 使运动表面也能正确时域复用。把 prev 设成 cur 可复现旧的相机-only 行为（对照基线）。
+bool gpuRtSetDynamicSphere(const float cur[3], const float prev[3], float radius, bool enable);
 // 把前 count 个探针标为 inactive（class=2），供“跳过 inactive”验收；需先 gpuRtEnableProbeAsync。
 bool gpuRtMarkInactiveProbes(unsigned int count);
 // 启用 GPU 端 6 轴 probe relocation（B3b-full）：与异步更新同批 dispatch，读刚更新的 depth。
