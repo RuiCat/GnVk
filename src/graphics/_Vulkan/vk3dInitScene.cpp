@@ -391,19 +391,6 @@ void init3DSkybox() {
         }
     }
 
-    // ── PBR 描述符集 Binding 5 → 天空盒 Cubemap (IBL) ──
-    if(GN_Vk.skyboxView && GN_Vk.skyboxSampler && GN_Vk.descriptorSetPBR) {
-        VkDescriptorImageInfo sii = {GN_Vk.skyboxSampler, GN_Vk.skyboxView,
-                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet ws{}; ws.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        ws.dstSet = GN_Vk.descriptorSetPBR;
-        ws.dstBinding = 5;
-        ws.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        ws.descriptorCount = 1;
-        ws.pImageInfo = &sii;
-        vkUpdateDescriptorSets(GN_Vk.device, 1, &ws, 0, 0);
-    }
-
     // ── 编译天空盒着色器 + 创建管线 ──
     {
         auto svSpv = LoadSPIRVFile("assets/shaders/gn3d_skybox.vert.spv");

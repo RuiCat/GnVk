@@ -66,9 +66,6 @@ void init3DGiBindings() {
     disableGiByDefault();
     // 前向 binding 4（着色器暂未使用，按 §3.7 冻结槽位预留）。
     writeGiUbo(GN_Vk.descriptorSet3D, 4);
-    // PBR binding 7=GI UBO、8=预滤波 cubemap、9=BRDF LUT。
-    writeGiUbo(GN_Vk.descriptorSetPBR, 7);
-    writeGiEnvironment(GN_Vk.descriptorSetPBR, 8, 9);
     // 延迟 binding 9=GI UBO、10=预滤波 cubemap、11=BRDF LUT（8 仍是天气雾 UBO）。
     writeGiUbo(GN_Vk.deferredLightDescriptorSet, 9);
     writeGiEnvironment(GN_Vk.deferredLightDescriptorSet, 10, 11);

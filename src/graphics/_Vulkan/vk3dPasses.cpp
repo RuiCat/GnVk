@@ -445,11 +445,7 @@ void GN_VkBegin3DPassPBR(const sMAT44 *viewProj, const sVEC3 *cameraPos,
         rpi.pClearValues = cvs;
         vkCmdBeginRenderPass(GN_Vk.commandBuffers[GN_Vk.currentFrame], &rpi, VK_SUBPASS_CONTENTS_INLINE);
     }
-    // 使用 PBR 管线
-    vkCmdBindPipeline(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelinePBR);
-    // 绑定 PBR 描述符集 (含 normal sampler + shadow sampler)
-    vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            GN_Vk.pipelineLayoutPBR, 0, 1, &GN_Vk.descriptorSetPBR, 0, 0);
+    // D5：canonical 绘制自绑管线/描述符集（drawPbrCore）；legacy PBR 管线/集已移除。
     GN_Vk.in3DPass = true;
     GN_Vk.inRenderPass = true; // 3D 渲染通道活跃
 }

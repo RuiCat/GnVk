@@ -669,23 +669,17 @@ bool createGiUbo(const float sh[GN3d::SH9_FLOAT_COUNT]) {
     return true;
 }
 
-// ── G3：重烘成功后把 PBR/deferred 的预滤波 cubemap 槽位指向新视图 ──
+// ── G3：重烘成功后把 deferred 的预滤波 cubemap 槽位指向新视图 ──
 void updateEnvironmentDescriptors(VkImageView view) {
     VkDescriptorImageInfo info = {GN_Vk.envPrefilteredSampler, view,
                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-    VkWriteDescriptorSet w[2]{}; w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w[0].dstSet = GN_Vk.descriptorSetPBR;
-    w[0].dstBinding = 8; // G1b：PBR 预滤波 cubemap
+    VkWriteDescriptorSet w[1]{}; w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w[0].dstSet = GN_Vk.deferredLightDescriptorSet;
+    w[0].dstBinding = 10; // G1b：延迟预滤波 cubemap
     w[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     w[0].descriptorCount = 1;
     w[0].pImageInfo = &info;
-    w[1].dstSet = GN_Vk.deferredLightDescriptorSet;
-    w[1].dstBinding = 10; // G1b：延迟预滤波 cubemap
-    w[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    w[1].descriptorCount = 1;
-    w[1].pImageInfo = &info;
-    if(GN_Vk.descriptorSetPBR) vkUpdateDescriptorSets(GN_Vk.device, 1, &w[0], 0, 0);
-    if(GN_Vk.deferredLightDescriptorSet) vkUpdateDescriptorSets(GN_Vk.device, 1, &w[1], 0, 0);
+    if(GN_Vk.deferredLightDescriptorSet) vkUpdateDescriptorSets(GN_Vk.device, 1, &w[0], 0, 0);
 }
 
 } // namespace

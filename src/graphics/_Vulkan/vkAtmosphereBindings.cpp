@@ -41,8 +41,6 @@ void wireAtmosphereDescriptors() {
 
     // 天空盒 set0：2/3
     writeLutPair(GN_Vk.skyboxDescriptorSet, 2, pair);
-    // PBR set0：10/11
-    writeLutPair(GN_Vk.descriptorSetPBR, 10, pair);
     // 延迟光照 set0：24/25
     writeLutPair(GN_Vk.deferredLightDescriptorSet, 24, pair);
 }
