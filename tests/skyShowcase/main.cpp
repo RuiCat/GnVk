@@ -343,19 +343,25 @@ void drawClouds(const GNg::sMAT44 &vp, const GNg::sVEC3 &camPos,
     }
     for (int i = 0; i < 12; ++i)
         inst[i].aAlpha = (0.25f + 0.65f * coverage) * (1.0f - 0.35f * env.nightVis);
-    // 阴天云盖：coverage 高时在云底铺一片 4×5 网格云块（正半边长）。
-    // 密度只依赖世界坐标 ⇒ 相邻盒噪声连续、叠成整片云层；不用负半边长 deck 大盒
+    // 阴天云盖：coverage 高时铺一片 4×5 网格云块（正半边长）。
+    // 密度只依赖世界坐标 ⇒ 邻盒噪声连续、叠成整片云层；不用负半边长 deck 大盒
     // （软渲染下公里级大盒不 rasterize，2026-11-29 实测）。
+    // "像层不像板"：盒心高度交错 + 灰 tint + 随 coverage 平滑淡入（避免阈值处突然弹出白片）。
+    // 已知边界：lavapipe 下云块可见性对距离/尺寸敏感（>~400m 或过近都可能不画），
+    // 故网格跟随相机、尺寸取实测可见组合；真 GPU 上应改世界固定 + 更大覆盖。
     uint32_t cloudCount = 12;
     if (coverage > 0.45f) {
+        const float fade = coverage * 0.8f *
+                           std::min(1.0f, std::max(0.0f, (coverage - 0.45f) / 0.35f));
         for (int gz = 0; gz < 5; ++gz)
             for (int gx = 0; gx < 4; ++gx) {
                 GNg::sCLOUD_CUBE_INSTANCE &d = inst[cloudCount++];
                 d.aCenter[0] = camPos.x + (gx - 1.5f) * 240.0f;
-                d.aCenter[1] = 260.0f;
+                d.aCenter[1] = 260.0f + ((gx * 7 + gz * 13) % 3) * 25.0f;
                 d.aCenter[2] = camPos.z + (gz - 2.0f) * 240.0f;
                 d.aHalfSize = 150.0f;
-                d.aAlpha = coverage;
+                d.aTint[0] = d.aTint[1] = d.aTint[2] = 0.70f;
+                d.aAlpha = fade;
             }
     }
     GNg::sCLOUD_CUBE_PARAMS p;
@@ -367,6 +373,8 @@ void drawClouds(const GNg::sMAT44 &vp, const GNg::sVEC3 &camPos,
                   env.ambientColor.y * 2.5f + 0.72f * env.moonLightIntensity * 0.12f,
                   env.ambientColor.z * 2.5f + 1.0f * env.moonLightIntensity * 0.12f};
     p.aFogColor = env.fogColor;
+    // 云在雾层之上：云的距离雾密度取地面的 15%，否则 400m+ 的云盖 τ>1 被染成天空雾色、
+    // 整片"消失"或成白板（2026-11-29 实测）。
     p.aFogDensity = 0.0005f + gWeather.state().fog * 0.006f;
     p.aOvercast = coverage * 0.7f;
     p.aInstances = inst;
