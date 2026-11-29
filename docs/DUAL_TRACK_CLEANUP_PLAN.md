@@ -104,11 +104,30 @@
 - **遗留**：UBO 路径（`GN_VkDraw3DSkinned`）flag=0 仍保留；Phase D 默认翻转后可废。
 
 ### Phase D — 移除 legacy（canonical 成为唯一默认后）
+
+> **D 阶段分析（2026-11-29 调研，关键：D 不是「一次删除」而是「多步迁移」，删除是最后一步）**
+>
+> 规划 D2/D3 假设可干净删除，实测有四个硬约束：
+> 1. **Blinn-Phong 无 canonical 对应**：`GN_VkDraw3D` + `gn3d.vert/frag` 是独立轻量路径，`sMESH::Draw`（非 PBR）+ decal/fog 测试在用。canonical 只有 PBR/蒙皮，**没有 Blinn-Phong**。删它须先建 canonical Blinn-Phong，或把这些调用方迁到 PBR，或**保留 Blinn-Phong**（建议保留——它是另一条合法路径，不属于「PBR 双轨」）。
+> 2. **legacy 是 parity 参考基准（oracle）**：约 10 个 gpuCheck parity 站点（layer.pbr.parityHdr/Gi/Shadow/Fog/Ap/CubeShadow、skin.canonical.parity、path.engineCanonical.*）拿 legacy 当对照。删 legacy = 删 oracle，这些测试须改写（canonical vs CPU 参考 / golden 图）。
+> 3. **legacy PBR 管线是共享基础设施**：`pipelinePBR`/`descriptorSetPBR`/`findOrCreatePBRSet` 被 vkGi/vkEnvironment/vkAtmosphereBindings/vk3dPasses 等多模块写入 GI/大气/环境绑定。删除会牵连 GI/大气接线（canonical 读同一批底层资源 giUBOBuffer/envPrefilteredView，但 legacy set 的写入点须一并清理）。
+> 4. **直接 legacy 调用方**：imoScene blob shadow、decal、fog、precipitation、batch、light 测试直绘 `GN_VkDraw3DPBR`/`GN_VkDraw3D`，须先迁移。
+>
+> **环形槽硬前提**：`kMaterialSlots=8`，真实场景（imoScene 房间+角色）单帧 draw 可能 >8 → 回收覆写尚未执行的 draw 数据（validation 错误/画面错乱）。**默认翻转前必须帧同步加固**（按帧分配、帧完成才回收，或动态扩容）。
+>
+> **建议分步（删除是 D5 不是 D1）**
+> - D0：环形槽帧同步加固 + >8 draw 多 mesh parity 站点。
+> - D1：裁决 Blinn-Phong 去留（建议保留 `GN_VkDraw3D`，仅收敛 PBR/蒙皮双轨）。
+> - D2：默认 flag 翻转 canonical（保留 legacy 一个版本周期作回退）。
+> - D3：迁移直接 legacy 调用方（blob shadow/decal/fog/precip）到 canonical 或引擎路径。
+> - D4：parity 测试去 legacy oracle 化（CPU/golden 参考）。
+> - D5：删 legacy PBR/蒙皮入口 + 重复着色器 + 共享 set 写入点清理；全门禁绿 + 无符号残留。
+
 - D1：默认 flag 翻转为 canonical；保留 flag 一个版本周期作回退。
-- D2：删 `GN_VkDraw3D`/`GN_VkDraw3DPBR`/`GN_VkDraw3DSkinned`/`GN_VkDraw3DSkinnedSsbo` 入口 + `vk3dForward`/`vkSkinDraw`/`vkSkinSsbo` 实现 + 自建布局。
-- D3：删重复着色器 `gn3d.vert/frag`、`gn3d_pbr.vert/frag`、`gn3d_skinned.vert/frag`、`gn3d_skinned_ssbo.vert/frag`（保留 canonical）。
+- D2：删 `GN_VkDraw3DPBR`/`GN_VkDraw3DSkinned`/`GN_VkDraw3DSkinnedSsbo` 入口 + `vk3dForward`(PBR 段)/`vkSkinDraw`/`vkSkinSsbo` 实现 + 自建布局（**Blinn-Phong `GN_VkDraw3D` 视 D1 裁决保留**）。
+- D3：删重复着色器 `gn3d_pbr.vert/frag`、`gn3d_skinned.vert/frag`、`gn3d_skinned_ssbo.vert/frag`（保留 canonical + Blinn-Phong `gn3d.vert/frag`）。
 - D4：`GN_VkDrawSkinnedAuto` 去 legacy 分支；`vkSkinnedDispatch` 仅 canonical。
-- **验收**：gpuCheck/单测/示例全绿；`make spv-check`/`doc-check` 通过；无 legacy 符号残留。
+- **验收**：gpuCheck/单测/示例全绿；`make spv-check`/`doc-check` 通过；无 legacy PBR/蒙皮符号残留。
 
 ---
 
