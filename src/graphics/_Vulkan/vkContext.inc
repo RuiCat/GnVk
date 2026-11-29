@@ -326,6 +326,19 @@ struct GN_VkContext {
         VkPipeline ssgiDenoisePipeline;
         VkBuffer ssgiUBOBuffer;                                                // 160 B：sSSGI_UBO
         VkDeviceMemory ssgiUBOMemory;
+        // P3：SSGI 时域累积（默认关；NSDMI 避免改巨型构造函数列表）。
+        VkImage ssgiHistoryImage[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+        VkDeviceMemory ssgiHistoryMemory[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+        VkImageView ssgiHistoryView[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+        VkFramebuffer ssgiHistoryFramebuffer[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+        VkDescriptorSetLayout ssgiTemporalDescriptorLayout = VK_NULL_HANDLE;
+        VkDescriptorSet ssgiTemporalDescriptorSet[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+        VkPipelineLayout ssgiTemporalPipelineLayout = VK_NULL_HANDLE;
+        VkPipeline ssgiTemporalPipeline = VK_NULL_HANDLE;
+        float ssgiPrevViewProj[16] = {0};
+        bool ssgiHasPrev = false;
+        int ssgiParity = 0;
+        bool ssgiTemporalEnabled = false;
         VkImage probeImages[9];
         VkDeviceMemory probeMemories[9];
         VkImageView probeViews[9];

@@ -560,6 +560,42 @@ void RunShadowCascadeCheck() {
 
 } // namespace
 
+// P3：时域 SSGI 端到端验收 —— 开启 SSGI + 时域，连续 4 帧静态场景，
+// 验证时域路径在 lavapipe 上无崩溃/校验错误且输出有效（非 clear），开关状态正确。
+void RunSsgiTemporalCheck(const GNg::sMAT44 &identity, const GNg::sMAT44 &model,
+                          const GNg::sVEC3 &eye, const GN3d::sLIGHT_UBO &light) {
+    if(!Pipe(GNg::eTEST_PIPE_GBUFFER) || !Pipe(GNg::eTEST_PIPE_DEFERRED_LIGHT)) {
+        ReportSkip("3d.ssgi.temporal", "gBuffer/deferredLight pipeline missing");
+        return;
+    }
+    GNg::GN_VkSetSsgiStrength(1.0f);
+    GNg::GN_VkSetSsgiTemporal(true);
+    if(!GNg::GN_VkSsgiTemporalActive()) {
+        ReportSkip("3d.ssgi.temporal", "temporal pipeline unavailable");
+        GNg::GN_VkSetSsgiStrength(0.0f);
+        return;
+    }
+    sQUAD quad;
+    MakeQuad(quad, 0.5f);
+    std::vector<uint8_t> pixels;
+    sFLOAT_PIXEL pixel;
+    bool ok = false;
+    for(int f = 0; f < 4; ++f) {
+        if(!BeginFrame()) break;
+        GNg::GN_VkBegin3DPassDeferred(&identity, &eye, &light, sizeof(light));
+        DrawGBufferQuadRaw(quad, model, 0.9f, 0.1f, 0.2f, 0.5f, 0.0f, 1.0f);
+        GNg::GN_VkSSAOPass();
+        GNg::GN_VkSSGIPass();
+        GNg::GN_VkDeferredLighting(&identity, &eye, &light, sizeof(light));
+        EndFrameAndWait();
+        if(ReadCenter(pixels, pixel)) ok = true;
+    }
+    GNg::GN_VkSetSsgiTemporal(false);
+    GNg::GN_VkSetSsgiStrength(0.0f);
+    if(ok) CheckNonClear("3d.ssgi.temporal", pixel);
+    else ReportFail("3d.ssgi.temporal", "frame/readback failed");
+}
+
 void Run3DChecks() {
     GNg::sMAT44 identity;
     GNg::Mat44Identity(&identity);
@@ -574,6 +610,7 @@ void Run3DChecks() {
     RunForwardChecks(identity, model, eye, ambient);
     RunPbrChecks(identity, model, eye, sun);
     RunDeferredChecks(identity, model, eye, sun);
+    RunSsgiTemporalCheck(identity, model, eye, sun);
     RunCompositeCheck(identity, model, eye, sun);
     RunAtmosphereLutCheck();
 

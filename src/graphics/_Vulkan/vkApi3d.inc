@@ -242,6 +242,9 @@ void GN_VkSSAOPass();
 // — SSGI（G4）：在 SSAOPass 之后、GN_VkDeferredLighting 之前调用。
 // GI UBO 的 envParams.w<=0 时直接返回（默认关，观感/开销不变）。
 void GN_VkSSGIPass();
+// P3：开关 SSGI 时域累积（默认关；开启需时域管线就绪）。空域双边 + 相机重投影时域混合。
+void GN_VkSetSsgiTemporal(bool enabled);
+bool GN_VkSsgiTemporalActive();
 
 // — 探针（G5b-2）：设置探针权重（0=关，默认；写 probe UBO.weight）。
 void GN_VkSetProbeWeight(float weight);
