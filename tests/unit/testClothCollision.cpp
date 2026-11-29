@@ -19,6 +19,7 @@
 #include "GN_3Dcloth.h"
 
 #include <cmath>
+#include <cstdio>
 #include <vector>
 
 using namespace GN3d;
@@ -366,4 +367,74 @@ TEST_CASE(clothResetKeepsColliders) {
     CHECK_EQ(cloth.meshColliderTriangleCount(), 2u);
     CHECK_NEAR(cloth.positions()[0].x, 0.0f, 1.0e-6);
     CHECK_NEAR(cloth.positions()[0].y, 0.0f, 1.0e-6);
+}
+
+// ── P1.6：布料自碰撞 ─────────────────────────────────────────
+namespace {
+// 非相邻顶点（网格拓扑 2 环外）的最小间距。自碰撞应抬高这个下限。
+float minNonAdjacentDistance(const cCLOTH &cloth, int nx) {
+    const GNg::sVEC3 *p = cloth.positions();
+    const uint32_t n = cloth.vertexCount();
+    float best = 1e30f;
+    for (uint32_t i = 0; i < n; ++i) {
+        const int ix = (int)(i % (uint32_t)nx), iy = (int)(i / (uint32_t)nx);
+        for (uint32_t j = i + 1; j < n; ++j) {
+            const int jx = (int)(j % (uint32_t)nx), jy = (int)(j / (uint32_t)nx);
+            const int di = std::abs(ix - jx), dj = std::abs(iy - jy);
+            if (di <= 2 && dj <= 2) continue;
+            const float dx = p[i].x - p[j].x, dy = p[i].y - p[j].y, dz = p[i].z - p[j].z;
+            const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (d < best) best = d;
+        }
+    }
+    return best;
+}
+} // namespace
+
+TEST_CASE(clothSelfCollisionRaisesMinSeparation) {
+    // 受控场景：零重力零风的平网格，自碰撞厚度 > 非相邻顶点自然间距，
+    // 于是自碰撞把网格"撑开"到厚度下限；关掉则保持自然间距。对照最小间距。
+    auto build = [](bool selfCollide) {
+        sCLOTH_DESC desc = makeDesc(6, 3, 0.1f);
+        desc.aPinMode = eCLOTH_PIN_NONE;
+        desc.aGravity = GNg::sVEC3{0.0f, 0.0f, 0.0f};
+        desc.aWind = GNg::sVEC3{0.0f, 0.0f, 0.0f};
+        desc.aSelfCollision = selfCollide;
+        desc.aSelfCollisionThickness = 0.35f; // > 3*spacing=0.3 的自然最小间距
+        cCLOTH *cloth = new cCLOTH();
+        cloth->create(desc);
+        for (int i = 0; i < 200; ++i) cloth->step(1.0f / 60.0f);
+        return cloth;
+    };
+    cCLOTH *on = build(true);
+    cCLOTH *off = build(false);
+    const float sepOn = minNonAdjacentDistance(*on, 6);
+    const float sepOff = minNonAdjacentDistance(*off, 6);
+    // 自碰撞应抬高非相邻顶点的最小间距（撑开到厚度附近）。
+    CHECK(sepOn > sepOff + 0.02f);
+    // 不炸：所有顶点有限。
+    const GNg::sVEC3 *p = on->positions();
+    for (uint32_t i = 0; i < on->vertexCount(); ++i) {
+        CHECK(std::isfinite(p[i].x) && std::isfinite(p[i].y) && std::isfinite(p[i].z));
+    }
+    delete on;
+    delete off;
+}
+
+TEST_CASE(clothSelfCollisionDeterministic) {
+    sCLOTH_DESC desc = makeDesc(6, 6, 0.2f);
+    desc.aSelfCollision = true;
+    desc.aSelfCollisionThickness = 0.15f;
+    desc.aWind = GNg::sVEC3{0.0f, 0.0f, -4.0f};
+    cCLOTH a, b;
+    CHECK(a.create(desc));
+    CHECK(b.create(desc));
+    for (int i = 0; i < 120; ++i) { a.step(1.0f / 60.0f); b.step(1.0f / 60.0f); }
+    const GNg::sVEC3 *pa = a.positions();
+    const GNg::sVEC3 *pb = b.positions();
+    for (uint32_t i = 0; i < a.vertexCount(); ++i) {
+        CHECK_NEAR(pa[i].x, pb[i].x, 1e-6f);
+        CHECK_NEAR(pa[i].y, pb[i].y, 1e-6f);
+        CHECK_NEAR(pa[i].z, pb[i].z, 1e-6f);
+    }
 }

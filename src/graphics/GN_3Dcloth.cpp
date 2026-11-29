@@ -278,6 +278,7 @@ void cCLOTH::step(float dt) {
         for(size_t i = 0; i < aContacted.size(); ++i) aContacted[i] = 0;
         for(int iteration = 0; iteration < kSolveIterations; ++iteration) solveConstraints(h);
         solveColliders();
+        solveSelfCollision(); // P1.6：非相邻顶点互推
         updateVelocities(h);
         // 接触响应必须在速度更新**之后**：这一步的速度才是本子步的真实速度。
         // 即使不设摩擦也要调用 —— 见 resolveContactResponse 的说明（零恢复系数）。
@@ -475,6 +476,100 @@ bool cCLOTH::pushOutOfMesh(const sMESH_COLLIDER &mesh, GNg::sVEC3 &position,
     position = bestTarget;
     outNormal = bestNormal;
     return true;
+}
+
+// P1.6：布料自碰撞——空间哈希加速的非相邻顶点互推。
+// 相邻顶点（网格拓扑 2 环内，max(|di|,|dj|)<=2）跳过：它们由距离约束维持间距，
+// 自碰撞若插手会与约束打架、把布撕开。只处理"远处折叠过来贴到一起"的顶点。
+void cCLOTH::solveSelfCollision() {
+    if(!aDesc.aSelfCollision || aPositions.size() < 2) return;
+    const int nx = aDesc.aNx;
+    if(nx < 2) return;
+    float thickness = aDesc.aSelfCollisionThickness;
+    if(!(thickness > 0.0f)) thickness = aDesc.aSpacing * 0.5f;
+    if(!(thickness > 1e-6f)) return;
+    const float thickSq = thickness * thickness;
+
+    // 当前 AABB → 均匀网格（cellSize = thickness，查 3×3×3 邻域不漏）。
+    GNg::sVEC3 mn = aPositions[0], mx = aPositions[0];
+    for(size_t i = 1; i < aPositions.size(); ++i) {
+        const GNg::sVEC3 &p = aPositions[i];
+        if(p.x < mn.x) mn.x = p.x;
+        if(p.y < mn.y) mn.y = p.y;
+        if(p.z < mn.z) mn.z = p.z;
+        if(p.x > mx.x) mx.x = p.x;
+        if(p.y > mx.y) mx.y = p.y;
+        if(p.z > mx.z) mx.z = p.z;
+    }
+    const float inv = 1.0f / thickness;
+    int dim[3];
+    const float span[3] = {mx.x - mn.x, mx.y - mn.y, mx.z - mn.z};
+    long total = 1;
+    for(int k = 0; k < 3; ++k) {
+        dim[k] = (int)floorf(span[k] * inv) + 1;
+        if(dim[k] < 1) dim[k] = 1;
+        if(dim[k] > 256) dim[k] = 256; // 封顶防内存爆炸
+        total *= dim[k];
+    }
+    if(total > 4000000L) return; // 网格过大：放弃自碰撞（保守，不崩）
+    std::vector<std::vector<uint32_t>> cells((size_t)total);
+    auto cellOf = [&](const GNg::sVEC3 &p, int out[3]) {
+        const float local[3] = {(p.x - mn.x) * inv, (p.y - mn.y) * inv, (p.z - mn.z) * inv};
+        for(int k = 0; k < 3; ++k) {
+            int c = (int)floorf(local[k]);
+            if(c < 0) c = 0;
+            if(c >= dim[k]) c = dim[k] - 1;
+            out[k] = c;
+        }
+    };
+    auto indexOf = [&](int x, int y, int z) -> int {
+        if(x < 0 || y < 0 || z < 0 || x >= dim[0] || y >= dim[1] || z >= dim[2]) return -1;
+        return (z * dim[1] + y) * dim[0] + x;
+    };
+    for(size_t i = 0; i < aPositions.size(); ++i) {
+        int c[3];
+        cellOf(aPositions[i], c);
+        cells[(size_t)indexOf(c[0], c[1], c[2])].push_back((uint32_t)i);
+    }
+
+    // 逐顶点查邻域，j>i 去重；非相邻且距离 < thickness 时按 invMass 权重推开。
+    for(size_t i = 0; i < aPositions.size(); ++i) {
+        if(aInvMass[i] <= 0.0f) continue;
+        const int ix = (int)(i % (size_t)nx);
+        const int iy = (int)(i / (size_t)nx);
+        int base[3];
+        cellOf(aPositions[i], base);
+        for(int dz = -1; dz <= 1; ++dz) {
+            for(int dy = -1; dy <= 1; ++dy) {
+                for(int dx = -1; dx <= 1; ++dx) {
+                    const int cell = indexOf(base[0] + dx, base[1] + dy, base[2] + dz);
+                    if(cell < 0) continue;
+                    const std::vector<uint32_t> &bucket = cells[(size_t)cell];
+                    for(size_t b = 0; b < bucket.size(); ++b) {
+                        const uint32_t j = bucket[b];
+                        if(j <= (uint32_t)i) continue;
+                        if(aInvMass[j] <= 0.0f) continue;
+                        const int jx = (int)(j % (size_t)nx);
+                        const int jy = (int)(j / (size_t)nx);
+                        const int di = (ix > jx) ? (ix - jx) : (jx - ix);
+                        const int dj = (iy > jy) ? (iy - jy) : (jy - iy);
+                        if(di <= 2 && dj <= 2) continue; // 拓扑相邻：交给距离约束
+                        const GNg::sVEC3 delta = subVec(aPositions[i], aPositions[j]);
+                        const float distSq = lengthSqVec(delta);
+                        if(distSq >= thickSq || distSq < 1e-12f) continue;
+                        const float dist = sqrtf(distSq);
+                        const GNg::sVEC3 n = scaleVec(delta, 1.0f / dist);
+                        const float overlap = thickness - dist;
+                        const float wSum = aInvMass[i] + aInvMass[j];
+                        if(wSum <= 0.0f) continue;
+                        const float corr = overlap / wSum;
+                        aPositions[i] = addVec(aPositions[i], scaleVec(n, corr * aInvMass[i]));
+                        aPositions[j] = subVec(aPositions[j], scaleVec(n, corr * aInvMass[j]));
+                    }
+                }
+            }
+        }
+    }
 }
 
 void cCLOTH::updateVelocities(float step) {

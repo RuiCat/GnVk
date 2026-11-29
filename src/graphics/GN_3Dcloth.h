@@ -64,6 +64,10 @@ struct sCLOTH_DESC {
     // 默认 **0**（保持 v1 的"无摩擦"行为，老代码与老测试不受影响）；
     // 实际场景建议 0.2~0.5 —— 否则布料落在球/桌面上会一直往下滑。
     float aFriction;
+    // P1.6：自碰撞（默认关）。开启后非相邻顶点间距小于 aSelfCollisionThickness
+    // 时互相推开（空间哈希加速）；相邻顶点（网格拓扑 2 环内）跳过，避免与距离约束打架。
+    bool aSelfCollision = false;
+    float aSelfCollisionThickness = 0.0f; // <=0 时取 aSpacing*0.5
 };
 
 // 碰撞体种类。三角网碰撞体内部持有顶点副本（不与调用方共享所有权）。
@@ -150,6 +154,7 @@ class cCLOTH {
     void integrateVelocities(float step);
     void solveConstraints(float step);
     void solveColliders();
+    void solveSelfCollision(); // P1.6
     void updateVelocities(float step);
     void updateNormals();
     void resolveContactResponse();

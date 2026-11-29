@@ -84,7 +84,7 @@
 | P1.3 | 多层管线 P6：延迟/前向混排 | A3 | 同一帧里不透明走延迟、透明走前向；需裁决 Q3 深度格式 | gpuCheck：混排路径像素正确 | `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 | ≥1 天 |
 | P1.4 | DDGI 探针动态化 | A4 | 决定是否复用 Cornell 的异步更新路径；引擎侧加 `GN_VkUpdateProbes(cb, budget)` | gpuCheck：切光后探针 age 归零；收敛 DC < 1e-3 | `PROBE_BAKE_PLAN.md` §10.3 | 中 |
 | P1.5 ✅ | glTF BLEND 透明排序 | B3 | 按 AABB 中心到相机距离排序 BLEND 材质；双 pass（先不透明再透明）或 OIT | 单测：排序顺序正确；gpuCheck：透明物体不穿模 | `GN_3Dmodel.h:136`（已有 `DrawPBRSorted`） | 中 |
-| P1.6 | 布料自碰撞 | B4 | 空间哈希网格 + 点对点互推 | 单测：叠布不互穿；确定性 | `REMAINING_GAPS.md` C5 | ≥1 天 |
+| P1.6 ✅ | 布料自碰撞 | B4 | 空间哈希网格 + 点对点互推 | 单测：叠布不互穿；确定性 | `REMAINING_GAPS.md` C5 | ≥1 天 |
 | P1.7 ✅ | 布娃娃关节角限制 | B5 | 带角限制的球窝关节求解器替代 distance 关节 | 单测：膝盖不反向弯 | `REMAINING_GAPS.md` C6 | ≥1 天 |
 | P1.8 ✅ | 物理三角网尖刺/边-边 | B6 | 三角形顶点在盒内的检测 + 边-边最近距离 | 单测：尖刺场景不漏 | `REMAINING_GAPS.md` C7 | ≥1 天 |
 | P1.9 | 布料 GPU 上传与绘制 | B9 | `vkClothDraw.cpp` 接入布料顶点缓冲；compute 结果上传 + 绘制管线 | gpuCheck：布料可见且形变正确 | `GN_3Dcloth.cpp` P8/P9 | 中 |
