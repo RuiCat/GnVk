@@ -79,10 +79,21 @@
 - **下一步 Phase B**：把 canonical 接引擎默认（`GN_3Dmodel::Draw` 入队 + 帧编排 flush + feature flag），双轨整帧 parity。
 
 ### Phase B — 引擎默认接入 canonical（feature flag，双轨并存可切换）
-- B1：`GN_Vk.useCanonicalPath` flag；`GN_3Dmodel::Draw` 按 flag 选 legacy 直绘 or 入队。
-- B2：帧编排（`GN_VkBegin3DPass`/`End3DPass` 之间）收集队列，`End3DPass` 前 `GN_VkFlushLayer(FORWARD_OPAQUE/ALPHA)`。
-- B3：gpuCheck/示例双轨 parity：同一场景 flag=0/1 整帧逐像素一致（`path.engineCanonical.parity`）。
-- **验收**：引擎默认场景（imoScene 或 gpuCheck 3D）两轨整帧 maxDiff≤2；flag=0 行为逐位不变。
+
+> **接入点裁决（2026-11-29 调研）**：引擎 PBR 默认路径是 `sMESH::DrawPBRLevel` → `GN_VkDraw3DPBR`（叶绘制），上层 `cMODEL::DrawPBR/DrawPBRSorted` → `cullDrawModelsPBR`/`GN_Entity` 在 `GN_VkBegin3DPassPBR…End3DPass` 内逐 mesh 直绘。**不走 `sRENDER_QUEUE`**（层队列执行器是 demonstration 路径）。故 Phase B 在**叶绘制处加 flag 分支**最省：`DrawPBRLevel` 按 flag 选 `GN_VkDraw3DPBR`（legacy）或 `GN_VkLayerDrawPBR`（canonical），上层编排不动。
+
+**关键工作（canonical 引擎化补齐）**
+- B1 **feature flag**：`GN_Vk.useCanonicalPbr`（默认 false=legacy）；`sMESH::DrawPBRLevel` 末尾按 flag 分支。flag=0 逐位不变。
+- B2 **材质 UBO 组装**：叶处把 `dr/dg/db/rough/metal/ao/alphaCutoff/emissive/opacity` 填 `sMATERIAL_UBO`（albedo.rgb=diffuse、albedo.a=alphaCutoff、pbr=rough/metal/ao、emissive）。
+- B3 **纹理适配**：引擎用 `sIMAGE`（vkImageView/vkSampler），canonical `GN_VkLayerDrawPBR` 收 `sTEXTURE_GPU`（aView/aSampler）。加适配（改收 view+sampler 参数，或 `sIMAGE`→临时 `sTEXTURE_GPU` 包装）；无纹理时用引擎默认白图/平面法线。
+- B4 **多 draw 环形槽**：引擎一帧绘多 mesh，canonical 当前单材质集（每 draw 覆写纹理描述符）会冲突。扩 `kMaterialSlots` 环形材质集（UBO+纹理各槽），与 `vkRenderQueue` 同原则。
+- B5 **blend + opacity**：legacy BLEND 走混合管线（`pipelinePBRBlend`）+ opacity；canonical 当前仅 `eBLEND_NONE`。加 canonical blend 变体（srcAlpha/oneMinusSrcAlpha）+ opacity 入 albedo.a，BLEND mesh 走之。
+- B6 **pass 兼容**：canonical 管线用 `renderPass3D`（MSAA→resolve hdrImage），与 `GN_VkBegin3DPassPBR` 同 pass；确认在 PBR pass 内录制兼容（`in3DPass` 守卫）。
+
+**验收**
+- B7 gpuCheck `path.engineCanonical.parity`：同一多 mesh 场景（含 OPAQUE/MASK/BLEND + 纹理 + 法线），flag=0/1 整帧线性 HDR maxDiff≤0.1（读 hdrImage 绕 composite）；flag=0 与接入前逐位一致。
+- B8 示例（imoScene）flag=1 可渲染、无 validation 错误；视觉验收留 Phase 2 真机。
+- **门槛**：B4/B5 是多 mesh 引擎化的硬前提；单 mesh parity（A2 已验）不等于引擎多 draw 正确。
 
 ### Phase C — 蒙皮分流收敛
 - C1：`GN_VkDrawSkinnedAuto` 增 canonical 分支（set2），UBO/SSBO 统一走 `GN_VkDraw3DSkinnedCanonical`（骨 SSBO 已无 128 上限，UBO 路径可废）。
