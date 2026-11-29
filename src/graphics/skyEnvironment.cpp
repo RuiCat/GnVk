@@ -62,8 +62,10 @@ sSKY_ENVIRONMENT deriveSkyEnvironment(const sSKY_ENV_INPUT &input) {
         float trans[3] = {1.0f, 1.0f, 1.0f};
         computeTransmittance(input.atmosphere, origin, sunDir, trans);
         env.sunLightColor = {trans[0], trans[1], trans[2]};
+        // 阴天直射光全消光（overcast=1 ⇒ 0）：留 25% 直射会让雪面(albedo≈0.9)比灰天空还亮、
+        // 观感"地面发亮"（2026-11-29 用户实测雪天）。全阴天只有漫射天光（环境光项）。
         env.sunLightIntensity = kSunMaxIntensity * clamp01(w.sunIntensity) *
-                                smoothstep(-3.0f, 2.0f, sunAltDeg) * (1.0f - 0.75f * overcast);
+                                smoothstep(-3.0f, 2.0f, sunAltDeg) * (1.0f - overcast);
     }
 
     // ── 月光：冷色、相位×高度×天气衰减 ──
