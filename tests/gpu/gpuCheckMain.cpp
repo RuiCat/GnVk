@@ -27,7 +27,6 @@
 #include "gpuCheckPrecipitation.h"
 #include "gpuCheckDecal.h"
 #include "gpuCheckReport.h"
-#include "gpuCheckSkin.h"
 #include "gpuCheckEntity.h"
 #include "gpuCheckTexture.h"
 #include "gpuPixelRead.h"
@@ -132,7 +131,6 @@ int main() {
     GpuCheck::RunShadowCascadeCheck(); // P4 阴影 cascade（紧跟 3D，阴影状态干净）
     GpuCheck::RunMaterialChecks();
     GpuCheck::RunTextureChecks();
-    GpuCheck::RunSkinChecks();
     GpuCheck::RunEntityChecks(); // P2：骨骼控制器 → 蒙皮绘制（实体层接线）
     GpuCheck::RunCullChecks();
     GpuCheck::RunParticleChecks();

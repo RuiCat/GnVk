@@ -59,9 +59,8 @@ void createDecals() {
     gDecalReady = true;
 }
 
-// 地面：一块 400 m 的正方形，走 **PBR 管线**（`GN_VkDraw3DPBR`）。gpuCheck 的
-// ground.placement 验证过这条路径；绕序 0,2,1 / 0,3,2 是 CCW（法线 +Y），
-// 与 U2b 后 PBR 的 frontFace=CW 匹配（CCW 内容 + 投影 Y 翻转 ⇒ 帧缓冲 CW）。
+// 地面：一块 400 m 的正方形，走 **canonical PBR**（`GN_VkLayerDrawPBRPass`，D3 迁移）。
+// 绕序 0,2,1 / 0,3,2 是 CCW（法线 +Y），与 canonical PBR 的 frontFace=CCW 匹配。
 void drawGround() {
     const float y = groundHeight() - 0.02f;
     const float half = 200.0f;

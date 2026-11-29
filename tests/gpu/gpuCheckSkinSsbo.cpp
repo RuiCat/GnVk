@@ -72,10 +72,10 @@ bool drawAndRead(const GNg::sMAT44 &viewProj, bool twoDraws, const GN3d::sSKINNE
     const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
     if(!GNg::GN_VkBeginFrame()) return false;
     GNg::GN_VkBegin3DPass(&viewProj, &eye, 0, 0);
-    bool drew = GNg::GN_VkDraw3DSkinnedSsbo(quadA, 4, kQuadIndexCCW, 6, paletteA, paletteACount,
+    bool drew = GNg::GN_VkDraw3DSkinnedCanonical(quadA, 4, kQuadIndexCCW, 6, paletteA, paletteACount,
                                             &identity, 0.9f, 0.4f, 0.2f);
     if(twoDraws) {
-        drew = drew && GNg::GN_VkDraw3DSkinnedSsbo(quadB, 4, kQuadIndexCCW, 6, paletteB,
+        drew = drew && GNg::GN_VkDraw3DSkinnedCanonical(quadB, 4, kQuadIndexCCW, 6, paletteB,
                                                    paletteBCount, &identity, 0.9f, 0.4f, 0.2f);
     }
     GNg::GN_VkEnd3DPass();
@@ -178,17 +178,17 @@ void reportInvalid() {
     GNg::sMAT44 identity;
     GNg::Mat44Identity(&identity);
 
-    const bool zeroCount = !GNg::GN_VkDraw3DSkinnedSsbo(quad, 4, kQuadIndexCCW, 6, &palette[0], 0,
+    const bool zeroCount = !GNg::GN_VkDraw3DSkinnedCanonical(quad, 4, kQuadIndexCCW, 6, &palette[0], 0,
                                                        &identity, 1.0f, 1.0f, 1.0f);
-    const bool tooMany = !GNg::GN_VkDraw3DSkinnedSsbo(quad, 4, kQuadIndexCCW, 6, &palette[0], 4097,
+    const bool tooMany = !GNg::GN_VkDraw3DSkinnedCanonical(quad, 4, kQuadIndexCCW, 6, &palette[0], 4097,
                                                      &identity, 1.0f, 1.0f, 1.0f);
-    const bool nullArgs = !GNg::GN_VkDraw3DSkinnedSsbo(0, 4, kQuadIndexCCW, 6, &palette[0], 1,
+    const bool nullArgs = !GNg::GN_VkDraw3DSkinnedCanonical(0, 4, kQuadIndexCCW, 6, &palette[0], 1,
                                                       &identity, 1.0f, 1.0f, 1.0f) &&
-                          !GNg::GN_VkDraw3DSkinnedSsbo(quad, 4, kQuadIndexCCW, 6, 0, 1, &identity,
+                          !GNg::GN_VkDraw3DSkinnedCanonical(quad, 4, kQuadIndexCCW, 6, 0, 1, &identity,
                                                        1.0f, 1.0f, 1.0f) &&
-                          !GNg::GN_VkDraw3DSkinnedSsbo(quad, 4, kQuadIndexCCW, 6, &palette[0], 1,
+                          !GNg::GN_VkDraw3DSkinnedCanonical(quad, 4, kQuadIndexCCW, 6, &palette[0], 1,
                                                        0, 1.0f, 1.0f, 1.0f);
-    const bool outsidePass = !GNg::GN_VkDraw3DSkinnedSsbo(quad, 4, kQuadIndexCCW, 6, &palette[0], 1,
+    const bool outsidePass = !GNg::GN_VkDraw3DSkinnedCanonical(quad, 4, kQuadIndexCCW, 6, &palette[0], 1,
                                                         &identity, 1.0f, 1.0f, 1.0f);
 
     char detail[192];

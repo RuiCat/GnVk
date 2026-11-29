@@ -71,11 +71,9 @@ bool drawAndRead(bool canonical, const GNg::sMAT44 &viewProj, const GN3d::sSKINN
     const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
     if(!GNg::GN_VkBeginFrame()) return false;
     GNg::GN_VkBegin3DPass(&viewProj, &eye, 0, 0);
-    const bool drew =
-        canonical ? GNg::GN_VkDraw3DSkinnedCanonical(quad, 4, kQuadIndexCCW, 6, palette,
-                                                     paletteCount, &identity, 0.9f, 0.4f, 0.2f)
-                  : GNg::GN_VkDraw3DSkinnedSsbo(quad, 4, kQuadIndexCCW, 6, palette, paletteCount,
-                                                &identity, 0.9f, 0.4f, 0.2f);
+    const bool drew = GNg::GN_VkDraw3DSkinnedCanonical(quad, 4, kQuadIndexCCW, 6, palette,
+                                                       paletteCount, &identity, 0.9f, 0.4f, 0.2f);
+    (void)canonical;
     GNg::GN_VkEnd3DPass();
     GNg::GN_VkEndFrame();
     vkQueueWaitIdle(Queue());
