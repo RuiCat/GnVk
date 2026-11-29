@@ -1,10 +1,13 @@
 # 多层渲染流水线规划（场景物体多着色器 / 逐物体多 pass）
 
-> **状态**：📋 已完成 — 多层渲染设计；CPU 侧 `GN_RenderPipeline` / `GN_RenderQueue` 已落地，GPU 全路径按 §5 分期。
+> **状态**：📋 已完成 — 多层渲染设计 + GPU 全路径落地。CPU 侧 `GN_RenderPipeline` / `GN_RenderQueue`；GPU 侧 `vkRenderQueue`（层队列执行器）+ `vkBindingLayoutGpu`（canonical 布局）+ `vkShaderProgramGpu`（外部 SPIR-V 热重载）。P4/P5/P6 混排已实现，蒙皮 canonical 迁移待做。
 
 > **本文件写于 2026-11-20**：当时只有设计、不改代码。之后 P0（CPU 契约 + 单测）、P1a/P1b（管线缓存 v2）、
-> P2a/P3-CPU（统一绑定表 + 层队列，CPU 侧）陆续落地，进度已逐条标在 §5；**P4 起（逐物体多 pass、
-> 外部 SPIR-V 热重载、延迟/前向混排）仍未实现**。分期推进，每期独立验收。
+> P2a/P3-CPU（统一绑定表 + 层队列，CPU 侧）陆续落地。**2026-11-29：P4/P5/P6 GPU 全路径落地**——
+> `vkRenderQueue` 的 `GN_VkFlushLayer`（前向/描边/透明）、`GN_VkFlushShadowLayer`（4 级 cascade）、
+> `GN_VkFlushGBufferLayer`（3 MRT）、`GN_VkFlushMixedLayer`（延迟前向混排）；`vkShaderProgramGpu`
+> 外部 SPIR-V 稳定地址热重载。gpuCheck `layer.*` / `shader.*` / `path.deferred.mixed` 验收（145 站）。
+> 蒙皮 canonical（`gn.skinned.pbr` + set2）仍待做。分期推进，每期独立验收。
 >
 > **需求确认（2026-11-20，用户答复）**
 > - 层含义：**D+C**——既要有「物体 → 不同着色器」的选择，也要有「渲染通道分层」，并且同一物体可以被多套着色器分多趟渲染（阴影 / G-Buffer / 前向 / 描边等）。
@@ -848,6 +851,8 @@ P0 ──> P1 ──> P2 ──> P3 ──> P4 ──> P6
 
 ### P4 逐物体多 pass（阴影 / G-Buffer / 描边 / 透明）
 
+> **✅ 2026-11-29 落地**：`vkRenderQueue` `GN_VkFlushLayer`/`FlushShadowLayer`/`FlushGBufferLayer`；gpuCheck `layer.multiPass/shadow.cascades/gbuffer.mrt/outline/blend`。静态 vec3 几何、描边宽度固定为 v1 边界。
+
 **目标**：同一物体按层掩码进入多趟，逐层可用不同程序；默认 PBR 行为不变。
 
 | 项 | 内容 |
@@ -868,6 +873,8 @@ P0 ──> P1 ──> P2 ──> P3 ──> P4 ──> P6
 **失败怎么办**：分层是显式 API，可逐层开关定位；某层失败先禁用该层掩码，不阻塞其它层。
 
 ### P5 外部 SPIR-V + 热重载
+
+> **✅ 2026-11-29 落地**：`vkShaderProgramGpu` 加载/校验/原子注册/稳定地址热重载；gpuCheck `shader.external.load/invalid`、`shader.reload`。外部样本用 `gn3d_layer.*.spv`。
 
 **目标**：从磁盘加载 `.spv` 程序，校验、绘制、回退、热重载。
 **前置**：P3 完成（需要 `gn3d_unlit.*.spv` 作为外部程序样本；P3 之前它不存在）。
@@ -891,6 +898,8 @@ P0 ──> P1 ──> P2 ──> P3 ──> P4 ──> P6
 **失败怎么办**：加载器支持「只注册不绘制」诊断模式；像素失败先确认程序选择，再确认绑定表。
 
 ### P6 延迟/前向混排 + 蒙皮 canonical + 收尾
+
+> **✅ 2026-11-29 混排落地**：`GN_VkFlushMixedLayer` + mixedRenderPass（LOAD hdr+gDepth），Q3 深度格式已解（同用 depthFormat）；gpuCheck `path.deferred.mixed`。设计见 `MIXED_DEFERRED_FORWARD_DESIGN.md`。**蒙皮 canonical 迁移 + 双轨清理仍待做**。
 
 **目标**：标准 PBR 走 G-Buffer、自定义程序走前向，同帧混排；清理双轨；性能与文档收尾。
 

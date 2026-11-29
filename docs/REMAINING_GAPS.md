@@ -7,7 +7,7 @@
 这份清单把 P0–P6 规划之外、以及各轮视频制作时**明确留档未做**的项汇总起来，
 按"能否在没有外部资产的容器里落地 + 是否可自动验收"排序。
 
-> 2026-11-26 补充：C5–C7、B8 为缺陷审查批分析新增；D4 修正。**执行顺序见 `NEXT_PHASE_PLAN.md`**。
+> 2026-11-26 补充：C5–C7、B8 为缺陷审查批分析新增；D4 修正。**执行顺序见 `INTEGRATION_PLAN.md`**（NEXT_PHASE_PLAN 已冻结为历史）。
 
 标记：
 - **[可做]** 纯 CPU 或现有 GPU 能力即可完成，能写单测/gpuCheck；
@@ -37,7 +37,7 @@
 | B6 | ~~cube shadow 的 PCSS 软化~~ | ✅ 2026-11-25 完成：阻塞物搜索 + 半影估计 + PCF；光源物理半径走 `coneAngles.z` | — | 已完成 |
 | B7 | ~~多光源 cube shadow 选灯~~ | ✅ 2026-11-25 完成：**层号按注册顺序固定分配**（`assignCubeShadowLayers`，与相机无关）+ 评分选灯 `pickCubeShadowLights`（排名只用于选谁，不当层号）。曾经的「轮转」做法已删除——它会让影子随视角闪进闪出 | — | 已完成 |
 | B5 | `sMATERIAL::aEmissive` 已打通 ✅ | 2026-11-25 完成 | — | 已完成 |
-| B8 | 多层渲染管线 GPU 全路径（P4–P6） | CPU 侧 `GN_RenderPipeline`/`GN_RenderQueue` 已落地；P4 逐物体多 pass / P5 外部 SPIR-V 热重载 / P6 延迟前向混排未做，设计见 `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 | 换场景仍要手写编排；Q3 深度格式未决 → INTEGRATION_PLAN P1.1–P1.3 | [大改] |
+| B8 | ~~多层渲染管线 GPU 全路径（P4–P6）~~ | ✅ 2026-11-29 落地：`vkRenderQueue`（`GN_VkFlushLayer`/`FlushShadowLayer`/`FlushGBufferLayer`/`FlushMixedLayer`）+ `vkBindingLayoutGpu` + `vkShaderProgramGpu`（热重载）；gpuCheck `layer.*`/`shader.*`/`path.deferred.mixed`（INTEGRATION_PLAN P1.1–P1.3 ✅） | 蒙皮 canonical（`gn.skinned.pbr`+set2）+ 双轨清理待做；执行器静态 vec3 几何、混排单采样 | [部分完成] |
 | B9 | ~~天空管线 v2（昼夜/星空/月/极光/天气夜耦合）~~ | ✅ 2026-11-29 完成：`skyClock`/`starCatalog`(BSC5 V≤5.0)/`skyEnvironment` 快照 + `vkNightSky` 星图 cubemap + `skyNight.glsl`；IBL 重烘挂 PreFrame；`make skyShowcaseVideo` 出 720p×810 帧 mp4 | gpuCheck 天空站点（sky.night/stars/moon/aurora）未加，可选 | 已完成 |
 
 ## C. 场景 / 物理 / 角色
