@@ -465,6 +465,7 @@ static bool drawPbrCore(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3
     const VkDeviceSize idxOfs = s_idxOfs;
     s_vtxOfs += vtxSize;
     s_idxOfs += idxSize;
+    GN_VkSetLast3DIndexCount((indices && indexCount > 0) ? indexCount : 0); // D4：LOD 诊断
 
     uint32_t slot = s_slotCursor++;
     if(slot >= s_materialSet.size()) {

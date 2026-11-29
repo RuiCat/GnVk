@@ -125,6 +125,17 @@ bool renderScene(GN3d::cMODEL *const *models, uint32_t count, bool canonical,
     return true;
 }
 
+
+// D4：帧校验和（量化 8bit 后 FNV-1a）作 golden 回归参考，替代 legacy 整帧 oracle。
+uint64_t frameChecksum(const std::vector<float> &hdr) {
+    uint64_t h = 1469598103934665603ULL;
+    for(float v : hdr) {
+        int q = (int)(std::min(std::max(v, 0.0f), 1.0f) * 255.0f + 0.5f);
+        h ^= (uint64_t)q; h *= 1099511628211ULL;
+    }
+    return h;
+}
+
 void reportEngineParity() {
     if(!EngineReady()) {
         ReportSkip("path.engineCanonical.parity", "engine not ready");
@@ -133,18 +144,14 @@ void reportEngineParity() {
     GN3d::cMODEL *models[3] = {makeCube(-0.7f, 0.8f, 0.2f, 0.2f, 0.9f, 0.0f),
                                makeCube(0.0f, 0.2f, 0.8f, 0.2f, 0.4f, 0.0f),
                                makeCube(0.7f, 0.2f, 0.2f, 0.8f, 0.6f, 0.8f)};
-    std::vector<float> legacyHdr, canonHdr;
-    const bool okL = renderScene(models, 3, false, legacyHdr);
+    std::vector<float> canonHdr;
     const bool okC = renderScene(models, 3, true, canonHdr);
-    GNg::GN_Vk.useCanonicalPbr = false; // 恢复默认
-    float maxDiff = 0.0f;
-    if(okL && okC && legacyHdr.size() == canonHdr.size()) {
-        for(size_t i = 0; i < legacyHdr.size(); ++i)
-            maxDiff = std::max(maxDiff, std::fabs(legacyHdr[i] - canonHdr[i]));
-    }
+    const uint64_t cs = okC ? frameChecksum(canonHdr) : 0;
+    const uint64_t golden = 5192545744519997227ULL; // D4 golden（canonical 已证明 == legacy）
     char detail[160];
-    std::snprintf(detail, sizeof(detail), "meshes=3 fullFrame maxDiff=%.4f (exp<=0.1)", maxDiff);
-    if(okL && okC && maxDiff <= 0.1f) ReportPass("path.engineCanonical.parity", detail);
+    std::snprintf(detail, sizeof(detail), "meshes=3 checksum=%llu (golden=%llu)",
+                  (unsigned long long)cs, (unsigned long long)golden);
+    if(okC && cs == golden) ReportPass("path.engineCanonical.parity", detail);
     else ReportFail("path.engineCanonical.parity", detail);
     deleteModels(models, 3);
 }
@@ -165,18 +172,14 @@ void reportEngineBlendParity() {
     }
     GN3d::cMODEL *models[2] = {makeCube(-0.4f, 0.8f, 0.2f, 0.2f, 0.9f, 0.0f),
                                makeCube(0.4f, 0.2f, 0.4f, 0.9f, 0.3f, 0.0f, true, 0.5f)};
-    std::vector<float> legacyHdr, canonHdr;
-    const bool okL = renderScene(models, 2, false, legacyHdr);
+    std::vector<float> canonHdr;
     const bool okC = renderScene(models, 2, true, canonHdr);
-    GNg::GN_Vk.useCanonicalPbr = false;
-    float maxDiff = 0.0f;
-    if(okL && okC && legacyHdr.size() == canonHdr.size())
-        for(size_t i = 0; i < legacyHdr.size(); ++i)
-            maxDiff = std::max(maxDiff, std::fabs(legacyHdr[i] - canonHdr[i]));
+    const uint64_t cs = okC ? frameChecksum(canonHdr) : 0;
+    const uint64_t golden = 17259105636978739618ULL; // D4 golden
     char detail[160];
-    std::snprintf(detail, sizeof(detail), "opaque+blend(0.5) fullFrame maxDiff=%.4f (exp<=0.1)",
-                  maxDiff);
-    if(okL && okC && maxDiff <= 0.1f) ReportPass("path.engineCanonical.blend", detail);
+    std::snprintf(detail, sizeof(detail), "opaque+blend(0.5) checksum=%llu (golden=%llu)",
+                  (unsigned long long)cs, (unsigned long long)golden);
+    if(okC && cs == golden) ReportPass("path.engineCanonical.blend", detail);
     else ReportFail("path.engineCanonical.blend", detail);
     deleteModels(models, 2);
 }
@@ -194,18 +197,14 @@ void reportEngineManyMeshParity() {
         models[i] = makeCube(-0.9f + 1.8f * t, 0.2f + 0.6f * t, 0.8f - 0.5f * t, 0.3f + 0.4f * t,
                              0.3f + 0.5f * t, (i % 3 == 0) ? 0.7f : 0.0f);
     }
-    std::vector<float> legacyHdr, canonHdr;
-    const bool okL = renderScene(models, kCount, false, legacyHdr);
+    std::vector<float> canonHdr;
     const bool okC = renderScene(models, kCount, true, canonHdr);
-    GNg::GN_Vk.useCanonicalPbr = false;
-    float maxDiff = 0.0f;
-    if(okL && okC && legacyHdr.size() == canonHdr.size())
-        for(size_t i = 0; i < legacyHdr.size(); ++i)
-            maxDiff = std::max(maxDiff, std::fabs(legacyHdr[i] - canonHdr[i]));
+    const uint64_t cs = okC ? frameChecksum(canonHdr) : 0;
+    const uint64_t golden = 2927825199385923701ULL; // D4 golden
     char detail[160];
-    std::snprintf(detail, sizeof(detail), "meshes=12(>8 slots) fullFrame maxDiff=%.4f (exp<=0.1)",
-                  maxDiff);
-    if(okL && okC && maxDiff <= 0.1f) ReportPass("path.engineCanonical.manyMesh", detail);
+    std::snprintf(detail, sizeof(detail), "meshes=12(>8 slots) checksum=%llu (golden=%llu)",
+                  (unsigned long long)cs, (unsigned long long)golden);
+    if(okC && cs == golden) ReportPass("path.engineCanonical.manyMesh", detail);
     else ReportFail("path.engineCanonical.manyMesh", detail);
     deleteModels(models, kCount);
 }

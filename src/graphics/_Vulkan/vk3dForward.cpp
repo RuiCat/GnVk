@@ -253,6 +253,8 @@ uint32_t s_last3DIndexCount = 0;
 }
 
 uint32_t GN_VkLast3DIndexCount() { return s_last3DIndexCount; }
+// D4：canonical 绘制也更新该诊断量（LOD 验收钩子），与 legacy 共用。
+void GN_VkSetLast3DIndexCount(uint32_t n) { s_last3DIndexCount = n; }
 
 void GN_VkBegin3DPass(const sMAT44 *viewProj, const sVEC3 *cameraPos,
                       const void *lightUBO, uint32_t lightUBOSize) {

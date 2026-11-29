@@ -299,6 +299,7 @@ GN_VK_INTERNAL void destroyClothDraw();
 GN_VK_INTERNAL bool init3DAtmosphere();
 GN_VK_INTERNAL void destroyAtmosphere();
 GN_VK_INTERNAL VkBuffer atmosphereFogBuffer();
+GN_VK_INTERNAL void GN_VkSetLast3DIndexCount(uint32_t n); // D4：canonical 更新 LOD 诊断量
 GN_VK_INTERNAL VkDeviceSize atmosphereFogRange();
 
 } // namespace GNg
