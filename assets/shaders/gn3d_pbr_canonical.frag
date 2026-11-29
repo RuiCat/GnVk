@@ -36,6 +36,9 @@ layout(binding = 2, set = 0) uniform LightUBO {
     float _pad0, _pad1, _pad2;
 } lightData;
 
+// skybox IBL（与 legacy gn3d_pbr.frag GI=0 分支一致）：set0 binding5 = 烘焙天空 cubemap。
+layout(binding = 5, set = 0) uniform samplerCube skyboxCubemap;
+
 layout(binding = 0, set = 1) uniform MaterialUBO {
     vec4 albedo;    // rgb + alphaCutoff
     vec4 pbr;       // roughness, metallic, ao, reserved
@@ -110,9 +113,22 @@ void main() {
     for (int i = 0; i < count && i < MAX_LIGHTS; i++)
         Lo += CalcPBRLight(lightData.lights[i], N, V, albedo, roughness, metallic, F0);
 
-    // ambient：分析环境光近似（v1 无 skybox IBL；Phase A2 补 split-sum）。
+    // ambient：skybox IBL（与 legacy gn3d_pbr.frag GI=0 分支逐式一致；v1 无 split-sum/阴影/雾）。
+    float NdotV = max(dot(N, V), 0.0);
     vec3 ambientColor = scene.ambientLight.rgb * lightData.ambientLight.rgb;
-    vec3 ambient = ambientColor * albedo * ao;
+    vec3 skyDiffuse = texture(skyboxCubemap, N).rgb;
+    vec3 R = reflect(-V, N);
+    if (N.y > 0.7 && R.y < 0.02) {
+        R.y = 0.02;
+        R = normalize(R);
+    }
+    vec3 skySpecular = texture(skyboxCubemap, R).rgb;
+    vec3 F = FresnelSchlick(NdotV, F0);
+    vec3 kD = (vec3(1.0) - F0) * (1.0 - metallic);
+    vec3 diffuseIBL = kD * albedo * mix(ambientColor, skyDiffuse, 0.7) * ao;
+    float specularOcclusion = 1.0 - roughness * 0.7;
+    vec3 specularIBL = skySpecular * F * specularOcclusion * 0.5;
+    vec3 ambient = diffuseIBL + specularIBL;
 
     vec3 color = ambient + Lo + mat.emissive.rgb * mat.emissive.a;
     outColor = vec4(color, alpha);

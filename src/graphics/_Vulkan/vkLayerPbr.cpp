@@ -77,8 +77,8 @@ GN3d::sPIPELINE_DESC makePbrPipelineDesc() {
 }
 
 bool createPbrLayouts() {
-    // set0：binding0 SceneUBO + binding2 LightUBO（vertex+fragment）。
-    VkDescriptorSetLayoutBinding sb[2] = {};
+    // set0：binding0 SceneUBO + binding2 LightUBO + binding5 skybox cubemap。
+    VkDescriptorSetLayoutBinding sb[3] = {};
     sb[0].binding = 0;
     sb[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     sb[0].descriptorCount = 1;
@@ -87,9 +87,13 @@ bool createPbrLayouts() {
     sb[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     sb[1].descriptorCount = 1;
     sb[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    sb[2].binding = 5;
+    sb[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sb[2].descriptorCount = 1;
+    sb[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     VkDescriptorSetLayoutCreateInfo si{};
     si.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    si.bindingCount = 2;
+    si.bindingCount = 3;
     si.pBindings = sb;
     if(vkCreateDescriptorSetLayout(GN_Vk.device, &si, nullptr, &s_sceneSetLayout) != VK_SUCCESS)
         return false;
@@ -167,7 +171,11 @@ bool createPbrSets() {
     VkDescriptorBufferInfo lightInfo{};
     lightInfo.buffer = s_lightUBO;
     lightInfo.range = sizeof(GN3d::sLIGHT_UBO);
-    VkWriteDescriptorSet sw[2] = {};
+    VkDescriptorImageInfo skyInfo{};
+    skyInfo.sampler = GN_Vk.skyboxSampler;
+    skyInfo.imageView = GN_Vk.skyboxView;
+    skyInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet sw[3] = {};
     sw[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     sw[0].dstSet = s_sceneSet;
     sw[0].dstBinding = 0;
@@ -180,7 +188,13 @@ bool createPbrSets() {
     sw[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     sw[1].descriptorCount = 1;
     sw[1].pBufferInfo = &lightInfo;
-    vkUpdateDescriptorSets(GN_Vk.device, 2, sw, 0, nullptr);
+    sw[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    sw[2].dstSet = s_sceneSet;
+    sw[2].dstBinding = 5;
+    sw[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sw[2].descriptorCount = 1;
+    sw[2].pImageInfo = &skyInfo;
+    vkUpdateDescriptorSets(GN_Vk.device, 3, sw, 0, nullptr);
 
     VkDescriptorBufferInfo matInfo{};
     matInfo.buffer = s_materialUBO;

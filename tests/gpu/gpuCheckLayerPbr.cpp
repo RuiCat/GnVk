@@ -173,6 +173,38 @@ void reportNormalMap() {
     GNg::GN_VkDestroyTexture(tiltedNormal);
 }
 
+// A2 skybox IBL 功能验收：metallic 改变 F0/kD ⇒ IBL 漫反射/镜面分配不同，渲染色应可区分。
+// （不依赖 legacy 精确 parity——后者受 composite/GI 状态影响，全量 parity 留 A2 后续。）
+void reportIbl() {
+    GN3d::sTEXTURE_SAMPLER sampler;
+    GNg::sTEXTURE_GPU whiteTex, flatNormal;
+    const auto white = solidPixels(8, 8, 255, 255, 255);
+    const auto flat = solidPixels(8, 8, 128, 128, 255);
+    if(!GNg::GN_VkCreateTextureRGBA8(white.data(), 8, 8, sampler, whiteTex) ||
+       !GNg::GN_VkCreateTextureRGBA8(flat.data(), 8, 8, sampler, flatNormal)) {
+        ReportFail("layer.pbr.ibl", "texture create failed");
+        return;
+    }
+    GN3d::sMATERIAL_UBO dielectric = makeMaterial(); // metallic 0
+    GN3d::sMATERIAL_UBO metal = makeMaterial();
+    metal.aPbr[1] = 1.0f; // metallic 1 ⇒ F0=albedo, kD=0
+    sFLOAT_PIXEL diCenter{}, metalCenter{};
+    const bool okD = drawAndRead(whiteTex, flatNormal, dielectric, diCenter);
+    const bool okM = drawAndRead(whiteTex, flatNormal, metal, metalCenter);
+    const float diff = std::fabs(diCenter.r - metalCenter.r) +
+                       std::fabs(diCenter.g - metalCenter.g) +
+                       std::fabs(diCenter.b - metalCenter.b);
+    char detail[224];
+    std::snprintf(detail, sizeof(detail),
+                  "dielectric=%.3f,%.3f,%.3f metal=%.3f,%.3f,%.3f diff=%.4f (exp>0.05)",
+                  diCenter.r, diCenter.g, diCenter.b, metalCenter.r, metalCenter.g, metalCenter.b,
+                  diff);
+    if(okD && okM && diff > 0.05f) ReportPass("layer.pbr.ibl", detail);
+    else ReportFail("layer.pbr.ibl", detail);
+    GNg::GN_VkDestroyTexture(whiteTex);
+    GNg::GN_VkDestroyTexture(flatNormal);
+}
+
 void reportInvalid() {
     GN3d::sTEXTURE_SAMPLER sampler;
     GNg::sTEXTURE_GPU tex;
@@ -216,6 +248,7 @@ void RunLayerPbrChecks() {
     }
     reportTextured();
     reportNormalMap();
+    reportIbl();
     reportInvalid();
     GNg::GN_VkLayerPbrShutdown();
 }

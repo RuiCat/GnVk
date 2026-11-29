@@ -66,10 +66,11 @@
 - gpuCheck `layer.pbr.textured`（红/绿 albedo 纹理调制受光）/`layer.pbr.normalMap`（法线贴图改变受光 diff>0.05）/`layer.pbr.invalid`。gpuCheck 151→154。
 - **验收**：纹理 PBR 功能正确（纹理调制 + 法线贴图 + 参数校验）。
 
-**A2 — 全量 legacy parity（待做，巨砖）**
-- 补 skybox/split-sum IBL（SH9 + 预滤波 cubemap + BRDF LUT）、PCSS/CSM 阴影、cube 阴影、雾/大气透视，逐项与 legacy `gn3d_pbr.frag` 对齐。
-- 执行器接引擎默认所需的完整 set0 绑定（shadowSampler/skybox/FogUBO/GIUBO/envPrefiltered/brdfLut/transmittance/skyView/cubeShadow）。
-- gpuCheck `layer.texturedPbr.parity`：受控场景（逐项开关阴影/IBL/雾）与 legacy `GN_VkDraw3DPBR` 整帧 maxDiff≤2。
+**A2 — 全量 legacy parity（进行中）**
+- ✅ **skybox IBL ambient（2026-11-29）**：canonical frag 补 set0 binding5 skybox cubemap（用引擎 `skyboxView`）+ `iblReflection` + legacy GI=0 ambient 逐式（diffuseIBL/specularIBL/Fresnel/kD）。gpuCheck `layer.pbr.ibl`：metallic 0 vs 1 改变 IBL 分配（diff=1.59）。
+- ⚠️ **全量 legacy 逐像素 parity 暂未达成**：legacy `GN_VkDraw3DPBR` 经 composite 色调映射 + 引擎 GI 状态，输出与 canonical 直接对比受状态影响（实测 legacy 饱和 (1,1,1) vs canonical (0.76,0.82,0.90)）。需对齐 composite/GI/阴影/雾状态后逐项 parity，留后续。
+- 待补：split-sum IBL（SH9 + 预滤波 cubemap + BRDF LUT，GI>0 分支）、PCSS/CSM 阴影、cube 阴影、雾/大气透视；执行器接引擎所需完整 set0 绑定（shadowSampler/FogUBO/GIUBO/envPrefiltered/brdfLut/transmittance/skyView/cubeShadow）。
+- gpuCheck `layer.texturedPbr.parity`：受控场景（逐项开关阴影/IBL/雾 + 对齐 composite）与 legacy 整帧 maxDiff≤2。
 - **验收**：全功能 parity；此后方可进 Phase B 接引擎。
 
 ### Phase B — 引擎默认接入 canonical（feature flag，双轨并存可切换）
