@@ -9,12 +9,16 @@
 #include "GN_Vk.h"
 #include "vkBindingLayout.h"
 #include "vkBindingLayoutGpu.h"
+#include "vkLayerDraw.h"
 
 #include "gpuCheckBinding.h"
 #include "gpuCheckReport.h"
+#include "gpuPixelRead.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 namespace GpuCheck {
 namespace {
@@ -75,6 +79,94 @@ void reportPipelineLayouts() {
     GN3d::DestroyCanonicalBindingLayouts(Dev(), layouts);
 }
 
+const float kColorTol = 0.05f;
+
+// 沿 X 平移的模型矩阵（列主序，translation 在 m[12]）。
+GNg::sMAT44 translateX(float tx) {
+    GNg::sMAT44 m;
+    GNg::Mat44Identity(&m);
+    m.m[12] = tx;
+    return m;
+}
+
+// canonical 路径画一个 albedo 四边形，中心像素应 ≈ albedo。
+void reportLayerCanonical() {
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+    const float albedo[4] = {0.7f, 0.3f, 0.2f, 1.0f};
+    if(!GNg::GN_VkBeginFrame()) {
+        ReportFail("layer.canonical.pixels", "GN_VkBeginFrame failed");
+        return;
+    }
+    GNg::GN_VkBegin3DPass(&identity, &eye, 0, 0);
+    const bool drew = GNg::GN_VkLayerDrawQuad(identity, identity, albedo, false);
+    GNg::GN_VkEnd3DPass();
+    GNg::GN_VkEndFrame();
+    vkQueueWaitIdle(Queue());
+    if(!drew) {
+        ReportFail("layer.canonical.pixels", "GN_VkLayerDrawQuad returned false");
+        return;
+    }
+    std::vector<uint8_t> pixels;
+    const int width = (int)Extent().width, height = (int)Extent().height;
+    if(!ReadSwapchain(0, 0, width, height, pixels)) {
+        ReportFail("layer.canonical.pixels", "swapchain readback failed");
+        return;
+    }
+    const sFLOAT_PIXEL c = SampleSwapchain(pixels, width, width / 2, height / 2);
+    char detail[192];
+    std::snprintf(detail, sizeof(detail), "RGBA=%.3f,%.3f,%.3f expected 0.700,0.300,0.200", c.r,
+                  c.g, c.b);
+    if(std::fabs(c.r - 0.7f) <= kColorTol && std::fabs(c.g - 0.3f) <= kColorTol &&
+       std::fabs(c.b - 0.2f) <= kColorTol)
+        ReportPass("layer.canonical.pixels", detail);
+    else
+        ReportFail("layer.canonical.pixels", detail);
+}
+
+// 同一帧同一层两个不同程序：左 gn.layer（绿 albedo）、右 gn.layer.alt（固定品红）。
+void reportMultiShader() {
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+    const float green[4] = {0.0f, 1.0f, 0.0f, 1.0f};
+    const float any[4] = {0.2f, 0.4f, 0.6f, 1.0f}; // alt 程序忽略 albedo
+    if(!GNg::GN_VkBeginFrame()) {
+        ReportFail("layer.multiShader.pixels", "GN_VkBeginFrame failed");
+        return;
+    }
+    GNg::GN_VkBegin3DPass(&identity, &eye, 0, 0);
+    const bool left = GNg::GN_VkLayerDrawQuad(identity, translateX(-0.5f), green, false);
+    const bool right = GNg::GN_VkLayerDrawQuad(identity, translateX(0.5f), any, true);
+    GNg::GN_VkEnd3DPass();
+    GNg::GN_VkEndFrame();
+    vkQueueWaitIdle(Queue());
+    if(!left || !right) {
+        ReportFail("layer.multiShader.pixels", "draw returned false");
+        return;
+    }
+    std::vector<uint8_t> pixels;
+    const int width = (int)Extent().width, height = (int)Extent().height;
+    if(!ReadSwapchain(0, 0, width, height, pixels)) {
+        ReportFail("layer.multiShader.pixels", "swapchain readback failed");
+        return;
+    }
+    const sFLOAT_PIXEL l = SampleSwapchain(pixels, width, width / 4, height / 2);
+    const sFLOAT_PIXEL r = SampleSwapchain(pixels, width, 3 * width / 4, height / 2);
+    char detail[224];
+    std::snprintf(detail, sizeof(detail),
+                  "left=%.3f,%.3f,%.3f (exp 0,1,0) right=%.3f,%.3f,%.3f (exp 1,0,1)", l.r, l.g,
+                  l.b, r.r, r.g, r.b);
+    const bool leftOk = std::fabs(l.r) <= kColorTol && std::fabs(l.g - 1.0f) <= kColorTol &&
+                        std::fabs(l.b) <= kColorTol;
+    const bool rightOk = std::fabs(r.r - 1.0f) <= kColorTol && std::fabs(r.g) <= kColorTol &&
+                         std::fabs(r.b - 1.0f) <= kColorTol;
+    if(leftOk && rightOk) ReportPass("layer.multiShader.pixels", detail);
+    else ReportFail("layer.multiShader.pixels", detail);
+    GNg::GN_VkLayerDrawShutdown();
+}
+
 } // namespace
 
 void RunBindingChecks() {
@@ -85,6 +177,8 @@ void RunBindingChecks() {
     reportTable();
     reportLayouts();
     reportPipelineLayouts();
+    reportLayerCanonical();
+    reportMultiShader();
 }
 
 } // namespace GpuCheck
