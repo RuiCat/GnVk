@@ -2,6 +2,31 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-29 — 区域时间平均光追 GI：时空去噪引擎化 + 通用 RT-GI 链路组装
+
+把"区域时间平均"光追从 Cornell 预览上升为引擎能力，分四批落地（详见
+[RT_GI_SPATIOTEMPORAL.md](RT_GI_SPATIOTEMPORAL.md)）：
+
+- **空域 à-trous**（`vkRtDenoise` + `gn_rt_denoise.comp`）：从 Cornell 抽进引擎，设备参数化，
+  Cornell 预览委托单一实现。方差自适应核宽 + 深度/亮度边缘停止。Cornell 噪声 5.51→0.06（**85.87×**）。
+- **时域累积**（`vkRtTemporal` + `gn_rt_temporal.comp`）：相机/物体运动重投影 + 深度校验 +
+  历史邻域钳制 + running-mean/EMA。gpuCheck `rt.temporal` 合成缓冲降噪 **289×**（=17²理论值）。
+- **时域 SSGI**（`gn3d_ssgi_temporal.frag`）：延迟 GI 路径加时域，安全 copy 架构避 VUID-03047，
+  上下文 NSDMI；`GN_VkSetSsgiTemporal` 开关，默认关逐位不变。
+- **链路组装**（`vkRtGi` + `gn_rt_trace.comp`）：trace（ray query 引擎 TLAS）→时域→空域→RGBA8。
+  gpuCheck `rt.gi` 建四边形场景全链路回读 **nonBlack=4096/4096**。
+
+**重要修正**：lavapipe **引擎设备**支持 ray-query（`GN_VkRayQuerySupported()`=true）；早期"通用
+ray-query 被 lavapipe 阻塞"判断仅适用于 Cornell **独立设备**创建（`cornellRtDevice.cpp` 特性链
+stack-smashing，基线同样崩溃）。故通用 RT-GI 全链路软件渲染即可端到端验证。
+
+伴随：着色器审查修复 14 项（cloud_cube 平行轴 discard 跨轴误判、cloth 变量遮蔽内建 length、
+envbake 夜空 5 处衰减遗漏、PBR/延迟 IBL kD 不一致、Poisson 精度、traceSsr 参数遮蔽、
+toLinearByte 名不副实、PBR 雾不混 alpha 等）；玻璃杯半透明测试场景（`tests/glassCup`）。
+
+门禁：gpuCheck **129/0/0**、Cornell parity MAE=0、spv-check 一致、lint 0、warnings 142<500。
+提交链：823d50c→6bc3c7f→8ed8f86→4a24095→7c4c6b4→8c9877a→0938c53→2dac837→3c30cc5→582294a。
+
 ## 2026-11-29 — 雪天/雨天地面发亮：全阴天直射光全消光
 
 `skyEnvironment` 直射光衰减原为 `(1-0.75·overcast)`：overcast=1 仍留 25% 直射，
