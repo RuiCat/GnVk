@@ -79,8 +79,8 @@
 >
 > **进度（2026-11-29）**：P1.5–P1.10 已落地（物理/布料/软体组 + glTF 透明）。
 > 剩 P1.1/P1.2/P1.3（多层管线 GPU 组）与 P1.4（DDGI 探针动态化）。
-> 门禁：单测 955→1010（+55）、gpuCheck 129→140（+rt.giPass、cloth.drawCpu、binding.*3、layer.*3、shader.*3），均 0 失败。
-> 多层管线组已落地五砖：P2b canonical 描述符/管线布局、P3 多着色器闭环（R1）、P4 GPU 层队列执行器（R3）、P5 外部 SPIR-V 稳定地址热重载（R5，`vkShaderProgramGpu`）。剩 P4 阴影/G-Buffer/描边/透明各趟、P6 延迟前向混排。
+> 门禁：单测 955→1010（+55）、gpuCheck 129→142（+rt.giPass、cloth.drawCpu、binding.*3、layer.*5、shader.*3），均 0 失败。
+> 多层管线组已落地：P2b canonical 描述符/管线布局、P3 多着色器闭环（R1）、P4 GPU 层队列执行器（R3）+ 透明 alpha 混合 + 描边趟、P5 外部 SPIR-V 稳定地址热重载（R5）。剩 P4 阴影 cascade/G-Buffer 趟、P6 延迟前向混排。
 
 | 步 | 项 | 对应审计 # | 设计要点 | 验收 | 设计依据 | 量级 |
 |---|---|---|---|---|---|---|
