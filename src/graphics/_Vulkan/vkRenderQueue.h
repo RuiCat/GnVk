@@ -41,6 +41,10 @@ uint32_t GN_VkFlushShadowLayer(const GN3d::sRENDER_QUEUE &queue, const sMAT44 &l
 // 渲染项索引须 G-Buffer 正面绕序（CCW/BA）；albedo/PBR 取自材质 UBO。返回绘制项数。
 uint32_t GN_VkFlushGBufferLayer(const GN3d::sRENDER_QUEUE &queue, const sMAT44 &viewProj,
                                 const sVEC3 &cameraPos, const void *lightUBO, uint32_t lightUBOSize);
+// P6 混排：前置 G-Buffer+DeferredLighting 已完成；在 mixedRenderPass（LOAD hdr+gDepth）
+// 内执行前向层，深度测试 against G-Buffer 深度（更近覆盖、更远被遮）。返回绘制项数。
+uint32_t GN_VkFlushMixedLayer(const GN3d::sRENDER_QUEUE &queue, GN3d::eRENDER_LAYER layer,
+                              const sMAT44 &viewProj);
 // 两个内置程序对象（aRuntime 持 VkPipeline）；供构造 sMATERIAL_INSTANCE/sRENDER_ITEM。
 const GN3d::sSHADER_PROGRAM *GN_VkLayerProgram();    // gn.layer：输出 albedo
 const GN3d::sSHADER_PROGRAM *GN_VkLayerAltProgram(); // gn.layer.alt：固定品红

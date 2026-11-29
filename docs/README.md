@@ -73,6 +73,7 @@
 | [PROBE_BAKE_PLAN.md](PROBE_BAKE_PLAN.md) | 📋 已完成 | 探针烘焙 Stage 2；§10 列的 DDGI 异步更新等未做 |
 | [CORNELLBOX_PLAN.md](CORNELLBOX_PLAN.md) | 📋 已完成 | 独立 Cornell Box（`tests/cornellBox`），自由相机 + 光追预览 |
 | [MULTILAYER_RENDER_PIPELINE_PLAN.md](MULTILAYER_RENDER_PIPELINE_PLAN.md) | 📋 已完成 | 多层渲染设计；CPU 侧（`GN_RenderPipeline` / `GN_RenderQueue`）已落地，GPU 全路径分期推进 |
+| [MIXED_DEFERRED_FORWARD_DESIGN.md](MIXED_DEFERRED_FORWARD_DESIGN.md) | 📋 已完成 | P6 延迟/前向混排接入设计：Q3 深度格式裁决 + mixedRenderPass（LOAD hdr+gDepth）+ `GN_VkFlushMixedLayer` |
 | [LINUX_CLIPBOARD_VOLUME_PLAN.md](LINUX_CLIPBOARD_VOLUME_PLAN.md) | 📋 已完成 | X11 剪贴板 + ALSA 音量（OSS `/dev/mixer` 已废弃） |
 | [REFACTOR_PLAN.md](REFACTOR_PLAN.md) | 🚧 进行中 | 工程化重构：C 彻底粒度已裁决（2026-11-26），G2 复核完成，冻结任务图 §13 |
 | [B7_STATIC_LEDGER.md](B7_STATIC_LEDGER.md) | ✅ 已完成 | B7 static 收敛账本（c4）：精确口径、批次计划、逐变量清单、B7-5 审计记录 |

@@ -39,6 +39,11 @@ std::vector<uint32_t> s_vertSpv, s_fragSpv, s_altFragSpv;
 std::vector<uint32_t> s_shadowVertSpv;
 VkPipeline s_shadowPipeline = VK_NULL_HANDLE;
 VkDescriptorSet s_shadowSet[4] = {};
+// P6 混排：mixedRenderPass（LOAD hdr 颜色 + LOAD gDepth 深度）+ 单采样前向管线。
+VkRenderPass s_mixedRenderPass = VK_NULL_HANDLE;
+VkFramebuffer s_mixedFramebuffer = VK_NULL_HANDLE;
+sLAYER_RUNTIME s_rtLayerMixed = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
+bool s_mixedReady = false;
 
 GN3d::sSHADER_PROGRAM s_progLayer;
 GN3d::sSHADER_PROGRAM s_progLayerAlt;
@@ -395,7 +400,15 @@ void GN_VkRenderQueueShutdown() {
     if(GN_Vk.device) {
         GN3d::DestroyCanonicalPipelineLayouts(GN_Vk.device, s_pipeLayouts);
         GN3d::DestroyCanonicalBindingLayouts(GN_Vk.device, s_layouts);
+        if(s_mixedFramebuffer != VK_NULL_HANDLE)
+            vkDestroyFramebuffer(GN_Vk.device, s_mixedFramebuffer, nullptr);
+        if(s_mixedRenderPass != VK_NULL_HANDLE)
+            vkDestroyRenderPass(GN_Vk.device, s_mixedRenderPass, nullptr);
     }
+    s_mixedFramebuffer = VK_NULL_HANDLE;
+    s_mixedRenderPass = VK_NULL_HANDLE;
+    s_rtLayerMixed = sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
+    s_mixedReady = false;
     s_rtLayer = sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
     s_rtLayerAlt = sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
     s_progLayer.aRuntime = nullptr;
@@ -602,6 +615,160 @@ uint32_t GN_VkFlushGBufferLayer(const GN3d::sRENDER_QUEUE &queue, const sMAT44 &
         ++drawn;
     }
     GNg::GN_VkDeferredLighting(&viewProj, &cameraPos, lightUBO, lightUBOSize);
+    return drawn;
+}
+
+// ── P6 延迟/前向混排 ──────────────────────────────────────────
+// mixedRenderPass：color=hdrImage（LOAD 延迟色）、depth=gDepthImage（LOAD 延迟深度），
+// 单采样。前向物体以 LESS 深度测试叠在延迟结果上（更近覆盖、更远被遮）。
+GN3d::sPIPELINE_DESC makeMixedPipelineDesc(const std::vector<uint32_t> &frag, bool depthWrite,
+                                           VkCompareOp compare, GN3d::ePIPELINE_BLEND blend) {
+    GN3d::sPIPELINE_DESC desc = makeQueuePipelineDesc(frag, depthWrite, compare, blend);
+    desc.aRenderPass = s_mixedRenderPass;
+    desc.aSamples = VK_SAMPLE_COUNT_1_BIT; // hdr/gDepth 单采样
+    return desc;
+}
+
+bool ensureMixedReady() {
+    if(s_mixedReady) return true;
+    if(!ensureQueueReady()) return false;
+    if(GN_Vk.hdrView == VK_NULL_HANDLE || GN_Vk.gDepthView == VK_NULL_HANDLE) return false;
+
+    // color 附件：hdrImage（RGBA16F），LOAD 保留延迟光照色。
+    VkAttachmentDescription ads[2] = {};
+    ads[0].format = VK_FORMAT_R16G16B16A16_SFLOAT;
+    ads[0].samples = VK_SAMPLE_COUNT_1_BIT;
+    ads[0].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    ads[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    ads[0].initialLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    ads[0].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    // depth 附件：gDepthImage（depthFormat），LOAD 保留 G-Buffer 深度。
+    ads[1].format = GN_Vk.depthFormat;
+    ads[1].samples = VK_SAMPLE_COUNT_1_BIT;
+    ads[1].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    ads[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    ads[1].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    ads[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    VkAttachmentReference cr = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkAttachmentReference dr = {1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription sp = {};
+    sp.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    sp.colorAttachmentCount = 1;
+    sp.pColorAttachments = &cr;
+    sp.pDepthStencilAttachment = &dr;
+    VkSubpassDependency dep = {};
+    dep.srcSubpass = VK_SUBPASS_EXTERNAL;
+    dep.dstSubpass = 0;
+    dep.srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                       VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+    dep.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                       VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+    dep.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    dep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+                        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+    VkRenderPassCreateInfo rpi{};
+    rpi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    rpi.attachmentCount = 2;
+    rpi.pAttachments = ads;
+    rpi.subpassCount = 1;
+    rpi.pSubpasses = &sp;
+    rpi.dependencyCount = 1;
+    rpi.pDependencies = &dep;
+    if(vkCreateRenderPass(GN_Vk.device, &rpi, nullptr, &s_mixedRenderPass) != VK_SUCCESS)
+        return false;
+
+    const VkImageView views[2] = {GN_Vk.hdrView, GN_Vk.gDepthView};
+    VkFramebufferCreateInfo fci{};
+    fci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    fci.renderPass = s_mixedRenderPass;
+    fci.attachmentCount = 2;
+    fci.pAttachments = views;
+    fci.width = GN_Vk.swapchainExtent.width;
+    fci.height = GN_Vk.swapchainExtent.height;
+    fci.layers = 1;
+    if(vkCreateFramebuffer(GN_Vk.device, &fci, nullptr, &s_mixedFramebuffer) != VK_SUCCESS)
+        return false;
+
+    s_rtLayerMixed.aOpaque = GN_Vk.aPipelineCache.GetOrCreate(
+        makeMixedPipelineDesc(s_fragSpv, true, VK_COMPARE_OP_LESS, GN3d::eBLEND_NONE));
+    s_rtLayerMixed.aOverlay = GN_Vk.aPipelineCache.GetOrCreate(
+        makeMixedPipelineDesc(s_fragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL, GN3d::eBLEND_NONE));
+    s_rtLayerMixed.aBlend = GN_Vk.aPipelineCache.GetOrCreate(
+        makeMixedPipelineDesc(s_fragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL, GN3d::eBLEND_ALPHA));
+    if(!s_rtLayerMixed.aOpaque || !s_rtLayerMixed.aOverlay || !s_rtLayerMixed.aBlend)
+        return false;
+    s_mixedReady = true;
+    return true;
+}
+
+// 前置：G-Buffer + DeferredLighting 已完成（hdr 有延迟色、gDepth 有延迟深度）。
+// 在 mixedRenderPass 内执行某前向层，深度测试 against gDepth。flush 不消费队列。
+uint32_t GN_VkFlushMixedLayer(const GN3d::sRENDER_QUEUE &queue, GN3d::eRENDER_LAYER layer,
+                              const sMAT44 &viewProj) {
+    if(!GN_Vk.initialized) return 0;
+    if(!ensureMixedReady()) return 0;
+    if(GN_Vk.in3DPass || GN_Vk.inShadowPass || GN_Vk.inRenderPass) return 0;
+
+    GN3d::sRENDER_ITEM items[GN3d::kMaxRenderItems];
+    uint32_t count = 0;
+    char reason[128];
+    if(!GN3d::collectRenderLayer(&queue, layer, viewProj, items, GN3d::kMaxRenderItems, &count,
+                                 reason, sizeof(reason)))
+        return 0;
+    if(count == 0) return 0;
+
+    void *mapped = nullptr;
+    if(vkMapMemory(GN_Vk.device, s_sceneMem, 0, 64, 0, &mapped) != VK_SUCCESS) return 0;
+    std::memcpy(mapped, viewProj.m, 64);
+    vkUnmapMemory(GN_Vk.device, s_sceneMem);
+
+    VkCommandBuffer cb = GN_Vk.commandBuffers[GN_Vk.currentFrame];
+    VkRenderPassBeginInfo rpi{};
+    rpi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    rpi.renderPass = s_mixedRenderPass;
+    rpi.framebuffer = s_mixedFramebuffer;
+    rpi.renderArea = {{0, 0}, GN_Vk.swapchainExtent};
+    rpi.clearValueCount = 0; // LOAD，无清除
+    vkCmdBeginRenderPass(cb, &rpi, VK_SUBPASS_CONTENTS_INLINE);
+
+    VkDeviceSize vertCursor = 0, idxCursor = 0;
+    uint32_t drawn = 0;
+    for(uint32_t i = 0; i < count; ++i) {
+        const GN3d::sRENDER_ITEM &item = items[i];
+        const GN3d::sSHADER_PROGRAM *prog =
+            item.aLayerProgram[layer] ? item.aLayerProgram[layer] : item.aMaterial->aProgram;
+        (void)prog;
+        VkPipeline pipeline = (layer == GN3d::eLAYER_FORWARD_ALPHA) ? s_rtLayerMixed.aBlend
+                              : (layer == GN3d::eLAYER_FORWARD_OPAQUE) ? s_rtLayerMixed.aOpaque
+                                                                       : s_rtLayerMixed.aOverlay;
+        VkDeviceSize vertOffset = 0, idxOffset = 0;
+        if(!uploadItem(item, vertOffset, idxOffset, vertCursor, idxCursor)) continue;
+        const uint32_t slot = s_materialCursor % kMaterialSlots;
+        s_materialCursor = (s_materialCursor + 1u) % kMaterialSlots;
+        if(vkMapMemory(GN_Vk.device, s_materialMem[slot], 0, 256, 0, &mapped) != VK_SUCCESS)
+            continue;
+        std::memcpy(mapped, &item.aMaterial->aUbo, 256);
+        vkUnmapMemory(GN_Vk.device, s_materialMem[slot]);
+        sQUEUE_PUSH push{};
+        std::memcpy(push.aModel, item.aModelMatrix.m, 64);
+        const VkDescriptorSet sets[2] = {s_sceneSet, s_materialSet[slot]};
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s_pipeLayouts.aStatic, 0, 2,
+                                sets, 0, nullptr);
+        vkCmdPushConstants(cb, s_pipeLayouts.aStatic,
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                           sizeof(push), &push);
+        vkCmdBindVertexBuffers(cb, 0, 1, &s_vertexArena, &vertOffset);
+        if(item.aIndexCount > 0) {
+            vkCmdBindIndexBuffer(cb, s_indexArena, idxOffset, VK_INDEX_TYPE_UINT32);
+            vkCmdDrawIndexed(cb, item.aIndexCount, 1, 0, 0, 0);
+        } else {
+            vkCmdDraw(cb, item.aVertexCount, 1, 0, 0);
+        }
+        ++drawn;
+    }
+    vkCmdEndRenderPass(cb);
     return drawn;
 }
 

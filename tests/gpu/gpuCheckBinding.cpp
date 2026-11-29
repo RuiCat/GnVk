@@ -588,6 +588,105 @@ void reportGBuffer() {
     GNg::GN_VkRenderQueueShutdown();
 }
 
+GNg::sMAT44 translateZ(float tz) {
+    GNg::sMAT44 m;
+    GNg::Mat44Identity(&m);
+    m.m[14] = tz;
+    return m;
+}
+
+// P6 混排：延迟绿四边形（z=0.5）+ 前向红四边形。更近（z=0）覆盖→红主导；
+// 更远（z=0.8）被延迟深度遮挡→绿主导。回读 hdrImage（RGBA16F）中心判定。
+void reportDeferredMixed() {
+    if(!GNg::GN_VkRenderQueueInit()) {
+        ReportFail("path.deferred.mixed", "GN_VkRenderQueueInit failed");
+        return;
+    }
+    const float verts[12] = {-0.5f, -0.5f, 0.0f, 0.5f, -0.5f, 0.0f,
+                             0.5f, 0.5f, 0.0f, -0.5f, 0.5f, 0.0f};
+    const uint32_t indicesBA[6] = {0, 2, 1, 0, 3, 2}; // G-Buffer CCW
+    const uint32_t indicesAB[6] = {0, 1, 2, 0, 2, 3}; // 前向
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+    GN3d::sLIGHT_UBO light;
+    std::memset(&light, 0, sizeof(light));
+
+    GN3d::sMATERIAL_INSTANCE greenMat{};
+    greenMat.aProgram = GNg::GN_VkGBufferProgram();
+    greenMat.aUbo.aAlbedo[1] = 1.0f;
+    greenMat.aUbo.aAlbedo[3] = 1.0f;
+    greenMat.aUbo.aPbr[2] = 1.0f;
+    GN3d::sMATERIAL_INSTANCE redMat{};
+    redMat.aProgram = GNg::GN_VkLayerProgram();
+    redMat.aUbo.aAlbedo[0] = 1.0f;
+    redMat.aUbo.aAlbedo[3] = 1.0f;
+
+    float result[2][3] = {{0, 0, 0}, {0, 0, 0}};
+    uint32_t drawnG[2] = {0, 0}, drawnF[2] = {0, 0};
+    for(int frame = 0; frame < 2; ++frame) {
+        const float forwardTz = frame == 0 ? 0.0f : 0.8f;
+        GN3d::sRENDER_ITEM deferred{};
+        deferred.aVertices = verts;
+        deferred.aVertexCount = 4;
+        deferred.aIndices = indicesBA;
+        deferred.aIndexCount = 6;
+        deferred.aModelMatrix = translateZ(0.5f);
+        deferred.aMaterial = &greenMat;
+        deferred.aLayerMask = 1u << (uint32_t)GN3d::eLAYER_GBUFFER;
+        deferred.aLayerProgram[GN3d::eLAYER_GBUFFER] = GNg::GN_VkGBufferProgram();
+        GN3d::sRENDER_ITEM forward{};
+        forward.aVertices = verts;
+        forward.aVertexCount = 4;
+        forward.aIndices = indicesAB;
+        forward.aIndexCount = 6;
+        forward.aModelMatrix = translateZ(forwardTz);
+        forward.aMaterial = &redMat;
+        forward.aLayerMask = 1u << (uint32_t)GN3d::eLAYER_FORWARD_OPAQUE;
+
+        GN3d::sRENDER_QUEUE queue;
+        GN3d::resetRenderQueue(&queue);
+        char reason[128];
+        if(!GN3d::submitRenderItem(&queue, deferred, reason, sizeof(reason)) ||
+           !GN3d::submitRenderItem(&queue, forward, reason, sizeof(reason))) {
+            ReportFail("path.deferred.mixed", reason);
+            return;
+        }
+        if(!GNg::GN_VkBeginFrame()) {
+            ReportFail("path.deferred.mixed", "GN_VkBeginFrame failed");
+            return;
+        }
+        drawnG[frame] = GNg::GN_VkFlushGBufferLayer(queue, identity, eye, &light, sizeof(light));
+        drawnF[frame] = GNg::GN_VkFlushMixedLayer(queue, GN3d::eLAYER_FORWARD_OPAQUE, identity);
+        GNg::GN_VkEndFrame();
+        vkQueueWaitIdle(Queue());
+
+        std::vector<uint8_t> hdr;
+        const int width = (int)Extent().width, height = (int)Extent().height;
+        if(!ReadColorImage(Hooks().hdrImage, VK_FORMAT_R16G16B16A16_SFLOAT,
+                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, width, height, hdr)) {
+            ReportFail("path.deferred.mixed", "hdr readback failed");
+            return;
+        }
+        const size_t off = ((size_t)(height / 2) * width + width / 2) * 8u;
+        uint16_t rh[4];
+        std::memcpy(rh, &hdr[off], 8);
+        result[frame][0] = HalfToFloat(rh[0]);
+        result[frame][1] = HalfToFloat(rh[1]);
+        result[frame][2] = HalfToFloat(rh[2]);
+    }
+    char detail[256];
+    std::snprintf(detail, sizeof(detail),
+                  "drawnG=%u/%u drawnF=%u/%u nearer=%.2f,%.2f,%.2f (r>g) farther=%.2f,%.2f,%.2f (g>r)",
+                  drawnG[0], drawnG[1], drawnF[0], drawnF[1], result[0][0], result[0][1], result[0][2],
+                  result[1][0], result[1][1], result[1][2]);
+    const bool nearerRed = drawnG[0] == 1 && drawnF[0] == 1 && result[0][0] > result[0][1] + 0.1f;
+    const bool fartherGreen = drawnG[1] == 1 && drawnF[1] == 1 && result[1][1] > result[1][0] + 0.05f;
+    if(nearerRed && fartherGreen) ReportPass("path.deferred.mixed", detail);
+    else ReportFail("path.deferred.mixed", detail);
+    GNg::GN_VkRenderQueueShutdown();
+}
+
 } // namespace
 
 void RunBindingChecks() {
@@ -604,6 +703,7 @@ void RunBindingChecks() {
     reportBlend();
     reportOutline();
     reportGBuffer();
+    reportDeferredMixed();
 }
 
 void RunShadowCascadeCheck() {
