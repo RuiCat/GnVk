@@ -151,7 +151,8 @@ extern GN_API unsigned int GT_SystemInited; //标记引擎系统各部分是否�
 #include "GN_RenderPipeline.h" //多层渲染 CPU 契约：层/程序/材质/渲染项/解析/排序（P0）
 #include "GN_Spatial.h" //3D空间划分 AABB/BVH/动态AABB树/视锥/射线
 #include "GN_Physics.h" //3D刚体物理 球/盒/胶囊/关节/三角网
-#include "GN_3Dcloth.h" //布料 XPBD（CPU 模拟；GPU 上传留 P8/P9）
+#include "GN_3Dcloth.h" //布料 XPBD（CPU 模拟；GPU 绘制见 GN_VkClothDrawCpu）
+#include "GN_3DsoftBody.h" //通用软体 XPBD（任意三角网，P1.10）
 #include "GN_3Dparticle.h" //3D 粒子池/发射器（CPU 模拟；实例上传留 P8）
 #include "GN_3Danim.h" //3D 动画 clip 采样/混合/状态机（CPU）
 #include "GN_AnimStateMachine.h" //动画状态机：参数→状态转换 + 事件（P3，CPU）
