@@ -19,6 +19,8 @@
 #include "imoSceneUpload.h"
 
 #include "GN_3Dlight.h"
+#include "vkLayerPbr.h"      // D3：canonical PBR 引擎入口
+#include "GN_RenderPipeline.h" // sMATERIAL_UBO
 
 #include <cmath>
 #include <cstdio>
@@ -172,8 +174,16 @@ void drawGround() {
     const uint32_t indices[6] = {0, 2, 1, 0, 3, 2};
     GNg::sMAT44 identity;
     GNg::Mat44Identity(&identity);
-    GNg::GN_VkDraw3DPBR(vertices, 4, indices, 6, &identity, 0.45f, 0.46f, 0.42f, 0.95f, 0.0f,
-                        1.0f);
+    // D3：走 canonical（GN_VkLayerDrawPBRPass）。
+    GN3d::sMATERIAL_UBO mat;
+    std::memset(&mat, 0, sizeof(mat));
+    mat.aAlbedo[0] = 0.45f;
+    mat.aAlbedo[1] = 0.46f;
+    mat.aAlbedo[2] = 0.42f;
+    mat.aPbr[0] = 0.95f; // roughness
+    mat.aPbr[2] = 1.0f;  // ao
+    mat.aPbr[3] = 1.0f;  // opacity
+    GNg::GN_VkLayerDrawPBRPass(identity, mat, nullptr, nullptr, false, vertices, 4, indices, 6);
 }
 
 // 太阳 + 冷色补光；不启用阴影（本场景只验证几何/材质/相机链路）。

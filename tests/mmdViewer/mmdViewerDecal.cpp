@@ -6,6 +6,8 @@
 
 #include "mmdViewerShared.h"
 #include "GN_Physics.h" // sDEBUG_LINE（P8 调试线框）
+#include "vkLayerPbr.h"      // D3：canonical PBR 引擎入口
+#include "GN_RenderPipeline.h" // sMATERIAL_UBO
 
 #include <cmath>
 #include <cstdio>
@@ -86,7 +88,16 @@ void drawGround() {
     GNg::sMAT44 identity;
     GNg::Mat44Identity(&identity);
     const GNg::sMAT44 *model = &identity;
-    GNg::GN_VkDraw3DPBR(vertices, 4, indices, 6, model, 0.45f, 0.46f, 0.42f, 0.95f, 0.0f, 1.0f);
+    // D3：走 canonical（GN_VkLayerDrawPBRPass）。
+    GN3d::sMATERIAL_UBO mat;
+    std::memset(&mat, 0, sizeof(mat));
+    mat.aAlbedo[0] = 0.45f;
+    mat.aAlbedo[1] = 0.46f;
+    mat.aAlbedo[2] = 0.42f;
+    mat.aPbr[0] = 0.95f; // roughness
+    mat.aPbr[2] = 1.0f;  // ao
+    mat.aPbr[3] = 1.0f;  // opacity
+    GNg::GN_VkLayerDrawPBRPass(*model, mat, nullptr, nullptr, false, vertices, 4, indices, 6);
 }
 
 // 脚下面片的半边长：绘制、包围盒与坐标叠层共用同一口径，避免三处各算一套。

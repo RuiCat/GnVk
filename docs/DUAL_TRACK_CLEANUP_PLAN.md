@@ -119,7 +119,7 @@
 > - D0：环形槽帧同步加固 + >8 draw 多 mesh parity 站点。✅（2026-11-29）材质槽改 `std::vector` 动态扩容（`growMaterialSlot`）+ `GN_VkLayerPbrFrameReset` 帧首归零（BeginFrame 已等单 inFlightFence，跨帧复用安全）；gpuCheck `path.engineCanonical.manyMesh` 12 mesh(>8) maxDiff=0.0000。
 > - D1：裁决 Blinn-Phong 去留（建议保留 `GN_VkDraw3D`，仅收敛 PBR/蒙皮双轨）。✅（2026-11-29）**裁决：保留** Blinn-Phong `GN_VkDraw3D` + `gn3d.vert/frag`——它是独立轻量非 PBR 路径（sMESH::Draw/decal/fog 在用），不属于 PBR 双轨收敛范围。D5 只删 PBR/蒙皮 legacy。
 > - D2：默认 flag 翻转 canonical（保留 legacy 一个版本周期作回退）。✅（2026-11-29）`useCanonicalPbr`/`useCanonicalSkin` 默认 true；flag 与 legacy 代码保留作回退。
-> - D3：迁移直接 legacy 调用方（blob shadow/decal/fog/precip）到 canonical 或引擎路径。
+> - D3：迁移直接 legacy 调用方（blob shadow/decal/fog/precip）到 canonical 或引擎路径。✅（2026-11-29）**生产 demos 已迁**：imoSceneBlobShadow（blob shadow blend）/imoSceneMain（drawGround）/mmdViewerDecal（ground）改 `GN_VkLayerDrawPBRPass`（GN_VkBegin3DPass 也写 uniformMemory3D/lightMemory3D，适用）；mmdViewer Blinn-Phong decal 保留（D1）。imoScene/mmdViewer 编译通过。**gpuCheck 内直绘 legacy 的测试站点留 D4 处理**（parity oracle + legacy 主体测试）。
 > - D4：parity 测试去 legacy oracle 化（CPU/golden 参考）。
 > - D5：删 legacy PBR/蒙皮入口 + 重复着色器 + 共享 set 写入点清理；全门禁绿 + 无符号残留。
 

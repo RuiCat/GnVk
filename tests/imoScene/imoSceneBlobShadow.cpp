@@ -5,6 +5,8 @@
 // 深度：y = 地面 + 0.006，避免与房间木地板 z-fighting。
 
 #include "imoSceneBlobShadow.h"
+#include "vkLayerPbr.h"      // D3：canonical PBR 引擎入口
+#include "GN_RenderPipeline.h" // sMATERIAL_UBO
 
 #include <cmath>
 #include <cstdio>
@@ -103,8 +105,14 @@ void blobShadowDraw(const sBlobShadow &shadow, float centerX, float centerZ) {
     GNg::sMAT44 identity;
     GNg::Mat44Identity(&identity);
     // albedo 全黑 + 贴图 alpha：混合管线只压暗脚下，不参与高光/金属。
-    GNg::GN_VkDraw3DPBR(vertices, 4, indices, 6, &identity, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f,
-                        shadow.aTexture, 0, 0.0f, true);
+    // D3：走 canonical（GN_VkLayerDrawPBRPass，复用 pass scene/light UBO）。
+    GN3d::sMATERIAL_UBO mat;
+    std::memset(&mat, 0, sizeof(mat));
+    mat.aPbr[0] = 1.0f; // roughness
+    mat.aPbr[2] = 1.0f; // ao
+    mat.aPbr[3] = 1.0f; // opacity
+    GNg::GN_VkLayerDrawPBRPass(identity, mat, shadow.aTexture, nullptr, true, vertices, 4, indices,
+                               6);
 }
 
 } // namespace imoScene
