@@ -74,9 +74,9 @@
 - ✅ **split-sum IBL（GI>0，2026-11-29）**：canonical frag 补 set0 binding7 GIUBO（引擎 `giUBOBuffer`）+ binding8 预滤波 cubemap + binding9 BRDF LUT + `evalSH9`；GI>0 分支逐式对齐 legacy（diffuseIBL=kD·albedo·evalSH9·(1/π)·indirect.x·ao；specularIBL=prefiltered·(F0·ab.x+ab.y)·indirect.y）。`ensurePbrReady` 必要时 `GN_VkRebakeEnvironment`。gpuCheck `layer.pbr.parityGi`：GI>0 线性 HDR **diff=0.0005**（legacy 0.648/0.756/0.924 vs canon 0.648/0.756/0.925）。
 - ✅ **CSM 方向光阴影（2026-11-29）**：canonical frag 补 set0 binding4 shadowSampler（2D 数组，引擎 `shadowView`）+ LightUBO 全字段（shadowLightVP[4]/shadowParams/cascadeSplits/shadowTexelWorld/cubeShadowRange[8]）+ `selectCascade`/`shadowCompare`/PCSS `ShadowCalculation`（poissonDisk[16]，12 blocker+8 PCF，逐式对齐 legacy）；CalcPBRLight shadowType==1 分支选级+法线偏移+PCSS。gpuCheck `layer.pbr.parityShadow`：遮挡器 z=0.3/接收器 z=0.7，线性 HDR **diff=0.0078**（阴影生效，值低于无阴影）。
 - ✅ **天气雾（2026-11-29）**：canonical frag 补 set0 binding6 FogUBO（引擎 `atmosphereFogBuffer()`）+ `fogAmountAt`（逐式对齐 legacy）+ 雾混合输出（rgb 与 alpha 同混）。gpuCheck `layer.pbr.parityFog`：density=2、AP 关，线性 HDR **diff=0.0029**。
-- 待补：cube 阴影（点光/聚光，shadowType==2，cubeShadowSampler binding12 + cubeShadowFactor PCSS）、空气透视 AP（applyAerialPerspective + transmittanceLut binding10/skyView binding11）。
-- 后续 parity 站点：cube 阴影 + AP，受控场景与 legacy 线性 HDR maxDiff≤0.1。
-- **验收**：全功能 parity；此后方可进 Phase B 接引擎。
+- ✅ **cube 阴影 + 空气透视 AP（2026-11-29，A2 收尾）**：canonical frag 补 set0 binding12 cubeShadowSampler（cube 数组，引擎 `cubeShadowView`）+ binding10 transmittanceLut + binding11 skyViewLut（`GN_VkGetAtmosphereLutViews`）；`cubeDepthToNdc`/`cubeShadowFactor`（8 blocker+8 PCF 锥采样）+ AP 常数 + `sampleSunTransmittance`/`applyAerialPerspective`（8 步 ray march，Rayleigh/Mie/臭氧）逐式对齐 legacy；CalcPBRLight shadowType==2 cube 分支（按灯槽 cubeShadowRange）+ 输出 AP 分支。gpuCheck `layer.pbr.parityCubeShadow`（diff=0.0068）/`layer.pbr.parityAp`（diff=0.0068）。
+- **A2 全功能 parity 达成**：直光纹理 PBR + skybox IBL（GI=0）+ split-sum IBL（GI>0）+ CSM 方向光阴影 + cube 点光阴影 + 天气雾 + AP 空气透视，全部与 legacy 线性 HDR parity（diff≤0.008）。canonical PBR 已功能对等 legacy `gn3d_pbr.frag`。
+- **下一步 Phase B**：把 canonical 接引擎默认（`GN_3Dmodel::Draw` 入队 + 帧编排 flush + feature flag），双轨整帧 parity。
 
 ### Phase B — 引擎默认接入 canonical（feature flag，双轨并存可切换）
 - B1：`GN_Vk.useCanonicalPath` flag；`GN_3Dmodel::Draw` 按 flag 选 legacy 直绘 or 入队。

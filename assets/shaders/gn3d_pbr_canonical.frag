@@ -52,6 +52,12 @@ layout(binding = 6, set = 0) uniform FogUBO {
     vec4 atmosphere2;  // x=地面半径 y=大气顶 z=相机高度 w=空气透视开关
 } fog;
 
+// cube 阴影（点光/聚光，shadowType==2）：binding12 = cube 数组（每灯一层）。
+layout(binding = 12, set = 0) uniform samplerCubeArray cubeShadowSampler;
+// 空气透视 AP：binding10 = 透射率 LUT（binding11 skyView 预留，v1 前向不采样）。
+layout(binding = 10, set = 0) uniform sampler2D transmittanceLut;
+layout(binding = 11, set = 0) uniform sampler2D skyViewLut;
+
 // skybox IBL（与 legacy gn3d_pbr.frag GI=0 分支一致）：set0 binding5 = 烘焙天空 cubemap。
 layout(binding = 5, set = 0) uniform samplerCube skyboxCubemap;
 
@@ -186,7 +192,124 @@ float fogAmountAt(vec3 worldPosition) {
     return clamp(amount, 0.0, fog.fogParams.w);
 }
 
-vec3 CalcPBRLight(Light L, vec3 N, vec3 V, vec3 albedo, float roughness, float metallic, vec3 F0) {
+// ── cube 阴影（与 legacy sceneLighting.glsl cubeShadowFactor 逐式一致）──
+float cubeDepthToNdc(float dist, float nearZ, float farZ) {
+    float n = max(nearZ, 1e-4);
+    float f = max(farZ, n + 1e-3);
+    float d = max(dist, n);
+    return clamp(f / (f - n) * (1.0 - n / d), 0.0, 1.0);
+}
+float cubeShadowFactor(vec3 worldPos, vec3 lightPos, vec3 N, float lightRadius,
+                       float nearZ, float farZ, int layer) {
+    if(!(farZ > nearZ) || nearZ <= 0.0) return 1.0;
+    if(layer < 0) return 1.0;
+    vec3 toFrag = worldPos - lightPos;
+    float dist = length(toFrag);
+    if(dist < 1e-4) return 1.0;
+    vec3 biasedPos = worldPos + N * max(dist * 0.0025, 0.002);
+    float refDist = length(biasedPos - lightPos);
+    float refZ = cubeDepthToNdc(refDist, nearZ, farZ);
+    vec3 baseDir = normalize(biasedPos - lightPos);
+    vec3 up = abs(baseDir.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 tangent = normalize(cross(up, baseDir));
+    vec3 bitangent = cross(baseDir, tangent);
+    float radius = max(lightRadius, 0.002);
+    const float kMaxSearchAngle = 0.10;
+    float searchAngle = clamp(radius / max(dist, 0.05), 0.0, kMaxSearchAngle);
+    const int kBlockerSamples = 8;
+    float blockerSum = 0.0;
+    float blockerCount = 0.0;
+    for(int i = 0; i < kBlockerSamples; ++i) {
+        float angle = float(i) * 0.78539816339;
+        float radial = (i == 0) ? 0.0 : 1.0;
+        vec3 sampleDir = normalize(baseDir + (tangent * cos(angle) * radial +
+                                             bitangent * sin(angle) * radial) * searchAngle);
+        float occluder = textureLod(cubeShadowSampler, vec4(sampleDir, float(layer)), 0.0).r;
+        if(occluder < refZ - 1e-4) {
+            blockerSum += occluder;
+            blockerCount += 1.0;
+        }
+    }
+    if(blockerCount < 0.5) return 1.0;
+    float blockerNdc = blockerSum / blockerCount;
+    float k = (farZ - nearZ) / farZ;
+    float denom = 1.0 - blockerNdc * k;
+    float blockerDist = denom > 1e-4 ? nearZ / denom : farZ;
+    float penumbraWorld = (refDist - blockerDist) * radius / max(blockerDist, 1e-4);
+    float penumbraAngle = clamp(penumbraWorld / max(refDist, 1e-3), 0.0015, kMaxSearchAngle);
+    const int kPcfSamples = 8;
+    float lit = 0.0;
+    for(int i = 0; i < kPcfSamples; ++i) {
+        float angle = float(i) * 0.78539816339;
+        float radial = (i == 0) ? 0.0 : 1.0;
+        vec3 sampleDir = normalize(baseDir + (tangent * cos(angle) * radial +
+                                             bitangent * sin(angle) * radial) * penumbraAngle);
+        float occluder = textureLod(cubeShadowSampler, vec4(sampleDir, float(layer)), 0.0).r;
+        lit += (refZ <= occluder + 1e-4) ? 1.0 : 0.0;
+    }
+    return lit / float(kPcfSamples);
+}
+
+// ── 空气透视 AP（与 legacy sceneLighting.glsl 逐式一致）──
+const vec3 RAYLEIGH_SCATTERING = vec3(5.802e-6, 13.558e-6, 33.100e-6);
+const float RAYLEIGH_SCALE_HEIGHT = 8000.0;
+const float MIE_SCATTERING = 3.996e-6;
+const float MIE_ABSORPTION = 4.400e-6;
+const float MIE_EXTINCTION = MIE_SCATTERING + MIE_ABSORPTION;
+const float MIE_SCALE_HEIGHT = 1200.0;
+const float MIE_ANISOTROPY = 0.8;
+const vec3 OZONE_ABSORPTION = vec3(0.650e-6, 1.881e-6, 0.085e-6);
+const int AERIAL_STEPS = 8;
+vec3 sampleSunTransmittance(vec3 p, vec3 planetCenter, float groundRadius,
+                            float atmosphereRadius, vec3 sunDir) {
+    vec3 up = normalize(p - planetCenter);
+    float height = max(length(p - planetCenter) - groundRadius, 0.0);
+    float mu = dot(up, sunDir);
+    float height01 = clamp(height / max(atmosphereRadius - groundRadius, 1.0), 0.0, 1.0);
+    return textureLod(transmittanceLut, vec2(mu * 0.5 + 0.5, height01), 0.0).rgb;
+}
+vec3 applyAerialPerspective(vec3 litColor, vec3 worldPos) {
+    vec3 cameraPos = scene.cameraPos.xyz;
+    vec3 delta = worldPos - cameraPos;
+    float tMax = length(delta);
+    if (tMax < 1e-4) return litColor;
+    vec3 viewDir = delta / tMax;
+    float groundRadius = max(fog.atmosphere2.x, 1.0);
+    float atmosphereRadius = max(fog.atmosphere2.y, groundRadius + 1.0);
+    float cameraHeight = max(fog.atmosphere2.z, 0.0);
+    vec3 planetCenter = vec3(0.0, cameraPos.y - cameraHeight - groundRadius, 0.0);
+    vec3 sunDir = normalize(fog.atmosphere.xyz);
+    float sunIntensity = max(fog.atmosphere.w, 0.0);
+    float muView = dot(viewDir, sunDir);
+    float phaseR = rayleighPhase(muView);
+    float phaseM = miePhase(muView, MIE_ANISOTROPY);
+    float stepLen = tMax / float(AERIAL_STEPS);
+    vec3 viewTransmittance = vec3(1.0);
+    vec3 inscatter = vec3(0.0);
+    for (int i = 0; i < AERIAL_STEPS; ++i) {
+        vec3 p = cameraPos + viewDir * ((float(i) + 0.5) * stepLen);
+        float height = max(length(p - planetCenter) - groundRadius, 0.0);
+        float dR = exp(-height / RAYLEIGH_SCALE_HEIGHT);
+        float dM = exp(-height / MIE_SCALE_HEIGHT);
+        float dO = ozoneDensity(height);
+        vec3 sunT = sampleSunTransmittance(p, planetCenter, groundRadius, atmosphereRadius, sunDir);
+        vec3 scatter = RAYLEIGH_SCATTERING * (dR * phaseR) + vec3(MIE_SCATTERING * dM * phaseM);
+        inscatter += viewTransmittance * scatter * sunT * stepLen;
+        vec3 extinction = RAYLEIGH_SCATTERING * dR + vec3(MIE_EXTINCTION * dM)
+                        + OZONE_ABSORPTION * dO;
+        viewTransmittance *= exp(-extinction * stepLen);
+    }
+    viewTransmittance = clamp(viewTransmittance, 0.0, 1.0);
+    vec3 aerialColor = litColor * viewTransmittance + inscatter * sunIntensity;
+    float opacity = clamp(1.0 - min(viewTransmittance.r,
+                            min(viewTransmittance.g, viewTransmittance.b)), 0.0, 1.0);
+    float cap = clamp(fog.fogParams.w, 0.0, 1.0);
+    float blend = (opacity > 1e-5) ? min(1.0, cap / opacity) : 1.0;
+    return mix(litColor, aerialColor, blend);
+}
+
+vec3 CalcPBRLight(Light L, vec3 N, vec3 V, vec3 albedo, float roughness, float metallic, vec3 F0,
+                  int lightSlot) {
     vec3 lightColor = L.color.rgb * L.color.a;
     vec3 Ldir;
     float attenuation = 1.0;
@@ -221,6 +344,13 @@ vec3 CalcPBRLight(Light L, vec3 N, vec3 V, vec3 albedo, float roughness, float m
             vec4 fragPosLight = lightData.shadowLightVP[cascade] * vec4(shadowWorldPos, 1.0);
             shadow = ShadowCalculation(fragPosLight, float(cascade), N, Ldir);
         }
+    } else if (shadowType > 1.5 && shadowType < 2.5) {
+        // cube 阴影（点光/聚光）：每灯自己的层与深度范围（与 legacy 一致）。
+        float lightRadius = L.coneAngles.z;
+        if (lightRadius <= 0.0) lightRadius = 0.1;
+        vec4 cubeInfo = lightData.cubeShadowRange[lightSlot];
+        shadow = cubeShadowFactor(fragWorldPos, L.position.xyz, N, lightRadius,
+                                  cubeInfo.x, cubeInfo.y, int(cubeInfo.z));
     }
     vec3 H = normalize(V + Ldir);
     vec3 radiance = lightColor * attenuation * shadow;
@@ -257,7 +387,7 @@ void main() {
     vec3 Lo = vec3(0.0);
     int count = int(lightData.lightCount);
     for (int i = 0; i < count && i < MAX_LIGHTS; i++)
-        Lo += CalcPBRLight(lightData.lights[i], N, V, albedo, roughness, metallic, F0);
+        Lo += CalcPBRLight(lightData.lights[i], N, V, albedo, roughness, metallic, F0, i);
 
     // ambient：GI>0 走 split-sum（SH9 + 预滤波 cubemap × BRDF LUT），否则 skybox IBL。
     // 与 legacy gn3d_pbr.frag 两分支逐式一致（v1 无阴影/雾）。
@@ -285,8 +415,11 @@ void main() {
     }
 
     vec3 color = ambient + Lo + mat.emissive.rgb * mat.emissive.a;
-    // 天气雾（与 legacy 一致；AP 空气透视需 transmittanceLut，留后续）。
+    // 空气透视 AP（atmosphere2.w 开关 + 太阳强度>0）+ 天气雾（与 legacy 输出一致）。
+    vec3 baseColor = color;
+    if (fog.atmosphere2.w > 0.5 && fog.atmosphere.w > 0.0)
+        baseColor = applyAerialPerspective(color, fragWorldPos);
     float fogAmount = fogAmountAt(fragWorldPos);
-    vec3 fogged = mix(fog.fogColor.rgb, color, 1.0 - fogAmount);
+    vec3 fogged = mix(fog.fogColor.rgb, baseColor, 1.0 - fogAmount);
     outColor = vec4(fogged, mix(alpha, 1.0, fogAmount));
 }

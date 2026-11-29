@@ -527,6 +527,202 @@ void reportParityFog() {
     GNg::GN_VkDestroyTexture(flatNormal);
 }
 
+// A2 空气透视 AP parity：开 AP（atmosphere2.w=1 + 太阳强度>0），legacy 与 canonical 同
+// applyAerialPerspective（共享 transmittanceLut）⇒ 线性 HDR 接近。短距离 AP 量级小但路径一致。
+void reportParityAp() {
+    GN3d::sTEXTURE_SAMPLER sampler;
+    GNg::sTEXTURE_GPU whiteTex, flatNormal;
+    const auto white = solidPixels(8, 8, 255, 255, 255);
+    const auto flat = solidPixels(8, 8, 188, 188, 255);
+    if(!GNg::GN_VkCreateTextureRGBA8(white.data(), 8, 8, sampler, whiteTex) ||
+       !GNg::GN_VkCreateTextureRGBA8(flat.data(), 8, 8, sampler, flatNormal)) {
+        ReportFail("layer.pbr.parityAp", "texture create failed");
+        return;
+    }
+    GNg::VkVertex3D quad[4];
+    makeQuad(quad);
+    const uint32_t indicesBA[6] = {0, 2, 1, 0, 3, 2};
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+    const GN3d::sLIGHT_UBO light = makeDirLight();
+    GN3d::sMATERIAL_UBO mat = makeMaterial();
+    mat.aPbr[0] = 0.9f;
+    const int width = (int)Extent().width, height = (int)Extent().height;
+    auto readHdrCenter = [&](sFLOAT_PIXEL &out) -> bool {
+        std::vector<uint8_t> hdr;
+        if(!ReadColorImage(Hooks().hdrImage, VK_FORMAT_R16G16B16A16_SFLOAT,
+                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, width, height, hdr))
+            return false;
+        const size_t off = ((size_t)(height / 2) * width + width / 2) * 8u;
+        uint16_t rh[4];
+        std::memcpy(rh, &hdr[off], 8);
+        out.r = HalfToFloat(rh[0]);
+        out.g = HalfToFloat(rh[1]);
+        out.b = HalfToFloat(rh[2]);
+        return true;
+    };
+    // 开 AP：太阳方向 + 强度、地面/大气半径、相机高度、开关=1、maxOpacity=1。
+    GNg::sFOG_UBO fog;
+    std::memset(&fog, 0, sizeof(fog));
+    fog.aAtmosphere[0] = 0.0f;
+    fog.aAtmosphere[1] = 1.0f; // 太阳向上
+    fog.aAtmosphere[2] = 0.0f;
+    fog.aAtmosphere[3] = 1.0f; // 太阳强度
+    fog.aAtmosphere2[0] = 6360000.0f; // 地面半径
+    fog.aAtmosphere2[1] = 6420000.0f; // 大气顶
+    fog.aAtmosphere2[2] = 0.0f;       // 相机高度
+    fog.aAtmosphere2[3] = 1.0f;       // AP 开关
+    fog.aParams[3] = 1.0f;            // maxOpacity
+    GNg::GN_VkSetFog(fog);
+
+    sFLOAT_PIXEL legacyCenter{};
+    bool okL = false;
+    if(GNg::GN_VkBeginFrame()) {
+        GNg::GN_VkBegin3DPassPBR(&identity, &eye, &light, sizeof(light));
+        GNg::GN_VkDraw3DPBR(quad, 4, indicesBA, 6, &identity, 1.0f, 1.0f, 1.0f, 0.9f, 0.0f, 1.0f);
+        GNg::GN_VkEnd3DPass();
+        GNg::GN_VkEndFrame();
+        vkQueueWaitIdle(Queue());
+        okL = readHdrCenter(legacyCenter);
+    }
+    sFLOAT_PIXEL canonCenter{};
+    bool okC = false;
+    if(GNg::GN_VkBeginFrame()) {
+        GNg::GN_VkBegin3DPass(&identity, &eye, 0, 0);
+        GNg::GN_VkLayerDrawPBR(identity, identity, eye, light.ambientLight, &light, sizeof(light),
+                               mat, &whiteTex, &flatNormal, quad, 4, indicesBA, 6);
+        GNg::GN_VkEnd3DPass();
+        GNg::GN_VkEndFrame();
+        vkQueueWaitIdle(Queue());
+        okC = readHdrCenter(canonCenter);
+    }
+    std::memset(&fog, 0, sizeof(fog));
+    GNg::GN_VkSetFog(fog); // 恢复
+    const float diff = std::fabs(legacyCenter.r - canonCenter.r) +
+                       std::fabs(legacyCenter.g - canonCenter.g) +
+                       std::fabs(legacyCenter.b - canonCenter.b);
+    char detail[224];
+    std::snprintf(detail, sizeof(detail),
+                  "legacyHDR=%.4f,%.4f,%.4f canonHDR=%.4f,%.4f,%.4f diff=%.5f (exp<=0.1)",
+                  legacyCenter.r, legacyCenter.g, legacyCenter.b, canonCenter.r, canonCenter.g,
+                  canonCenter.b, diff);
+    if(okL && okC && diff <= 0.1f) ReportPass("layer.pbr.parityAp", detail);
+    else ReportFail("layer.pbr.parityAp", detail);
+    GNg::GN_VkDestroyTexture(whiteTex);
+    GNg::GN_VkDestroyTexture(flatNormal);
+}
+
+// A2 cube 阴影 parity：点光 z=0.8、遮挡器 z=0.6、接收器 z=0.5，shadowType=2、
+// cubeShadowRange[0]=(0.05,2,layer0)。legacy 与 canonical 同 cubeShadowFactor ⇒ 线性 HDR 接近。
+void reportParityCubeShadow() {
+    GN3d::sTEXTURE_SAMPLER sampler;
+    GNg::sTEXTURE_GPU whiteTex, flatNormal;
+    const auto white = solidPixels(8, 8, 255, 255, 255);
+    const auto flat = solidPixels(8, 8, 188, 188, 255);
+    if(!GNg::GN_VkCreateTextureRGBA8(white.data(), 8, 8, sampler, whiteTex) ||
+       !GNg::GN_VkCreateTextureRGBA8(flat.data(), 8, 8, sampler, flatNormal)) {
+        ReportFail("layer.pbr.parityCubeShadow", "texture create failed");
+        return;
+    }
+    GNg::VkVertex3D quad[4];
+    makeQuad(quad);
+    for(int i = 0; i < 4; ++i) quad[i].pz = 0.0f;
+    const uint32_t indicesBA[6] = {0, 2, 1, 0, 3, 2};
+    const uint32_t indicesAB[6] = {0, 1, 2, 0, 2, 3};
+    GNg::sMAT44 identity, occluderModel, receiverModel;
+    GNg::Mat44Identity(&identity);
+    GNg::Mat44Identity(&occluderModel);
+    occluderModel.m[14] = 0.6f;
+    GNg::Mat44Identity(&receiverModel);
+    receiverModel.m[14] = 0.5f;
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+    const GNg::sVEC3 lightPos = {0.0f, 0.0f, 0.8f};
+
+    GN3d::sLIGHT_UBO light;
+    std::memset(&light, 0, sizeof(light));
+    light.ambientLight[0] = 1.0f;
+    light.ambientLight[1] = 1.0f;
+    light.ambientLight[2] = 1.0f;
+    light.ambientLight[3] = 1.0f;
+    light.lightCount = 1.0f;
+    light.lights[0].color[0] = 1.0f;
+    light.lights[0].color[1] = 1.0f;
+    light.lights[0].color[2] = 1.0f;
+    light.lights[0].color[3] = 1.0f;
+    light.lights[0].position[0] = 0.0f;
+    light.lights[0].position[1] = 0.0f;
+    light.lights[0].position[2] = 0.8f;
+    light.lights[0].position[3] = 1.0f; // 点光
+    light.lights[0].direction[3] = 2.0f; // shadowType=2（cube）
+    light.lights[0].attenuation[0] = 1.0f;
+    light.lights[0].coneAngles[2] = 0.1f; // 光源半径
+    light.cubeShadowRange[0][0] = 0.05f;  // near
+    light.cubeShadowRange[0][1] = 2.0f;   // far
+    light.cubeShadowRange[0][2] = 0.0f;   // layer 0
+    GN3d::sMATERIAL_UBO mat = makeMaterial();
+    mat.aPbr[0] = 0.9f;
+    const int width = (int)Extent().width, height = (int)Extent().height;
+    auto readHdrCenter = [&](sFLOAT_PIXEL &out) -> bool {
+        std::vector<uint8_t> hdr;
+        if(!ReadColorImage(Hooks().hdrImage, VK_FORMAT_R16G16B16A16_SFLOAT,
+                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, width, height, hdr))
+            return false;
+        const size_t off = ((size_t)(height / 2) * width + width / 2) * 8u;
+        uint16_t rh[4];
+        std::memcpy(rh, &hdr[off], 8);
+        out.r = HalfToFloat(rh[0]);
+        out.g = HalfToFloat(rh[1]);
+        out.b = HalfToFloat(rh[2]);
+        return true;
+    };
+    auto cubeShadowPass = [&]() {
+        if(!GNg::GN_VkCubeShadowBeginForLight(0, lightPos, 0.05f, 2.0f)) return;
+        for(uint32_t face = 0; face < 6; ++face) {
+            GNg::GN_VkCubeShadowFaceBegin(lightPos, face, 0.05f, 2.0f);
+            GNg::GN_VkShadowDraw(quad, 4, indicesAB, 6, &occluderModel);
+            GNg::GN_VkCubeShadowFaceEnd();
+        }
+        GNg::GN_VkCubeShadowEnd();
+    };
+
+    sFLOAT_PIXEL legacyCenter{};
+    bool okL = false;
+    if(GNg::GN_VkBeginFrame()) {
+        cubeShadowPass();
+        GNg::GN_VkBegin3DPassPBR(&identity, &eye, &light, sizeof(light));
+        GNg::GN_VkDraw3DPBR(quad, 4, indicesBA, 6, &receiverModel, 1.0f, 1.0f, 1.0f, 0.9f, 0.0f, 1.0f);
+        GNg::GN_VkEnd3DPass();
+        GNg::GN_VkEndFrame();
+        vkQueueWaitIdle(Queue());
+        okL = readHdrCenter(legacyCenter);
+    }
+    sFLOAT_PIXEL canonCenter{};
+    bool okC = false;
+    if(GNg::GN_VkBeginFrame()) {
+        cubeShadowPass();
+        GNg::GN_VkBegin3DPass(&identity, &eye, 0, 0);
+        GNg::GN_VkLayerDrawPBR(identity, receiverModel, eye, light.ambientLight, &light,
+                               sizeof(light), mat, &whiteTex, &flatNormal, quad, 4, indicesBA, 6);
+        GNg::GN_VkEnd3DPass();
+        GNg::GN_VkEndFrame();
+        vkQueueWaitIdle(Queue());
+        okC = readHdrCenter(canonCenter);
+    }
+    const float diff = std::fabs(legacyCenter.r - canonCenter.r) +
+                       std::fabs(legacyCenter.g - canonCenter.g) +
+                       std::fabs(legacyCenter.b - canonCenter.b);
+    char detail[224];
+    std::snprintf(detail, sizeof(detail),
+                  "legacyHDR=%.3f,%.3f,%.3f canonHDR=%.3f,%.3f,%.3f diff=%.4f (exp<=0.1)",
+                  legacyCenter.r, legacyCenter.g, legacyCenter.b, canonCenter.r, canonCenter.g,
+                  canonCenter.b, diff);
+    if(okL && okC && diff <= 0.1f) ReportPass("layer.pbr.parityCubeShadow", detail);
+    else ReportFail("layer.pbr.parityCubeShadow", detail);
+    GNg::GN_VkDestroyTexture(whiteTex);
+    GNg::GN_VkDestroyTexture(flatNormal);
+}
+
 void reportInvalid() {
     GN3d::sTEXTURE_SAMPLER sampler;
     GNg::sTEXTURE_GPU tex;
@@ -575,6 +771,8 @@ void RunLayerPbrChecks() {
     reportParityGi();
     reportParityShadow();
     reportParityFog();
+    reportParityAp();
+    reportParityCubeShadow();
     reportInvalid();
     GNg::GN_VkLayerPbrShutdown();
 }

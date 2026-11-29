@@ -80,7 +80,7 @@ GN3d::sPIPELINE_DESC makePbrPipelineDesc() {
 bool createPbrLayouts() {
     // set0：binding0 SceneUBO + binding2 LightUBO + binding5 skybox + binding7 GIUBO
     //       + binding8 预滤波 cubemap + binding9 BRDF LUT。
-    VkDescriptorSetLayoutBinding sb[8] = {};
+    VkDescriptorSetLayoutBinding sb[11] = {};
     sb[0].binding = 0;
     sb[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     sb[0].descriptorCount = 1;
@@ -113,9 +113,21 @@ bool createPbrLayouts() {
     sb[7].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     sb[7].descriptorCount = 1;
     sb[7].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    sb[8].binding = 12; // cube 阴影数组
+    sb[8].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sb[8].descriptorCount = 1;
+    sb[8].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    sb[9].binding = 10; // 透射率 LUT
+    sb[9].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sb[9].descriptorCount = 1;
+    sb[9].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    sb[10].binding = 11; // sky-view LUT（预留）
+    sb[10].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sb[10].descriptorCount = 1;
+    sb[10].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     VkDescriptorSetLayoutCreateInfo si{};
     si.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    si.bindingCount = 8;
+    si.bindingCount = 11;
     si.pBindings = sb;
     if(vkCreateDescriptorSetLayout(GN_Vk.device, &si, nullptr, &s_sceneSetLayout) != VK_SUCCESS)
         return false;
@@ -215,7 +227,22 @@ bool createPbrSets() {
     VkDescriptorBufferInfo fogInfo{};
     fogInfo.buffer = atmosphereFogBuffer();
     fogInfo.range = atmosphereFogRange();
-    VkWriteDescriptorSet sw[8] = {};
+    VkDescriptorImageInfo cubeShadowInfo{};
+    cubeShadowInfo.sampler = GN_Vk.cubeShadowSampler;
+    cubeShadowInfo.imageView = GN_Vk.cubeShadowView;
+    cubeShadowInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    VkImageView transView = VK_NULL_HANDLE, skyView = VK_NULL_HANDLE;
+    VkSampler transSampler = VK_NULL_HANDLE, skySampler = VK_NULL_HANDLE;
+    GN_VkGetAtmosphereLutViews(&transView, &skyView, &transSampler, &skySampler);
+    VkDescriptorImageInfo transInfo{};
+    transInfo.sampler = transSampler;
+    transInfo.imageView = transView;
+    transInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkDescriptorImageInfo skyViewInfo{};
+    skyViewInfo.sampler = skySampler;
+    skyViewInfo.imageView = skyView;
+    skyViewInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet sw[11] = {};
     sw[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     sw[0].dstSet = s_sceneSet;
     sw[0].dstBinding = 0;
@@ -264,7 +291,25 @@ bool createPbrSets() {
     sw[7].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     sw[7].descriptorCount = 1;
     sw[7].pBufferInfo = &fogInfo;
-    vkUpdateDescriptorSets(GN_Vk.device, 8, sw, 0, nullptr);
+    sw[8].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    sw[8].dstSet = s_sceneSet;
+    sw[8].dstBinding = 12;
+    sw[8].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sw[8].descriptorCount = 1;
+    sw[8].pImageInfo = &cubeShadowInfo;
+    sw[9].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    sw[9].dstSet = s_sceneSet;
+    sw[9].dstBinding = 10;
+    sw[9].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sw[9].descriptorCount = 1;
+    sw[9].pImageInfo = &transInfo;
+    sw[10].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    sw[10].dstSet = s_sceneSet;
+    sw[10].dstBinding = 11;
+    sw[10].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sw[10].descriptorCount = 1;
+    sw[10].pImageInfo = &skyViewInfo;
+    vkUpdateDescriptorSets(GN_Vk.device, 11, sw, 0, nullptr);
 
     VkDescriptorBufferInfo matInfo{};
     matInfo.buffer = s_materialUBO;
