@@ -1249,13 +1249,11 @@ void GN_VkInit3D() {
 
     // P1c / P2 / P8：新增子系统（管线各自经 aPipelineCache 创建；失败只告警）
     if(!init3DMaterial()) fprintf(stderr, "[GN_Vk] 警告: 材质实例管线不可用（P1c）\n");
-    if(!init3DSkinned()) fprintf(stderr, "[GN_Vk] 警告: GPU 蒙皮管线不可用（P2）\n");
     if(!init3DDebugLines()) fprintf(stderr, "[GN_Vk] 警告: 调试线框管线不可用（P8）\n");
     // P9：GPU 粒子（compute 模拟 + 实例化绘制）；SSBO 在 GN_VkParticleCreate 时分配。
     if(!init3DParticle()) fprintf(stderr, "[GN_Vk] 警告: GPU 粒子 compute 不可用（P9）\n");
     if(!init3DParticleDraw()) fprintf(stderr, "[GN_Vk] 警告: GPU 粒子绘制管线不可用（P9）\n");
-    // P9 剩余片：SSBO 蒙皮（>128 关节）与 GPU 布料（管线预建，缓冲在各自 Create 时分配）。
-    if(!init3DSkinnedSsbo()) fprintf(stderr, "[GN_Vk] 警告: SSBO 蒙皮管线不可用（P9）\n");
+    // P9 剩余片：canonical 蒙皮与 GPU 布料（管线预建，缓冲在各自 Create 时分配）。
     if(!init3DSkinnedCanonical()) fprintf(stderr, "[GN_Vk] 警告: canonical 蒙皮管线不可用（P6）\n");
     if(!init3DCloth()) fprintf(stderr, "[GN_Vk] 警告: GPU 布料管线不可用（P9）\n");
     // G1b：三套描述符集与 G1a 资源均已存在，写入 GI 槽位（默认倍率 0 = 关闭，回退旧 IBL）。

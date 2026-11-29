@@ -216,12 +216,10 @@ GN_VK_INTERNAL void recreate3DCompositeTargets();
 // task-26：resize 后重建其余固定视口 3D 管线（调试线框/材质/蒙皮/粒子/布料/贴花/降水/云）。
 GN_VK_INTERNAL bool recreateDebugLinesPipeline();
 GN_VK_INTERNAL bool recreateMaterialPipeline();
-GN_VK_INTERNAL bool recreateSkinnedPipeline();
 GN_VK_INTERNAL bool recreateParticleDrawPipeline();
 GN_VK_INTERNAL bool recreateClothDrawPipeline();
 GN_VK_INTERNAL bool recreateDecalPipeline();
 GN_VK_INTERNAL bool recreatePrecipitationPipeline();
-GN_VK_INTERNAL bool recreateSkinnedSsboPipeline(); // task-27：SSBO 蒙皮（>128 关节）固定视口
 GN_VK_INTERNAL bool recreateSkinnedCanonicalPipeline(); // P6：canonical 蒙皮固定视口
 
 // ── G-Buffer 附件契约（冻结）──
@@ -266,8 +264,6 @@ GN_VK_INTERNAL void destroySkinPaletteBuffer();
 // 实现分别位于 vkMaterial.cpp / vkSkinDraw.cpp / vkDebugDraw.cpp。
 GN_VK_INTERNAL bool init3DMaterial();
 GN_VK_INTERNAL void destroyMaterial();
-GN_VK_INTERNAL bool init3DSkinned();
-GN_VK_INTERNAL void destroySkinned();
 GN_VK_INTERNAL bool init3DDebugLines();
 GN_VK_INTERNAL void destroyDebugLines();
 
@@ -280,12 +276,10 @@ GN_VK_INTERNAL void destroyParticleDraw();
 GN_VK_INTERNAL bool particleDrawBindBuffer(VkBuffer buffer, uint32_t capacity);
 GN_VK_INTERNAL void particleDrawUnbindBuffer();
 
-// P9 剩余片：GPU 布料（vkClothCompute/vkClothDraw）与 SSBO 蒙皮（vkSkinSsbo）。
+// P9 剩余片：GPU 布料（vkClothCompute/vkClothDraw）与 canonical 蒙皮（vkSkinCanonical）。
 // 均为惰性初始化，Lead 在 GN_VkInit3D 接线后同时走 init 路径。
 GN_VK_INTERNAL bool init3DCloth();
 GN_VK_INTERNAL void destroyCloth();
-GN_VK_INTERNAL bool init3DSkinnedSsbo();
-GN_VK_INTERNAL void destroySkinnedSsbo();
 GN_VK_INTERNAL bool init3DSkinnedCanonical();
 GN_VK_INTERNAL void destroySkinnedCanonical();
 

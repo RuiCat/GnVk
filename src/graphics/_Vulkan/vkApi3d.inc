@@ -327,27 +327,10 @@ void GN_VkDraw3DMaterial(const void *vertices, uint32_t vertexCount,
                          const uint32_t *indices, uint32_t indexCount,
                          const sMAT44 *modelMatrix, const GN3d::sMATERIAL_RES *material);
 
-// ── P2：GPU 蒙皮绘制（顶点 = GN3d::sSKINNED_VERTEX，68 字节）────
+// ── P6：canonical 蒙皮绘制（顶点 = GN3d::sSKINNED_VERTEX，68 字节）────
 // palette 为关节调色板（world × inverseBind）：蒙皮在模型空间完成后再乘 modelMatrix。
-// 成功提交返回 true；未初始化/参数为空/调色板打包失败返回 false。
-bool GN_VkDraw3DSkinned(const void *vertices, uint32_t vertexCount,
-                        const uint32_t *indices, uint32_t indexCount,
-                        const sMAT44 *palette, uint32_t paletteCount,
-                        const sMAT44 *modelMatrix,
-                        float r, float g, float b);
-
-// ── P9-b：SSBO 调色板蒙皮（关节数不再受 128 UBO 上限；v1 上限 4096）────
-// 顶点格式与 GN_VkDraw3DSkinned 相同（GN3d::sSKINNED_VERTEX，68B）；palette 存 SSBO。
+// 骨调色板在 canonical set2 binding0（set0 binding0=场景 UBO）；SSBO 无 128 上限（v1 上限 4096）。
 // paletteCount 为 0 或 > 4096、参数为空、3D pass 外调用均返回 false。
-bool GN_VkDraw3DSkinnedSsbo(const void *vertices, uint32_t vertexCount,
-                            const uint32_t *indices, uint32_t indexCount,
-                            const sMAT44 *palette, uint32_t paletteCount,
-                            const sMAT44 *modelMatrix,
-                            float r, float g, float b);
-
-// P6 蒙皮 canonical 路径：骨调色板在 canonical set2 binding0（set0 binding0=场景 UBO）。
-// 顶点格式 / 蒙皮数学 / 参数校验与 GN_VkDraw3DSkinnedSsbo 完全一致，同输入逐像素一致；
-// 仅描述符布局走 canonical 契约（gn.skinned.pbr）。供多层管线蒙皮物体使用。
 bool GN_VkDraw3DSkinnedCanonical(const void *vertices, uint32_t vertexCount,
                                  const uint32_t *indices, uint32_t indexCount,
                                  const sMAT44 *palette, uint32_t paletteCount,

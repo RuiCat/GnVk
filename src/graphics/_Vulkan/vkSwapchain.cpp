@@ -259,9 +259,6 @@ void GN_VkResize(int w, int h) {
     if(!recreateMaterialPipeline()) {
         fprintf(stderr, "[GN_Vk] 警告: resize 后材质管线未重建（沿用旧管线）\n");
     }
-    if(!recreateSkinnedPipeline()) {
-        fprintf(stderr, "[GN_Vk] 警告: resize 后蒙皮管线未重建（沿用旧管线）\n");
-    }
     if(!recreateParticleDrawPipeline()) {
         fprintf(stderr, "[GN_Vk] 警告: resize 后粒子管线未重建（沿用旧管线）\n");
     }
@@ -273,9 +270,6 @@ void GN_VkResize(int w, int h) {
     }
     if(!recreatePrecipitationPipeline()) {
         fprintf(stderr, "[GN_Vk] 警告: resize 后降水管线未重建（沿用旧管线）\n");
-    }
-    if(!recreateSkinnedSsboPipeline()) {
-        fprintf(stderr, "[GN_Vk] 警告: resize 后 SSBO 蒙皮管线未重建（沿用旧管线）\n");
     }
     if(!recreateSkinnedCanonicalPipeline()) {
         fprintf(stderr, "[GN_Vk] 警告: resize 后 canonical 蒙皮管线未重建（沿用旧管线）\n");

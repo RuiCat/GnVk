@@ -107,13 +107,11 @@ void GN_VkShutdown3D() {
     destroy3DEnvironment();
     // P1c / P2 / P8：先释放新增子系统的缓冲/布局（此时 device 仍有效）
     destroyMaterial();
-    destroySkinned();
     destroyDebugLines();
     // P9：先释放粒子 SSBO/描述符集，再销毁两半的管线布局。
     destroyParticle();
     destroyParticleDraw();
-    // P9 剩余片：SSBO 蒙皮与 GPU 布料（管线归缓存，这里释放缓冲/描述符集/布局）。
-    destroySkinnedSsbo();
+    // P9 剩余片：canonical 蒙皮与 GPU 布料（管线归缓存，这里释放缓冲/描述符集/布局）。
     destroySkinnedCanonical();
     destroyCloth();
     // P11-S3：雾 UBO（描述符集随池释放，这里只销毁缓冲/内存）。
