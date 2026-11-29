@@ -660,7 +660,74 @@ GN_API void GNg::ImageDrawDitherBlurProjToViewRng(sIMAGE *img, int x, int y, int
                         v1 * img->vRange,
                         count, dither);
 }
+// ── P0.6: Draw2DLinesToMem — 线段光栅化到内存 ──────────────────
+// Bresenham 逐像素 + 线宽（方形笔刷）+ 裁剪框 + 8/16/24/32 位色深。
+namespace {
+
+void plotPixel(unsigned char *mem, int mw, int mh, short bpp, int x, int y,
+               unsigned int color, const GNg::sRECT *sc) {
+    if(x < 0 || y < 0 || x >= mw || y >= mh) return;
+    if(sc && (x < sc->left || x > sc->right || y < sc->top || y > sc->bottom)) return;
+    const int bytes = bpp / 8;
+    unsigned char *p = mem + ((size_t)y * mw + x) * bytes;
+    if(bpp == 32) {
+        p[0] = (unsigned char)(color & 0xFF);
+        p[1] = (unsigned char)((color >> 8) & 0xFF);
+        p[2] = (unsigned char)((color >> 16) & 0xFF);
+        p[3] = (unsigned char)((color >> 24) & 0xFF);
+    } else if(bpp == 24) {
+        p[0] = (unsigned char)(color & 0xFF);
+        p[1] = (unsigned char)((color >> 8) & 0xFF);
+        p[2] = (unsigned char)((color >> 16) & 0xFF);
+    } else if(bpp == 16) {
+        // RGB565
+        unsigned short r = (unsigned short)((color >> 16) & 0xFF) >> 3;
+        unsigned short g = (unsigned short)((color >> 8) & 0xFF) >> 2;
+        unsigned short b = (unsigned short)(color & 0xFF) >> 3;
+        unsigned short v = (unsigned short)((r << 11) | (g << 5) | b);
+        p[0] = (unsigned char)(v & 0xFF);
+        p[1] = (unsigned char)(v >> 8);
+    } else if(bpp == 8) {
+        // 灰度：取 RGB 均值
+        unsigned int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF;
+        p[0] = (unsigned char)((r + g + b) / 3);
+    }
+}
+
+void drawThickPixel(unsigned char *mem, int mw, int mh, short bpp, int x, int y,
+                    int hw, unsigned int color, const GNg::sRECT *sc) {
+    for(int dy = -hw; dy <= hw; ++dy)
+        for(int dx = -hw; dx <= hw; ++dx)
+            plotPixel(mem, mw, mh, bpp, x + dx, y + dy, color, sc);
+}
+
+void bresenham(unsigned char *mem, int mw, int mh, short bpp,
+               int x0, int y0, int x1, int y1, int hw,
+               unsigned int color, const GNg::sRECT *sc) {
+    int dx = (x1 > x0) ? (x1 - x0) : (x0 - x1);
+    int dy = (y1 > y0) ? (y1 - y0) : (y0 - y1);
+    int sx = (x0 < x1) ? 1 : -1;
+    int sy = (y0 < y1) ? 1 : -1;
+    int err = dx - dy;
+    for(;;) {
+        drawThickPixel(mem, mw, mh, bpp, x0, y0, hw, color, sc);
+        if(x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if(e2 > -dy) { err -= dy; x0 += sx; }
+        if(e2 < dx) { err += dx; y0 += sy; }
+    }
+}
+
+} // namespace
+
 GN_API void GNg::Draw2DLinesToMem(unsigned char *p_memory, int mw, int mh, short color_bit, const int *px, const int *py, int count, int line_w, unsigned int color, bool isLoop, const sRECT *scissor) {
+    if(!p_memory || mw <= 0 || mh <= 0 || count < 2 || !px || !py) return;
+    if(color_bit != 8 && color_bit != 16 && color_bit != 24 && color_bit != 32) return;
+    const int hw = (line_w > 1) ? (line_w - 1) / 2 : 0;
+    for(int i = 0; i + 1 < count; ++i)
+        bresenham(p_memory, mw, mh, color_bit, px[i], py[i], px[i+1], py[i+1], hw, color, scissor);
+    if(isLoop && count > 2)
+        bresenham(p_memory, mw, mh, color_bit, px[count-1], py[count-1], px[0], py[0], hw, color, scissor);
 }
 /**************************************************  靠取景范围边筐功能部分  *************************************************************/
 
@@ -701,4 +768,8 @@ GN_API void GF_UnInitGraphics() {
     if(!GNg::cVIEW2D::zTotalList.empty()) GNg::cVIEW2D::zTotalList.clear(); //删除总视图队列
     GT_UnInitG2D();
 }
+
+
+
+
 #endif //endif _GN_2D_H_

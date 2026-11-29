@@ -163,7 +163,7 @@ GN_API void Draw2DLine(sIMAGE *img, int x, int y, int x2, int y2, int line_w = 1
 //	绘制一条2D线(线式样图象对象,         线点1,           线点2,               线宽, 线中心点落在相对线宽的比率,  图的底色, 图ID, 混合模式) !为了能兼容老旧设备 线式样图宽度最好为2的陪数
 GN_API void Draw2DLine(sIMAGE *img, const sVEC2 *p1, const sVEC2 *p2, int line_w = 1, float cv = 0.5f, unsigned int color = 0xffffffff, unsigned short texID = 0, unsigned short blendmode = 1);
 
-//!!该功能还未实现 直接绘制线段到内存(目标内存地址:2维数组, 2维数组宽, 2维数组高, 2维数组每象素的颜色位数, 坐标X数组, 坐标Y数组, 点数, 线宽            线颜色,                 是否循环闭合线,  裁剪筐) 当有设置裁剪筐时象素的填充绘制被限制在筐内
+// 直接绘制线段到内存（P0.6 已实现：Bresenham + 方形笔刷 + 裁剪框）(目标内存地址:2维数组, 2维数组宽, 2维数组高, 2维数组每象素的颜色位数, 坐标X数组, 坐标Y数组, 点数, 线宽            线颜色,                 是否循环闭合线,  裁剪筐) 当有设置裁剪筐时象素的填充绘制被限制在筐内
 GN_API void Draw2DLinesToMem(unsigned char *p_memory, int mw, int mh, short color_bit, const int *px, const int *py, int count, int line_w = 1, unsigned int color = 0xffffffff, bool is_loop = true, const sRECT *scissor = 0);
 }; // namespace GNg
 namespace GNu {

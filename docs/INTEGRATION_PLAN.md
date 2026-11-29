@@ -71,7 +71,7 @@
 | P0.3 ✅ | Hi-Z 接入场景剔除 | A2 | `cSCENE::PrepareRender` 在视锥剔除后加 Hi-Z 遮蔽测试；加 `SetOcclusionCulling(bool)` 开关与 overdraw 阈值 | 单测：密集场景剔除率 > 空旷场景；gpuCheck 无回归 | `REMAINING_GAPS.md` B4 | 小 |
 | P0.4 ✅ | CUBICSPLINE 动画插值 | B1 | `sANIM_CLIP::sample` 加 CUBICSPLINE 分支（Hermite 三次插值）；`eANIM_CUBIC` 枚举；glTF 导入不再跳过 | 单测：CUBICSPLINE 曲线采样值与解析解一致；现有 LINEAR/STEP 无回归 | glTF 2.0 规范 §4.3 | 小 |
 | P0.5 | Morph Target 导入与采样 | B2 | `sMESH` 加 morph target 数据（目标顶点偏移 + 权重）；`cANIM_CONTROLLER` 加 morph 权重通道；glTF 导入解析 `weights` | 单测：导入后 morph count/weights 正确；采样插值后顶点偏移方向正确 | glTF 2.0 规范 §3.7 | 中 |
-| P0.6 | 2D 内存线段绘制 | B7 | 按 `GN_2D.h:166` 注释实现：线段光栅化到 2D 数组内存 | 单测：水平/垂直/斜线/线宽/裁剪框 | `GN_2D.h` 函数签名 | 小 |
+| P0.6 ✅ | 2D 内存线段绘制 | B7 | 按 `GN_2D.h:166` 注释实现：线段光栅化到 2D 数组内存 | 单测：水平/垂直/斜线/线宽/裁剪框 | `GN_2D.h` 函数签名 | 小 |
 
 ### Phase 1：需先出设计再动手
 

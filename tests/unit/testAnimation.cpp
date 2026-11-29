@@ -149,3 +149,53 @@ TEST_CASE(animPlayerNonLoopStops) {
     CHECK(player.sample(0, transform));
     CHECK_NEAR(transform.aTranslation.x, 10.0f, 1e-4f);
 }
+
+// ── P0.6: Draw2DLinesToMem ──────────────────────────────────
+#include "GN_2D.h"
+#include <cstring>
+#include <vector>
+
+TEST_CASE(draw2DLinesToMemHorizontal) {
+    const int W = 16, H = 16;
+    std::vector<unsigned char> mem(W * H * 4, 0);
+    int px[] = {2, 10}, py[] = {5, 5};
+    GNg::Draw2DLinesToMem(mem.data(), W, H, 32, px, py, 2, 1, 0xFF0000FF, false, nullptr);
+    // 检查 (2,5) 到 (10,5) 的像素都被写入
+    for (int x = 2; x <= 10; ++x) {
+        unsigned int *p = (unsigned int *)(mem.data() + (5 * W + x) * 4);
+        CHECK(*p == 0xFF0000FF);
+    }
+    // 线外像素不受影响
+    unsigned int *outside = (unsigned int *)(mem.data() + (6 * W + 5) * 4);
+    CHECK(*outside == 0);
+}
+
+TEST_CASE(draw2DLinesToMemLoopAndScissor) {
+    const int W = 16, H = 16;
+    std::vector<unsigned char> mem(W * H * 4, 0);
+    // 三角形：(2,2)→(12,2)→(7,12)→闭合
+    int px[] = {2, 12, 7}, py[] = {2, 2, 12};
+    GNg::sRECT sc(0, 0, 9, 9); // 裁剪到左上 10×10
+    GNg::Draw2DLinesToMem(mem.data(), W, H, 32, px, py, 3, 1, 0xFFFFFFFF, true, &sc);
+    // (12,2) 在裁剪框外，不应被写入
+    unsigned int *p = (unsigned int *)(mem.data() + (2 * W + 12) * 4);
+    CHECK(*p == 0);
+    // (2,2) 在裁剪框内
+    p = (unsigned int *)(mem.data() + (2 * W + 2) * 4);
+    CHECK(*p == 0xFFFFFFFF);
+}
+
+TEST_CASE(draw2DLinesToMemLineWidth) {
+    const int W = 16, H = 16;
+    std::vector<unsigned char> mem(W * H * 4, 0);
+    int px[] = {4, 12}, py[] = {8, 8};
+    GNg::Draw2DLinesToMem(mem.data(), W, H, 32, px, py, 2, 3, 0xFF00FF00, false, nullptr);
+    // 线宽 3 → hw=1，y=7,8,9 都应有像素
+    for (int y = 7; y <= 9; ++y) {
+        unsigned int *p = (unsigned int *)(mem.data() + (y * W + 8) * 4);
+        CHECK(*p == 0xFF00FF00);
+    }
+    // y=6 不应有
+    unsigned int *p = (unsigned int *)(mem.data() + (6 * W + 8) * 4);
+    CHECK(*p == 0);
+}
