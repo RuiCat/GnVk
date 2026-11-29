@@ -199,3 +199,50 @@ TEST_CASE(draw2DLinesToMemLineWidth) {
     unsigned int *p = (unsigned int *)(mem.data() + (6 * W + 8) * 4);
     CHECK(*p == 0);
 }
+
+// ── P0.5: Morph Target 权重采样 ─────────────────────────────
+TEST_CASE(animMorphWeightsLinear) {
+    using namespace GN3d;
+    sANIM_CHANNEL ch;
+    ch.aNode = 0;
+    ch.aPath = eANIM_WEIGHTS;
+    ch.aInterp = eANIM_LINEAR;
+    ch.aTimes = {0.0f, 1.0f};
+    ch.aWeightStride = 2;
+    ch.aWeightValues = {0.0f, 1.0f, 1.0f, 0.0f}; // key0: (0,1), key1: (1,0)
+
+    sANIM_CLIP clip;
+    clip.aChannels.push_back(ch);
+    clip.updateDuration();
+
+    std::vector<float> weights;
+    CHECK(clip.sampleWeights(0, 0.5f, weights));
+    CHECK(weights.size() == 2);
+    CHECK(std::abs(weights[0] - 0.5f) < 1e-5f);
+    CHECK(std::abs(weights[1] - 0.5f) < 1e-5f);
+    // t=0: (0,1)
+    CHECK(clip.sampleWeights(0, 0.0f, weights));
+    CHECK(std::abs(weights[0]) < 1e-5f);
+    CHECK(std::abs(weights[1] - 1.0f) < 1e-5f);
+    // 无通道节点返回 false
+    CHECK(!clip.sampleWeights(99, 0.5f, weights));
+}
+
+TEST_CASE(animMorphWeightsStep) {
+    using namespace GN3d;
+    sANIM_CHANNEL ch;
+    ch.aNode = 0;
+    ch.aPath = eANIM_WEIGHTS;
+    ch.aInterp = eANIM_STEP;
+    ch.aTimes = {0.0f, 1.0f};
+    ch.aWeightStride = 1;
+    ch.aWeightValues = {0.0f, 1.0f};
+
+    sANIM_CLIP clip;
+    clip.aChannels.push_back(ch);
+    clip.updateDuration();
+
+    std::vector<float> weights;
+    CHECK(clip.sampleWeights(0, 0.9f, weights));
+    CHECK(std::abs(weights[0]) < 1e-5f); // STEP: 取前一帧 = 0
+}

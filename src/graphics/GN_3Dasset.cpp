@@ -2,7 +2,7 @@
 //
 // cgltf v1.15（MIT，external/include/cgltf.h，SHA-256 见 external/README.md）：
 // 实现宏只在本文件定义一次，其它文件只包含 GN_3Dasset.h。
-// 不导入相机/灯光；材质/纹理只做 CPU 描述（不读图片字节）；morph 权重通道跳过。
+// 不导入相机/灯光；材质/纹理只做 CPU 描述（不读图片字节）；morph target 已支持（P0.5）。
 #include <GN.h>
 #include "GN_3Dasset.h"
 
@@ -161,6 +161,25 @@ void importMeshes(const cgltf_data *data, sASSET &out) {
                     }
                 }
             }
+            // P0.5：morph targets（位置增量）
+            if(primitive.targets_count > 0) {
+                target.aMorphTargets.resize(primitive.targets_count);
+                for(cgltf_size mt = 0; mt < primitive.targets_count; ++mt) {
+                    const cgltf_accessor *delta = nullptr;
+                    for(cgltf_size ai = 0; ai < primitive.targets[mt].attributes_count; ++ai) {
+                        if(primitive.targets[mt].attributes[ai].type == cgltf_attribute_type_position &&
+                           primitive.targets[mt].attributes[ai].index == 0) {
+                            delta = primitive.targets[mt].attributes[ai].data;
+                            break;
+                        }
+                    }
+                    if(delta && delta->count == vertexCount) {
+                        target.aMorphTargets[mt].aPositionDeltas.resize(vertexCount);
+                        for(cgltf_size v = 0; v < vertexCount; ++v)
+                            readVec3(delta, v, target.aMorphTargets[mt].aPositionDeltas[v]);
+                    }
+                }
+            }
             if(primitive.indices) {
                 target.aIndices.resize(primitive.indices->count);
                 for(cgltf_size i = 0; i < primitive.indices->count; ++i) {
@@ -170,6 +189,17 @@ void importMeshes(const cgltf_data *data, sASSET &out) {
                 target.aIndices.resize(vertexCount);
                 for(cgltf_size i = 0; i < vertexCount; ++i) target.aIndices[i] = (uint32_t)i;
             }
+        }
+        // P0.5：morph 目标名与默认权重
+        if(mesh.weights_count > 0) {
+            targetMesh.aMorphWeights.resize(mesh.weights_count);
+            for(cgltf_size w = 0; w < mesh.weights_count; ++w)
+                targetMesh.aMorphWeights[w] = mesh.weights[w];
+        }
+        if(mesh.target_names_count > 0) {
+            targetMesh.aMorphNames.resize(mesh.target_names_count);
+            for(cgltf_size n = 0; n < mesh.target_names_count; ++n)
+                targetMesh.aMorphNames[n] = mesh.target_names[n] ? mesh.target_names[n] : "";
         }
     }
 }
@@ -286,7 +316,7 @@ void importAnimations(const cgltf_data *data, sASSET &out) {
             if(channel.target_node == 0 || channel.sampler == 0) continue;
             const cgltf_animation_path_type path = channel.target_path;
             if(path != cgltf_animation_path_type_translation && path != cgltf_animation_path_type_rotation &&
-               path != cgltf_animation_path_type_scale) {
+               path != cgltf_animation_path_type_scale && path != cgltf_animation_path_type_weights) {
                 continue; // morph weights 等：v1 跳过
             }
             const cgltf_interpolation_type interp = channel.sampler->interpolation;
@@ -301,6 +331,8 @@ void importAnimations(const cgltf_data *data, sASSET &out) {
                 targetChannel.aPath = eANIM_TRANSLATION;
             } else if(path == cgltf_animation_path_type_rotation) {
                 targetChannel.aPath = eANIM_ROTATION;
+            } else if(path == cgltf_animation_path_type_weights) {
+                targetChannel.aPath = eANIM_WEIGHTS;
             } else {
                 targetChannel.aPath = eANIM_SCALE;
             }
@@ -349,6 +381,17 @@ void importAnimations(const cgltf_data *data, sASSET &out) {
                     } else {
                         readVec3(output, t, targetChannel.aVecValues[t]);
                     }
+                }
+            }
+            // P0.5：weights 通道的值（每关键帧 stride 个 float）
+            if(path == cgltf_animation_path_type_weights) {
+                const cgltf_size stride = output->count / input->count;
+                targetChannel.aWeightStride = (uint32_t)stride;
+                targetChannel.aWeightValues.resize(output->count);
+                for(cgltf_size i = 0; i < output->count; ++i) {
+                    cgltf_float val = 0.0f;
+                    cgltf_accessor_read_float(output, i, &val, 1);
+                    targetChannel.aWeightValues[i] = val;
                 }
             }
             target.aClip.aChannels.push_back(targetChannel);

@@ -22,7 +22,8 @@ namespace GN3d {
 enum eANIM_PATH {
     eANIM_TRANSLATION = 0,
     eANIM_ROTATION = 1,
-    eANIM_SCALE = 2
+    eANIM_SCALE = 2,
+    eANIM_WEIGHTS = 3 // morph target 权重（P0.5）
 };
 
 enum eANIM_INTERP {
@@ -43,6 +44,9 @@ struct sANIM_CHANNEL {
     std::vector<GNg::sVEC3> aVecOutTangents;
     std::vector<GNg::sQUAT> aQuatInTangents;
     std::vector<GNg::sQUAT> aQuatOutTangents;
+    // WEIGHTS 通道（P0.5）：每关键帧 aWeightStride 个 float
+    std::vector<float> aWeightValues;
+    uint32_t aWeightStride = 0;
 };
 
 // ── 状态机的外部输入（P3）──────────────────────────────────
@@ -79,6 +83,8 @@ struct sANIM_CLIP {
     // 采样节点 node 在 time 处的 T/R/S；节点无通道返回 false 且不修改 out。
     bool sample(uint32_t node, float time, sANIM_TRANSFORM &out) const;
     void updateDuration(); // 用所有通道的最大关键帧时间刷新 aDuration
+    // P0.5：采样 morph 权重（node 对应的 weights 通道）；无通道返回 false。
+    bool sampleWeights(uint32_t node, float time, std::vector<float> &out) const;
 };
 
 class cANIM_PLAYER {

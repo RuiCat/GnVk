@@ -93,6 +93,7 @@ void defaultTransform(sANIM_TRANSFORM &out) {
 
 // 在通道上采样一个分量；关键帧不足/值数量不匹配返回 false。
 bool sampleChannel(const sANIM_CHANNEL &channel, float time, sANIM_TRANSFORM &out) {
+    if(channel.aPath == eANIM_WEIGHTS) return false; // weights 走 sampleWeights
     const size_t keyCount = channel.aTimes.size();
     if(keyCount == 0) return false;
     const bool isRotation = (channel.aPath == eANIM_ROTATION);
@@ -188,6 +189,41 @@ bool sANIM_CLIP::sample(uint32_t node, float time, sANIM_TRANSFORM &out) const {
         sampleChannel(channel, time, out);
     }
     return found;
+}
+
+// P0.5：morph 权重采样（LINEAR 插值；STEP 取前一帧）。
+bool sANIM_CLIP::sampleWeights(uint32_t node, float time, std::vector<float> &out) const {
+    for(size_t c = 0; c < aChannels.size(); ++c) {
+        const sANIM_CHANNEL &ch = aChannels[c];
+        if(ch.aNode != node || ch.aPath != eANIM_WEIGHTS) continue;
+        if(ch.aWeightStride == 0 || ch.aTimes.empty()) return false;
+        const size_t keyCount = ch.aTimes.size();
+        float clamped = time;
+        if(clamped < ch.aTimes[0]) clamped = ch.aTimes[0];
+        if(clamped > ch.aTimes[keyCount - 1u]) clamped = ch.aTimes[keyCount - 1u];
+        size_t idx = 0;
+        if(keyCount > 1u) {
+            while(idx + 2u < keyCount && ch.aTimes[idx + 1u] <= clamped) ++idx;
+        }
+        float alpha = 0.0f;
+        if(keyCount > 1u && ch.aTimes[idx + 1u] > ch.aTimes[idx])
+            alpha = (clamped - ch.aTimes[idx]) / (ch.aTimes[idx + 1u] - ch.aTimes[idx]);
+        if(ch.aInterp == eANIM_STEP) alpha = 0.0f;
+        if(alpha < 0.0f) alpha = 0.0f;
+        if(alpha > 1.0f) alpha = 1.0f;
+        out.resize(ch.aWeightStride);
+        for(uint32_t w = 0; w < ch.aWeightStride; ++w) {
+            const float v0 = ch.aWeightValues[idx * ch.aWeightStride + w];
+            if(keyCount == 1u || alpha <= 0.0f) {
+                out[w] = v0;
+            } else {
+                const float v1 = ch.aWeightValues[(idx + 1u) * ch.aWeightStride + w];
+                out[w] = v0 + (v1 - v0) * alpha;
+            }
+        }
+        return true;
+    }
+    return false;
 }
 
 cANIM_PLAYER::cANIM_PLAYER()

@@ -11,7 +11,7 @@
 //   * 网格：每个 primitive 输出顶点（位置/法线/UV/4 关节+4 权重）与 uint32 索引；无索引时顺序生成。
 //   * 皮肤：关节=节点索引数组，逆绑定矩阵与关节等长（缺失时为单位矩阵）。
 //   * 动画：仅 translation/rotation/scale 通道，STEP/LINEAR 映射到 `sANIM_CLIP`；
-//     morph 权重通道跳过（P2 v1 边界）；CUBICSPLINE 已支持（P0.4）。
+//     CUBICSPLINE 已支持（P0.4）；morph target 已支持（P0.5）。
 //   * 材质/纹理只导入 CPU 描述与压缩图片字节（因子、贴图索引、uri/mime/bufferView、
 //     sampler 的 wrap/filter；bufferView/外部文件的图片字节存进 aImageBytes）；
 //     不解码、不接渲染侧的 sMATERIAL（解码见 GN_3Dtexture.h）。
@@ -35,14 +35,22 @@ struct sASSET_VERTEX {
     float aWeights[4]; // 调用方负责归一化
 };
 
+// Morph Target（P0.5）：每目标一组顶点位置偏移（与基础网格等长）。
+struct sMORPH_TARGET {
+    std::vector<GNg::sVEC3> aPositionDeltas; // 每顶点的位置增量
+};
+
 struct sASSET_PRIMITIVE {
     std::vector<sASSET_VERTEX> aVertices;
     std::vector<uint32_t> aIndices;
     int32_t aMaterial; // 材质索引，-1 = 无
+    std::vector<sMORPH_TARGET> aMorphTargets; // P0.5：变形目标
 };
 
 struct sASSET_MESH {
     std::vector<sASSET_PRIMITIVE> aPrimitives;
+    std::vector<std::string> aMorphNames; // P0.5：目标名（可空）
+    std::vector<float> aMorphWeights;     // P0.5：默认权重
 };
 
 struct sASSET_NODE {
