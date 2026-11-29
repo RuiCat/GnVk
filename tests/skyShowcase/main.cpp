@@ -508,12 +508,17 @@ void applySky(double jd, float lat, const GNg::sVEC3 &camPos, float camH) {
     gLight->SetAmbient(env.ambientColor, 1.0f);
     // 曝光 = min(开环 ramp, 闭环实测)。闭环用烘焙 SH9 L0 减去夜底偏移（月晕/气辉解析底
     // ≈0.02）反解 EV：暮光时 SH9 陈旧/偏亮会把开环 ramp 的 ×128 拉回实测水平，消除地面
-    // 过曝纯白；夜间实测≈夜基线 ⇒ 回到夜曝光，星空/夜蓝不被压黑。
+    // 过曝纯白。但闭环会把**深夜**曝光也压低（夜 SH9 L0 偏亮于 0.02 底），连带压暗极光/星空
+    // （0dd16e1 回归：极光 G213→G76）。故闭环仅在地面过曝风险时段（昼/暮光，nightVis 低）
+    // 生效，深夜（nightVis→1）淡出回开环夜曝光，保住极光帘幕亮度。
     float ev = env.exposureEV;
     const float envLuma = GNg::GN_VkEnvironmentLuma();
     if (envLuma > 1.0e-5f) {
         const float closed = std::log2(0.18f / fmaxf(envLuma - 0.02f, 1.0e-5f));
-        ev = std::min(ev, std::min(7.0f, std::max(0.0f, closed)));
+        const float capped = std::min(ev, std::min(7.0f, std::max(0.0f, closed)));
+        const float t = fminf(1.0f, fmaxf(0.0f, (nv - 0.5f) / 0.4f));
+        const float nightFade = t * t * (3.0f - 2.0f * t); // 深夜淡出闭环
+        ev = capped + (ev - capped) * nightFade;
     }
     GNg::GN_VkSetExposure(ev);
     GNg::GN_VkSetBloom(0.10f, 2.0f, 0.5f);
