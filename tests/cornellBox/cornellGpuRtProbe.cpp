@@ -144,6 +144,95 @@ double noiseMetric(const std::vector<unsigned char> &rgba, int width, int x0, in
 
 } // namespace
 
+// P1.4 DDGI 探针异步更新验收：预算分批 vs 全量收敛 parity（DC<1e-3）+ age 推进 +
+// 重传（切光）age 归零。合成探针网格上传，异步更新 compute 重追场景（seed 与帧号无关）。
+struct sProbeAsyncResult {
+    bool supported = false;
+    bool ageAdvances = false;
+    bool convergenceParity = false;
+    bool resetAgeZero = false;
+    double dcDiff = 0.0;
+    unsigned ageMax = 0;
+    unsigned ageZeroAfterReset = 0;
+    unsigned probeCount = 0;
+};
+
+sProbeAsyncResult verifyProbeAsync(const Cornell::sGpuRtContext &ctx, const float eye[3],
+                                   const float fwd[3], const float right[3], const float up[3]) {
+    sProbeAsyncResult r;
+    const unsigned cx = 8, cy = 6, cz = 8;
+    const unsigned N = cx * cy * cz;
+    r.probeCount = N;
+    const float spacing = Cornell::ROOM_WIDTH / static_cast<float>(cx);
+    const float origin[3] = {0.0f, 0.0f, 0.0f};
+    std::vector<float> sh(static_cast<size_t>(N) * 36u, 0.0f);
+    for(unsigned p = 0; p < N; ++p) {
+        sh[p * 36u + 0] = 0.3f;
+        sh[p * 36u + 1] = 0.3f;
+        sh[p * 36u + 2] = 0.3f;
+    }
+    const unsigned depthRes = 4;
+    std::vector<float> depth(static_cast<size_t>(N) * 6u * depthRes * depthRes * 2u);
+    for(size_t i = 0; i < depth.size(); i += 2u) {
+        depth[i] = 10.0f;     // mean
+        depth[i + 1] = 100.0f; // mean²
+    }
+    auto upload = [&]() -> bool {
+        return Cornell::gpuRtUploadProbes(sh.data(), depth.data(), origin, spacing, cx, cy, cz,
+                                          depthRes, 1.0f, 0.0f, false);
+    };
+    auto dcMean = [](const std::vector<float> &s) -> double {
+        if(s.empty()) return 0.0;
+        double sum = 0.0;
+        const size_t n = s.size() / 36u;
+        for(size_t p = 0; p < n; ++p)
+            sum += (s[p * 36u + 0] + s[p * 36u + 1] + s[p * 36u + 2]) / 3.0;
+        return n ? sum / static_cast<double>(n) : 0.0;
+    };
+    std::vector<unsigned char> frame;
+
+    // 预算分批：budget=64，跑 ceil(N/64) 帧覆盖全部探针各一次。
+    Cornell::shutdownGpuRt();
+    if(!Cornell::initGpuRt(ctx, 64, 64)) return r;
+    if(!upload() || !Cornell::gpuRtEnableProbeAsync(64, 4, 0.9f)) return r;
+    r.supported = true;
+    const unsigned frames = (N + 63u) / 64u;
+    for(unsigned f = 0; f < frames; ++f)
+        Cornell::renderGpuRt(64, 64, eye, fwd, right, up, 45.0f, 0, 4, &frame);
+    std::vector<float> shBudget;
+    std::vector<unsigned> stateBudget;
+    if(!Cornell::gpuRtReadbackProbes(&shBudget, &stateBudget)) return r;
+    for(size_t p = 0; p < stateBudget.size() / 4u; ++p)
+        if(stateBudget[p * 4u] > r.ageMax) r.ageMax = stateBudget[p * 4u];
+    r.ageAdvances = r.ageMax > 0u;
+    const double dcBudget = dcMean(shBudget);
+
+    // 全量：budget=0 每帧全量，跑 1 帧。seed 与帧号/预算无关 ⇒ 应与分批逐位收敛一致。
+    Cornell::shutdownGpuRt();
+    if(!Cornell::initGpuRt(ctx, 64, 64)) return r;
+    if(!upload() || !Cornell::gpuRtEnableProbeAsync(0, 4, 0.9f)) return r;
+    Cornell::renderGpuRt(64, 64, eye, fwd, right, up, 45.0f, 0, 4, &frame);
+    std::vector<float> shFull;
+    std::vector<unsigned> stateFull;
+    if(!Cornell::gpuRtReadbackProbes(&shFull, &stateFull)) return r;
+    r.dcDiff = std::fabs(dcBudget - dcMean(shFull));
+    r.convergenceParity = r.dcDiff < 1.0e-3;
+
+    // 重传（切光路径）重置探针状态：age 全归零。
+    if(upload()) {
+        std::vector<float> shReset;
+        std::vector<unsigned> stateReset;
+        if(Cornell::gpuRtReadbackProbes(&shReset, &stateReset)) {
+            r.ageZeroAfterReset = 0;
+            for(size_t p = 0; p < stateReset.size() / 4u; ++p)
+                if(stateReset[p * 4u] == 0u) ++r.ageZeroAfterReset;
+            r.resetAgeZero = r.ageZeroAfterReset == N;
+        }
+    }
+    Cornell::shutdownGpuRt();
+    return r;
+}
+
 int main() {
     VkInstance instance = createInstance();
     if (instance == VK_NULL_HANDLE) {
@@ -345,14 +434,25 @@ int main() {
                     timings[s]);
     }
     Cornell::shutdownGpuRt();
+
+    // P1.4 DDGI 探针异步更新验收（收敛 parity + age 推进 + 重传归零）。
+    const sProbeAsyncResult probe = verifyProbeAsync(ctx, eye, fwd, right, up);
+    std::printf("[cornellGpuRtProbe] 探针异步: supported=%d ageMax=%u dcDiff=%.6f parity=%d "
+                "resetZero=%u/%u\n",
+                (int)probe.supported, probe.ageMax, probe.dcDiff, (int)probe.convergenceParity,
+                probe.ageZeroAfterReset, probe.probeCount);
+
     vkDestroyDevice(device, nullptr);
     vkDestroyInstance(instance, nullptr);
 
+    const bool probePass = probe.supported && probe.ageAdvances && probe.convergenceParity &&
+                           probe.resetAgeZero;
     const bool pass = mae <= 2.0 && accumulatedRatio >= 3.0 &&
                       std::fabs(gpuMean[0] - cpuMean[0]) <= 2.0 &&
                       std::fabs(gpuMean[1] - cpuMean[1]) <= 2.0 &&
                       std::fabs(gpuMean[2] - cpuMean[2]) <= 2.0 && gpuNonBlack >= 50.0 &&
-                      filterRatio >= 1.5 && filterMeanShift <= 4.0 && motionRatio >= 1.2;
+                      filterRatio >= 1.5 && filterMeanShift <= 4.0 && motionRatio >= 1.2 &&
+                      probePass;
     std::printf("[cornellGpuRtProbe] %s\n", pass ? "PASS" : "FAIL");
     return pass ? 0 : 1;
 }

@@ -239,7 +239,7 @@ assets/shaders/gn_cornell_rt.comp.spv: assets/shaders/gn_cornell_rt.comp assets/
 assets/shaders/gn_cornell_rq.comp.spv: assets/shaders/gn_cornell_rq.comp
 	@glslangValidator -V --target-env vulkan1.2 $< -o $@
 
-.PHONY: cornellBox cornellPt cornellCompare cornellRtProbe cornellGpuRtProbe cornellHwRtProbe cornellCheck
+.PHONY: cornellBox cornellPt cornellCompare cornellRtProbe cornellGpuRtProbe cornellHwRtProbe cornellCheck cornellProbeCheck
 cornellBox: $(CORNELL_SHADERS)
 	$(call cmakeBuild,cornellBox)
 	@echo "$(GREEN)✅ 运行: ./$(BUILD)/cornellBox$(RESET)"
@@ -278,6 +278,13 @@ cornellCheck: cornellPt cornellCompare
 	@./$(BUILD)/cornellCompare --ref=.local/cornellbox/check-a.png --test=.local/cornellbox/check-p1.png > /tmp/cornell-pose.txt
 	@if grep -q 'RMSE=0.000' /tmp/cornell-pose.txt; then echo "FAIL: 不同位姿输出相同"; cat /tmp/cornell-pose.txt; exit 1; fi
 	@echo "$(GREEN)✅ cornellCheck PASS（同 seed 一致；不同 seed/位姿可区分）$(RESET)"
+
+# P1.4 DDGI 探针异步更新门禁：GPU RT 自检 + 探针异步收敛 parity/age 推进/重传归零。
+# 无 /dev/dri 时用 lavapipe（VK_ICD_FILENAMES 外部提供）；无设备时 harness 返回 0=SKIP。
+cornellProbeCheck: $(CORNELL_SHADERS)
+	$(call cmakeBuild,cornellGpuRtProbe)
+	@echo "$(YELLOW)🧪 Cornell GPU RT + DDGI 探针异步自检...$(RESET)"
+	@LD_LIBRARY_PATH=$(BUILD):$$LD_LIBRARY_PATH ./$(BUILD)/cornellGpuRtProbe
 
 # ── 资产转换（与构建系统无关）──────────────────────────────
 IMO_SCENE_FBX   ?= /run/media/ruicat/9294E1A394E18A55/游戏/unity-extracted/01_新生活は妹ちゃんと_v1.8/models/Clothes_imo_chan/Clothes_imo_chan.fbx

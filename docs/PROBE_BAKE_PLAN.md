@@ -115,7 +115,7 @@
 
 ## 10. DDGI 异步更新 / Probe Relocation / 法线偏置（新增任务，2026-11-21）
 
-> 性质：**任务登记 + 设计**。当前全部未实现；默认路径（`CORNELL_PROBES` 未设置）不受影响。
+> 性质：**任务登记 + 设计**。**2026-11-29：Stage 2d 异步更新 + 2e GPU relocation 已落地**（`cornellGpuRt` 预算调度/update compute/temporal hysteresis/切光重传重置；`make cornellProbeCheck` 门禁验收 age 推进+收敛 parity+重传归零）。默认路径（`CORNELL_PROBES` 未设置）不受影响。法线偏置（2f）仍待做。
 > 本节的“DDGI”指 Cornell RT 预览里的探针 GI，不是引擎延迟路径的 G5（8×4×8 SH9）那套。
 
 ### 10.0 现状与差距（必须先说清）
@@ -201,6 +201,8 @@
 7. SH9 权重与角点三线性权重相乘，归一化；`wsum` 太小返回 0。
 
 ### 10.3 异步更新流水线（Stage 2d）
+
+> **✅ 2026-11-29 落地**：`cornellGpuRt.cpp` `submitFrame` 预算 dispatch + barrier（+ relocation）；`gn_cornell_probe_update.comp`；CPU 基座 `GN_3DprobeUpdate`（8 单测）。验收 `cornellGpuRtProbe` 探针异步段（`make cornellProbeCheck`）：ageMax>0、预算分批 vs 全量 DC diff=0、重传 age 归零。
 
 #### 10.3.1 帧结构
 

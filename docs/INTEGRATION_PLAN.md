@@ -1,7 +1,7 @@
 # 未接入实现整合规划
 
 > **状态**：🚧 规划（大部分已执行）— 2026-11-29 审计。把引擎中已实现但未接入主渲染路径的模块、以及明确标记未实现的功能，统一整理为可执行的分阶段计划。取代 `NEXT_PHASE_PLAN.md` 的排序职能（该文件冻结为历史）。
-> **执行进度**：Phase 0 全 ✅；Phase 1 的 P1.1/P1.2/P1.3（多层管线 GPU 全路径）+ P1.5–P1.10（物理/布料/软体/glTF 透明）✅；剩 P1.4 DDGI 探针动态化 + Phase 2（需真机/资产）。
+> **执行进度**：Phase 0 全 ✅；Phase 1 全 ✅（P1.1/P1.2/P1.3 多层管线 GPU 全路径 + P1.4 DDGI 探针动态化 + P1.5–P1.10 物理/布料/软体/glTF 透明）；剩 Phase 2（需真机/资产）+ 蒙皮 canonical 迁移。
 
 本文只排**顺序、接入点与验收**，不复制设计依据。设计依据在对应 PLAN 文档；
 缺口条目在 `REMAINING_GAPS.md`；本文是两者的**执行桥**。
@@ -91,7 +91,7 @@
 | P1.1 ✅ | 多层管线 P4：逐物体多 pass | A3 | `vkRenderQueue` GPU 层队列执行器：`GN_VkFlushLayer`（前向不透明/描边/透明）+ `GN_VkFlushShadowLayer`（4 级 cascade，binding12）+ `GN_VkFlushGBufferLayer`（3 MRT）；层掩码三层回退 + 逐层程序覆盖 + opaque/overlay/blend 深度变体 | gpuCheck `layer.multiPass/shadow.cascades/gbuffer.mrt/outline/blend`；现有站点无回归 | `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 | ≥1 天 |
 | P1.2 ✅ | 多层管线 P5：外部 SPIR-V 热重载 | A3 | `vkShaderProgramGpu`：磁盘加载→校验→自有存储→建管线→原子注册；`ReloadShaderProgramGpu` 原地换 aDesc/aRuntime（地址稳定），旧管线按帧回收；外部程序与内置共用 `sLAYER_RUNTIME` 经 `GN_VkFlushLayer` 绘制 | gpuCheck `shader.external.load/invalid`、`shader.reload`（地址不变+内容切换） | `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 | 中 |
 | P1.3 ✅ | 多层管线 P6：延迟/前向混排 | A3 | Q3 已解（前向/G-Buffer 深度同用 depthFormat）；`GN_VkFlushMixedLayer` + mixedRenderPass（LOAD hdr 颜色 + LOAD gDepth 深度，单采样），前向物体深度测试 against G-Buffer 深度。设计见 `MIXED_DEFERRED_FORWARD_DESIGN.md` | gpuCheck `path.deferred.mixed`：更近前向覆盖延迟（红主导）、更远被遮（绿主导） | `MULTILAYER_RENDER_PIPELINE_PLAN.md` §5 | ≥1 天 |
-| P1.4 | DDGI 探针动态化 | A4 | 决定是否复用 Cornell 的异步更新路径；引擎侧加 `GN_VkUpdateProbes(cb, budget)` | gpuCheck：切光后探针 age 归零；收敛 DC < 1e-3 | `PROBE_BAKE_PLAN.md` §10.3 | 中 |
+| P1.4 ✅ | DDGI 探针动态化 | A4 | Cornell DDGI 异步更新（Stage 2d）已实现：`cornellGpuRt` 预算调度 + update compute + temporal hysteresis + 切光重传重置；`cornellGpuRtProbe` 加探针异步验收段，`make cornellProbeCheck` 门禁 | 探针异步：ageMax>0、预算分批 vs 全量 DC diff=0（<1e-3）、重传 age 归零 384/384 | `PROBE_BAKE_PLAN.md` §10.3 | 中 |
 | P1.5 ✅ | glTF BLEND 透明排序 | B3 | 按 AABB 中心到相机距离排序 BLEND 材质；双 pass（先不透明再透明）或 OIT | 单测：排序顺序正确；gpuCheck：透明物体不穿模 | `GN_3Dmodel.h:136`（已有 `DrawPBRSorted`） | 中 |
 | P1.6 ✅ | 布料自碰撞 | B4 | 空间哈希网格 + 点对点互推 | 单测：叠布不互穿；确定性 | `REMAINING_GAPS.md` C5 | ≥1 天 |
 | P1.7 ✅ | 布娃娃关节角限制 | B5 | 带角限制的球窝关节求解器替代 distance 关节 | 单测：膝盖不反向弯 | `REMAINING_GAPS.md` C6 | ≥1 天 |
