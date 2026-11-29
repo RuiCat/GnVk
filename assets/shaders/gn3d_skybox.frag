@@ -23,7 +23,7 @@ layout(binding = 0, set = 0) uniform SkyboxUBO {
 } skybox;
 
 // L4 大气 LUT（契约 §4：天空盒 set0 binding 2/3）。
-// 透射率 LUT 在 skybox v1 不采样（保留给后续太阳透射率/环境一致性），sky-view 是天空基色来源。
+// 透射率 LUT 由 nightSkyLayer() 采样（夜空大气消光）；sky-view LUT 是天空基色来源。
 layout(binding = 2, set = 0) uniform sampler2D transmittanceLut;
 layout(binding = 3, set = 0) uniform sampler2D skyViewLut;
 

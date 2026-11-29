@@ -107,10 +107,11 @@ void main() {
     invRay.x = abs(ray.x) < 1.0e-8 ? 1.0e30 : 1.0 / ray.x;
     invRay.y = abs(ray.y) < 1.0e-8 ? 1.0e30 : 1.0 / ray.y;
     invRay.z = abs(ray.z) < 1.0e-8 ? 1.0e30 : 1.0 / ray.z;
-    if(any(lessThan(abs(ray), vec3(1.0e-8))) &&
-       (any(lessThan(cameraPos, vBoxMin)) || any(greaterThan(cameraPos, vBoxMax)))) {
-        discard; // 射线平行于某个轴且相机已在该轴的盒外，不可能命中
-    }
+    // 射线平行于某轴时，只有当相机也在**该轴**上处于盒外才不可能命中。
+    // 旧实现用 any×any 跨轴误判，会丢弃射线平行 X 但相机在 Y 上盒外的有效片元。
+    if(abs(ray.x) < 1.0e-8 && (cameraPos.x < vBoxMin.x || cameraPos.x > vBoxMax.x)) discard;
+    if(abs(ray.y) < 1.0e-8 && (cameraPos.y < vBoxMin.y || cameraPos.y > vBoxMax.y)) discard;
+    if(abs(ray.z) < 1.0e-8 && (cameraPos.z < vBoxMin.z || cameraPos.z > vBoxMax.z)) discard;
     const vec3 t0 = (vBoxMin - cameraPos) * invRay;
     const vec3 t1 = (vBoxMax - cameraPos) * invRay;
     const vec3 tMin = min(t0, t1);

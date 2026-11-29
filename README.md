@@ -36,7 +36,7 @@
 | 单测实跑 | `983 cases, 0 failed, 0 assertions failed` |
 | src 源文件 | 194 个 .cpp |
 | src 总行数 | 101953 |
-| 编译产物着色器 | 51 个 .spv |
+| 编译产物着色器 | 49 个 .spv |
 
 <!-- AUTO-STATS:END -->
 
@@ -201,28 +201,4 @@ GN_CALL void AppRun(uint nTime)  { /* 逻辑更新 */ }
 }
 
 GN_MAIN;
-GN_InitLoadCallBackFunc(AppInit, AppUnInit);
-GN_InitLoopCallBackFunc(AppDisplay2D, AppDisplay3D, AppRun);
-GN_StartRun("My App", 800, 600, 0, false, true, true, 0,0,0,0);
-GN_EXIT;
-```
-
-## Vulkan 渲染管线
-
-| 管程 | 用途 |
-|------|------|
-| 2D 批处理 | GUI / 精灵 / 文本 (单 pass, 动态 scissor) |
-| 3D Forward PBR | Cook-Torrance + GGX + IBL |
-| 延迟光照 | G-Buffer → 逐光源 PBR + PCF 阴影 |
-| 阴影映射 | Poisson PCF 软阴影 |
-| HDR + Composite | 色调映射 + Bloom |
-
-## 关键技术细节
-
-- **延迟纹理上传**: 渲染 pass 内不提交 GPU 工作，延迟到帧首 `GN_VkBeginFrame` 处理，避免 RADV GPUVM fault
-- **PreFrame 回调**: `GF_FrameCycleProc1` 中调用，在渲染 pass 前安全初始化 GPU 资源
-- **顶点批处理**: 2D 绘制按 descriptor set 分组，单次提交
-
-## 许可证
-
-MIT License — 详见源文件头部声明
+GN_InitLoadCallBa

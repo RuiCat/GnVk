@@ -79,16 +79,23 @@ void main() {
     }
 
     // ── 夜空解析近似：月盘 + 月晕 + 微弱夜天光（IBL 尺度，与主 pass 同量级）──
+    // 与主 pass nightSkyLayer 对齐：enable 开关 + 阴天衰减 + 大气消光 + 月相缩放。
     float nightVis = clamp(night.aNight.x, 0.0, 1.0);
-    if (nightVis > 0.001) {
-        vec3 moonDir = normalize(night.aMoon.xyz);
-        float md = max(dot(dir, moonDir), 0.0);
-        float angR = max(night.aMoon2.z, 0.004);
-        float disc = smoothstep(cos(angR * 1.15), cos(angR * 0.85), md);
-        float glow = pow(md, 64.0) * 0.06 + pow(md, 8.0) * 0.012;
-        vec3 moonCol = vec3(0.9, 0.92, 1.0) * night.aMoon.w;
-        sky += (moonCol * disc + moonCol * glow) * nightVis;
-        sky += vec3(0.0002, 0.0003, 0.0008) * nightVis * clamp(dir.y, 0.0, 1.0);
+    if (night.aFlags.y > 0.5 && nightVis > 0.001) {
+        nightVis *= (1.0 - night.aFlags.x * 0.95); // 阴天衰减（与 nightSkyLayer 同式）
+        if (nightVis > 0.001) {
+            // 大气消光（透射率 LUT：u=mu*0.5+0.5, v=高度归一化；与 nightSkyLayer 同参数化）
+            vec3 T = textureLod(transmittanceLut, vec2(dir.y * 0.5 + 0.5, night.aCamera.w), 0.0).rgb;
+            float moonAtten = (1.0 - night.aFlags.x * 0.85); // 月亮的阴天衰减（薄云可透，浓云遮）
+            vec3 moonDir = normalize(night.aMoon.xyz);
+            float md = max(dot(dir, moonDir), 0.0);
+            float angR = max(night.aMoon2.z, 0.004);
+            float disc = smoothstep(cos(angR * 1.15), cos(angR * 0.85), md);
+            float glow = (pow(md, 64.0) * 0.06 + pow(md, 8.0) * 0.012) * night.aMoon2.x; // 月相照亮比
+            vec3 moonCol = vec3(0.9, 0.92, 1.0) * night.aMoon.w;
+            sky += (moonCol * disc + moonCol * glow) * nightVis * moonAtten * T;
+            sky += vec3(0.0002, 0.0003, 0.0008) * nightVis * clamp(dir.y, 0.0, 1.0);
+        }
     }
 
     float sunDot = max(dot(dir, sunDir), 0.0);

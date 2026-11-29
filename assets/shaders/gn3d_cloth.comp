@@ -67,9 +67,9 @@ void main() {
         if(neighbourRow < 0 || neighbourRow >= int(height)) continue;
         uint neighbour = uint(neighbourRow) * width + uint(neighbourColumn);
         vec3 delta = src.srcVertices[neighbour].posPinned.xyz - vertex.posPinned.xyz;
-        float length = length(delta);
-        if(length <= 1e-6) continue;
-        correction += delta * ((length - pc.params0.x) / length * 0.5);
+        float dist = length(delta);
+        if(dist <= 1e-6) continue;
+        correction += delta * ((dist - pc.params0.x) / dist * 0.5);
         neighbourCount += 1u;
     }
     if(neighbourCount > 0u) {
