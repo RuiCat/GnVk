@@ -92,7 +92,7 @@ bool drawAndRead(const GNg::sTEXTURE_GPU &albedo, const GNg::sTEXTURE_GPU &norma
                  const GN3d::sMATERIAL_UBO &mat, sFLOAT_PIXEL &center) {
     GNg::VkVertex3D quad[4];
     makeQuad(quad);
-    const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
+    const uint32_t indices[6] = {0, 2, 1, 0, 3, 2}; // BA：CCW-front，与 legacy PBR 剔除一致
     GNg::sMAT44 identity;
     GNg::Mat44Identity(&identity);
     const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
@@ -734,7 +734,7 @@ void reportInvalid() {
     }
     GNg::VkVertex3D quad[4];
     makeQuad(quad);
-    const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
+    const uint32_t indices[6] = {0, 2, 1, 0, 3, 2}; // BA：CCW-front，与 legacy PBR 剔除一致
     GNg::sMAT44 identity;
     GNg::Mat44Identity(&identity);
     const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};

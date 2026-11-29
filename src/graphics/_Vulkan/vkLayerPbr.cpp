@@ -70,8 +70,8 @@ GN3d::sPIPELINE_DESC makePbrPipelineDesc(bool blend) {
     desc.aDepthWrite = !blend;
     desc.aDepthCompare = VK_COMPARE_OP_LESS;
     desc.aDepthStencil = true;
-    desc.aCullBack = false; // 双面（layer demonstration 约定）；引擎 cull 对齐留 D4/D5 专项
-    desc.aFrontFace = VK_FRONT_FACE_CLOCKWISE;
+    desc.aCullBack = !blend; // 与 legacy PBR 一致：opaque 剔背面，blend 双面（D4 对齐）
+    desc.aFrontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; // 与 legacy PBR 一致（BA 绕序为 CCW-front）
     desc.aBlend = blend ? GN3d::eBLEND_ALPHA : GN3d::eBLEND_NONE;
     desc.aTopology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     desc.aSamples = GN_Vk.msaaSamples;
