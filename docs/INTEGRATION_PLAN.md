@@ -66,7 +66,7 @@
 
 | 步 | 项 | 对应审计 # | 接入点 / 实现内容 | 验收 | 设计依据 | 量级 |
 |---|---|---|---|---|---|---|
-| P0.1 | RT-GI 接入主渲染路径 | A1 | 在 `GN_VkSSGIPass` 或新增 `GN_VkRtGiPass` 里调 `GN_VkRtGiRender`；demo 场景调 `GN_VkRayQueryBeginScene/AddMesh/EndScene` 构建 AS；`GN_VkRtGiOutput()` 接到延迟合成 binding | lavapipe 端到端：demo 场景 nonBlack > 0；gpuCheck 无回归；`GN_VkRayQuerySupported()=false` 时走 SSGI 回退 | `RT_GI_SPATIOTEMPORAL.md`、`ENGINE_RT_GI_PLAN.md` §2.2 | 中 |
+| P0.1 ✅ | RT-GI 接入主渲染路径 | A1 | 在 `GN_VkSSGIPass` 或新增 `GN_VkRtGiPass` 里调 `GN_VkRtGiRender`；demo 场景调 `GN_VkRayQueryBeginScene/AddMesh/EndScene` 构建 AS；`GN_VkRtGiOutput()` 接到延迟合成 binding | lavapipe 端到端：demo 场景 nonBlack > 0；gpuCheck 无回归；`GN_VkRayQuerySupported()=false` 时走 SSGI 回退 | `RT_GI_SPATIOTEMPORAL.md`、`ENGINE_RT_GI_PLAN.md` §2.2 | 中 |
 | P0.2 ✅ | SSGI 时域默认开关与场景 API | A5 | 引擎侧已接入（recordSsgiPasses）；demo 走前向不用延迟，属架构决策。新增 `GN_VkSetSsgiTemporal(bool)` 已有但 demo 不调；给 `cSCENE` 或 `cENTITY` 加 GI 质量档位 API | demo 开启后时域生效（gpuCheck 站点）；关闭时无回归 | `RT_GI_SPATIOTEMPORAL.md` §P3 | 小 |
 | P0.3 ✅ | Hi-Z 接入场景剔除 | A2 | `cSCENE::PrepareRender` 在视锥剔除后加 Hi-Z 遮蔽测试；加 `SetOcclusionCulling(bool)` 开关与 overdraw 阈值 | 单测：密集场景剔除率 > 空旷场景；gpuCheck 无回归 | `REMAINING_GAPS.md` B4 | 小 |
 | P0.4 ✅ | CUBICSPLINE 动画插值 | B1 | `sANIM_CLIP::sample` 加 CUBICSPLINE 分支（Hermite 三次插值）；`eANIM_CUBIC` 枚举；glTF 导入不再跳过 | 单测：CUBICSPLINE 曲线采样值与解析解一致；现有 LINEAR/STEP 无回归 | glTF 2.0 规范 §4.3 | 小 |

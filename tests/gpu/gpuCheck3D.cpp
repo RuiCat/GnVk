@@ -821,6 +821,62 @@ void RunRtGiCheck() {
     GNg::GN_VkRayQueryDestroyScene();
 }
 
+// P0.1：RT-GI 引擎 pass 接入延迟路径——构建场景 AS → 启用 → 延迟帧内调 GN_VkRtGiPass。
+void RunRtGiPassCheck(const GNg::sMAT44 &identity, const GNg::sMAT44 &model,
+                      const GNg::sVEC3 &eye, const GN3d::sLIGHT_UBO &light) {
+    if(!EngineReady() || !GNg::GN_VkRayQuerySupported()) {
+        ReportSkip("rt.giPass", "no engine/ray-query");
+        return;
+    }
+    if(!Pipe(GNg::eTEST_PIPE_GBUFFER) || !Pipe(GNg::eTEST_PIPE_DEFERRED_LIGHT)) {
+        ReportSkip("rt.giPass", "gBuffer/deferredLight pipeline missing");
+        return;
+    }
+    const float positions[12] = {-1, -1, 0.5f, 1, -1, 0.5f, 1, 1, 0.5f, -1, 1, 0.5f};
+    const float normals[12] = {0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1};
+    const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
+    GNg::GN_VkRayQueryBeginScene();
+    GNg::GN_VkRayQueryAddMesh(positions, normals, indices, 4, 6, 0);
+    if(!GNg::GN_VkRayQueryEndScene()) {
+        ReportSkip("rt.giPass", "AS build unavailable");
+        GNg::GN_VkRayQueryDestroyScene();
+        return;
+    }
+    sQUAD quad;
+    MakeQuad(quad, 0.5f);
+    if(!BeginFrame()) {
+        ReportFail("rt.giPass", "GN_VkBeginFrame failed");
+        GNg::GN_VkRayQueryDestroyScene();
+        return;
+    }
+    GNg::GN_VkSetRtGiEnabled(true);
+    GNg::GN_VkBegin3DPassDeferred(&identity, &eye, &light, sizeof(light));
+    DrawGBufferQuadRaw(quad, model, 0.9f, 0.1f, 0.2f, 0.5f, 0.0f, 1.0f);
+    GNg::GN_VkSSAOPass();
+    GNg::GN_VkSSGIPass();
+    GNg::GN_VkRtGiPass(&identity, &eye); // P0.1：RT-GI 替换 SSGI 的 GI 源
+    GNg::GN_VkDeferredLighting(&identity, &eye, &light, sizeof(light));
+    EndFrameAndWait();
+
+    // 验证 RT-GI 链路确实产出了非黑画面（pass 内部已跑 trace→时域→空域）。
+    int nonBlack = 0;
+    const uint32_t *pixels = (const uint32_t *)GNg::GN_VkRtGiOutputMapped();
+    const uint32_t w = Extent().width, h = Extent().height;
+    if(pixels) {
+        for(uint32_t i = 0; i < w * h; ++i)
+            if((pixels[i] & 0x00FFFFFFu) != 0) ++nonBlack;
+    }
+    char detail[96];
+    std::snprintf(detail, sizeof(detail), "engine pass trace→temporal→denoise, nonBlack=%d/%u",
+                  nonBlack, w * h);
+    if(GNg::GN_VkRtGiReady() && nonBlack > 0) ReportPass("rt.giPass", detail);
+    else ReportFail("rt.giPass", detail);
+
+    GNg::GN_VkSetRtGiEnabled(false);
+    GNg::GN_VkRtGiDestroy();
+    GNg::GN_VkRayQueryDestroyScene();
+}
+
 void Run3DChecks() {
     GNg::sMAT44 identity;
     GNg::Mat44Identity(&identity);
@@ -838,6 +894,7 @@ void Run3DChecks() {
     RunSsgiTemporalCheck(identity, model, eye, sun);
     RunRtTemporalCheck();
     RunRtGiCheck();
+    RunRtGiPassCheck(identity, model, eye, sun);
     RunCompositeCheck(identity, model, eye, sun);
     RunAtmosphereLutCheck();
 

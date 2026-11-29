@@ -274,6 +274,13 @@ VkBuffer GN_VkRtGiOutput();
 void *GN_VkRtGiOutputMapped();
 void GN_VkRtGiDestroy();
 
+// — P0.1：RT-GI 接入延迟光照路径。在 SSGIPass 之后、DeferredLighting 之前调用。
+// 需先 GN_VkRayQueryBeginScene/AddMesh/EndScene 构建场景 AS；ray-query 不可用时静默回退 SSGI。
+void GN_VkSetRtGiEnabled(bool enabled);
+bool GN_VkRtGiEnabled();
+void GN_VkRtGiPass(const sMAT44 *viewProj, const sVEC3 *cameraPos);
+void GN_VkRtGiPassShutdown();
+
 // — 探针（G5b-2）：设置探针权重（0=关，默认；写 probe UBO.weight）。
 void GN_VkSetProbeWeight(float weight);
 // 每帧最多 2 个探针向当前环境 SH9 做 alpha=0.15 混合；weight=0 时直接返回（无调用者即无更新）。

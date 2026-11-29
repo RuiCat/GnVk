@@ -100,6 +100,7 @@ void GN_VkShutdown3D() {
     destroy3DProbes();
     // G4：SSGI 半分辨率目标/管线/描述符（管线归 aPipelineCache）。
     destroy3DSsgi();
+    GN_VkRtGiPassShutdown(); // P0.1：RT-GI 输出 image
     // G2b：SSAO 目标/管线/描述符（管线归 aPipelineCache，这里释放图像/布局/UBO/采样器）。
     destroy3DSsao();
     // G1a：环境烘焙/预滤波 cubemap/BRDF LUT/GI UBO（先于描述符池与设备销毁；管线归缓存）。
