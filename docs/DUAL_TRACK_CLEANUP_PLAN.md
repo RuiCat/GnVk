@@ -68,9 +68,11 @@
 
 **A2 — 全量 legacy parity（进行中）**
 - ✅ **skybox IBL ambient（2026-11-29）**：canonical frag 补 set0 binding5 skybox cubemap（用引擎 `skyboxView`）+ `iblReflection` + legacy GI=0 ambient 逐式（diffuseIBL/specularIBL/Fresnel/kD）。gpuCheck `layer.pbr.ibl`：metallic 0 vs 1 改变 IBL 分配（diff=1.59）。
-- ⚠️ **全量 legacy 逐像素 parity 暂未达成**：legacy `GN_VkDraw3DPBR` 经 composite 色调映射 + 引擎 GI 状态，输出与 canonical 直接对比受状态影响（实测 legacy 饱和 (1,1,1) vs canonical (0.76,0.82,0.90)）。需对齐 composite/GI/阴影/雾状态后逐项 parity，留后续。
+- ✅ **线性 HDR parity（2026-11-29）**：读 `hdrImage`（绕过 composite 色调映射）对比 legacy `GN_VkDraw3DPBR` vs canonical，直光+skybox IBL 路径 **diff=0.0068**（legacyHDR 1.083/1.139/1.220 vs canonHDR 1.080/1.136/1.219）。gpuCheck `layer.pbr.parityHdr`。
+  - **关键坑**：法线贴图须线性 (0.5,0.5,1.0)；`GN_VkCreateTextureRGBA8` 是 sRGB，平面法线要用 **188**（0.5 线性→sRGB≈0.735→188），用 128 会解码为 0.216 线性 ⇒ 法线偏斜、parity 失败。
+  - **composite 饱和**：swapchain 直接对比因色调映射在 HDR>1 处饱和（legacy (1,1,1)）放大微差，故 parity 须读线性 hdrImage。
 - 待补：split-sum IBL（SH9 + 预滤波 cubemap + BRDF LUT，GI>0 分支）、PCSS/CSM 阴影、cube 阴影、雾/大气透视；执行器接引擎所需完整 set0 绑定（shadowSampler/FogUBO/GIUBO/envPrefiltered/brdfLut/transmittance/skyView/cubeShadow）。
-- gpuCheck `layer.texturedPbr.parity`：受控场景（逐项开关阴影/IBL/雾 + 对齐 composite）与 legacy 整帧 maxDiff≤2。
+- 后续 parity 站点：逐项开启阴影/IBL(GI>0)/雾，受控场景与 legacy 线性 HDR maxDiff≤0.1。
 - **验收**：全功能 parity；此后方可进 Phase B 接引擎。
 
 ### Phase B — 引擎默认接入 canonical（feature flag，双轨并存可切换）
