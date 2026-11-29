@@ -84,7 +84,7 @@
 > 剩 P1.1/P1.2/P1.3（多层管线 GPU 组）与 P1.4（DDGI 探针动态化）。
 > 门禁：单测 955→1010（+55）、gpuCheck 129→145（+rt.giPass、cloth.drawCpu、binding.*3、layer.*7、shader.*3、path.deferred.mixed），均 0 失败。
 > 多层管线组 P1.1/P1.2/P1.3 全✅：P2b canonical 布局、P3 多着色器（R1）、P4 逐物体多 pass（R3：阴影/G-Buffer/前向/描边/透明）、P5 热重载（R5）、P6 延迟前向混排（`GN_VkFlushMixedLayer`）。剩蒙皮 canonical 迁移（P6 另一半，独立）。
-> 已知边界：lavapipe 阴影深度绝对值回读偏 0（几何存在性可验，精确深度需真机）；执行器静态 vec3 几何、描边宽度固定、混排前向趟单采样（无 MSAA）。
+> 已知边界：lavapipe 阴影深度绝对值回读偏 0（几何存在性可验，精确深度需真机）；描边宽度固定、混排前向趟单采样（无 MSAA）。执行器已支持完整 VkVertex3D（`aVertexStride` 0/12=vec3、44=VkVertex3D，前向统一 stride 44）。
 
 | 步 | 项 | 对应审计 # | 设计要点 | 验收 | 设计依据 | 量级 |
 |---|---|---|---|---|---|---|

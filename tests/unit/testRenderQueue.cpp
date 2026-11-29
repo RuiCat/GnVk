@@ -84,6 +84,29 @@ TEST_CASE(renderQueueSubmitValidates) {
     CHECK_EQ(renderQueueCount(&queue), 0u);
 }
 
+TEST_CASE(renderQueueVertexStrideValidation) {
+    sSHADER_PROGRAM program = makeProgram(1, 1u << (uint32_t)eLAYER_FORWARD_OPAQUE);
+    sMATERIAL_INSTANCE material = makeMaterial(&program);
+    sRENDER_QUEUE queue;
+    resetRenderQueue(&queue);
+    char reason[128];
+    // 0/12（vec3）与 44（VkVertex3D）合法。
+    for(uint32_t stride : {0u, 12u, 44u}) {
+        sRENDER_ITEM item = makeItem(&material, 0.0f);
+        item.aVertexStride = stride;
+        CHECK(submitRenderItem(&queue, item, reason, sizeof(reason)));
+    }
+    CHECK_EQ(renderQueueCount(&queue), 3u);
+    // 其余 stride 非法。
+    for(uint32_t stride : {1u, 8u, 16u, 24u, 48u, 68u}) {
+        sRENDER_ITEM item = makeItem(&material, 0.0f);
+        item.aVertexStride = stride;
+        CHECK(!submitRenderItem(&queue, item, reason, sizeof(reason)));
+        CHECK(reason[0] != '\0');
+    }
+    CHECK_EQ(renderQueueCount(&queue), 3u);
+}
+
 TEST_CASE(renderQueueCollectSortsOpaque) {
     sSHADER_PROGRAM program = makeProgram(1, 1u << (uint32_t)eLAYER_FORWARD_OPAQUE);
     sMATERIAL_INSTANCE material = makeMaterial(&program);

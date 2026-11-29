@@ -5,7 +5,8 @@
 // 程序对象的 aRuntime 持有 VkPipeline；aDesc.aEntries 指向真实 .spv（供 CPU 校验/解析）。
 //
 // v1 边界（登记，后续砖扩展）：
-//   * 只支持静态 vec3 位置几何（location0）+ gn.layer / gn.layer.alt 两个内置程序；
+//   * 支持 vec3 位置几何（aVertexStride 0/12）与完整 VkVertex3D（stride 44）；前向 canonical
+//     管线统一 stride 44（vec3 上传展开补法线/切线），阴影/混排走 vec3；gn.layer / gn.layer.alt 内置程序；
 //   * 每程序一条管线（前向不透明/透明共用，透明层的混合状态变体留后续）；
 //   * 几何用帧内 bump 上传（每 flush 重置偏移），材质 UBO 用环形槽避免连续 draw 覆盖。
 #include <GN.h>
@@ -63,7 +64,8 @@ uint32_t s_materialCursor = 0;
 bool s_ready = false;
 
 GN3d::sPIPELINE_DESC makeQueuePipelineDesc(const std::vector<uint32_t> &frag, bool depthWrite,
-                                           VkCompareOp compare, GN3d::ePIPELINE_BLEND blend) {
+                                           VkCompareOp compare, GN3d::ePIPELINE_BLEND blend,
+                                           uint32_t stride = 12) {
     GN3d::sPIPELINE_DESC desc;
     desc.aKind = GN3d::ePIPE_GRAPHICS;
     desc.aVertSpv = s_vertSpv.data();
@@ -72,7 +74,7 @@ GN3d::sPIPELINE_DESC makeQueuePipelineDesc(const std::vector<uint32_t> &frag, bo
     desc.aFragSize = frag.size() * sizeof(uint32_t);
     desc.aVertexLayout.Clear();
     desc.aVertexLayout.Add(0, 0, VK_FORMAT_R32G32B32_SFLOAT);
-    desc.aVertexLayout.aStride = 12;
+    desc.aVertexLayout.aStride = stride;
     desc.aRenderPass = GN_Vk.renderPass3D;
     desc.aSubpass = 0;
     desc.aLayout = s_pipeLayouts.aStatic;
@@ -266,17 +268,17 @@ bool ensureQueueReady() {
         return false;
     }
     s_rtLayer.aOpaque = GN_Vk.aPipelineCache.GetOrCreate(
-        makeQueuePipelineDesc(s_fragSpv, true, VK_COMPARE_OP_LESS, GN3d::eBLEND_NONE));
+        makeQueuePipelineDesc(s_fragSpv, true, VK_COMPARE_OP_LESS, GN3d::eBLEND_NONE, 44));
     s_rtLayer.aOverlay = GN_Vk.aPipelineCache.GetOrCreate(
-        makeQueuePipelineDesc(s_fragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL, GN3d::eBLEND_NONE));
+        makeQueuePipelineDesc(s_fragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL, GN3d::eBLEND_NONE, 44));
     s_rtLayer.aBlend = GN_Vk.aPipelineCache.GetOrCreate(
-        makeQueuePipelineDesc(s_fragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL, GN3d::eBLEND_ALPHA));
+        makeQueuePipelineDesc(s_fragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL, GN3d::eBLEND_ALPHA, 44));
     s_rtLayerAlt.aOpaque = GN_Vk.aPipelineCache.GetOrCreate(
-        makeQueuePipelineDesc(s_altFragSpv, true, VK_COMPARE_OP_LESS, GN3d::eBLEND_NONE));
+        makeQueuePipelineDesc(s_altFragSpv, true, VK_COMPARE_OP_LESS, GN3d::eBLEND_NONE, 44));
     s_rtLayerAlt.aOverlay = GN_Vk.aPipelineCache.GetOrCreate(
-        makeQueuePipelineDesc(s_altFragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL, GN3d::eBLEND_NONE));
+        makeQueuePipelineDesc(s_altFragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL, GN3d::eBLEND_NONE, 44));
     s_rtLayerAlt.aBlend = GN_Vk.aPipelineCache.GetOrCreate(
-        makeQueuePipelineDesc(s_altFragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL, GN3d::eBLEND_ALPHA));
+        makeQueuePipelineDesc(s_altFragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL, GN3d::eBLEND_ALPHA, 44));
     if(!s_rtLayer.aOpaque || !s_rtLayer.aOverlay || !s_rtLayer.aBlend || !s_rtLayerAlt.aOpaque ||
        !s_rtLayerAlt.aOverlay || !s_rtLayerAlt.aBlend) {
         std::fprintf(stderr, "[GN_Vk] 层队列管线创建失败: %s\n", GN_Vk.aPipelineCache.GetLastError());
@@ -345,16 +347,45 @@ void destroyQueueBuffer(VkBuffer &buf, VkDeviceMemory &mem) {
 }
 
 // 把一项几何 bump 上传到 arena，返回顶点/索引偏移；容量不足返回 false。
+// fullVertex=true → 目标 VkVertex3D（stride 44，前向 canonical 管线）；false → vec3（stride 12，
+// 阴影/混排管线）。源格式由 item.aVertexStride 决定（0/12=vec3，44=VkVertex3D），按需展开/提取。
 bool uploadItem(const GN3d::sRENDER_ITEM &item, VkDeviceSize &vertOffset, VkDeviceSize &idxOffset,
-                VkDeviceSize &vertCursor, VkDeviceSize &idxCursor) {
-    const VkDeviceSize vertBytes = (VkDeviceSize)item.aVertexCount * 12u;
+                VkDeviceSize &vertCursor, VkDeviceSize &idxCursor, bool fullVertex) {
+    const uint32_t srcStride = (item.aVertexStride == 44u) ? 44u : 12u;
+    const uint32_t dstStride = fullVertex ? 44u : 12u;
+    const VkDeviceSize vertBytes = (VkDeviceSize)item.aVertexCount * dstStride;
     const VkDeviceSize idxBytes = (VkDeviceSize)item.aIndexCount * 4u;
     if(vertCursor + vertBytes > kVertexArenaBytes || idxCursor + idxBytes > kIndexArenaBytes)
         return false;
     void *mapped = nullptr;
     if(vkMapMemory(GN_Vk.device, s_vertexMem, vertCursor, vertBytes, 0, &mapped) != VK_SUCCESS)
         return false;
-    std::memcpy(mapped, item.aVertices, (size_t)vertBytes);
+    if(srcStride == dstStride) {
+        std::memcpy(mapped, item.aVertices, (size_t)vertBytes);
+    } else {
+        const uint8_t *src = (const uint8_t *)item.aVertices;
+        uint8_t *dst = (uint8_t *)mapped;
+        for(uint32_t v = 0; v < item.aVertexCount; ++v) {
+            const float *s = (const float *)(src + (size_t)v * srcStride);
+            float *d = (float *)(dst + (size_t)v * dstStride);
+            if(dstStride == 44u) {
+                // vec3 → VkVertex3D：补法线 +Z / 切线 +X（与 G-Buffer flush 一致）。
+                GNg::VkVertex3D vert;
+                std::memset(&vert, 0, sizeof(vert));
+                vert.px = s[0];
+                vert.py = s[1];
+                vert.pz = s[2];
+                vert.nz = 1.0f;
+                vert.tx = 1.0f;
+                std::memcpy(d, &vert, sizeof(vert));
+            } else {
+                // VkVertex3D → vec3：取位置三分量。
+                d[0] = s[0];
+                d[1] = s[1];
+                d[2] = s[2];
+            }
+        }
+    }
     vkUnmapMemory(GN_Vk.device, s_vertexMem);
     vertOffset = vertCursor;
     vertCursor += vertBytes;
@@ -464,7 +495,7 @@ uint32_t GN_VkFlushLayer(const GN3d::sRENDER_QUEUE &queue, GN3d::eRENDER_LAYER l
         if(pipeline == VK_NULL_HANDLE) continue;
 
         VkDeviceSize vertOffset = 0, idxOffset = 0;
-        if(!uploadItem(item, vertOffset, idxOffset, vertCursor, idxCursor)) continue;
+        if(!uploadItem(item, vertOffset, idxOffset, vertCursor, idxCursor, true)) continue;
 
         const uint32_t slot = s_materialCursor % kMaterialSlots;
         s_materialCursor = (s_materialCursor + 1u) % kMaterialSlots;
@@ -522,7 +553,7 @@ uint32_t GN_VkFlushShadowLayer(const GN3d::sRENDER_QUEUE &queue, const sMAT44 &l
     for(uint32_t i = 0; i < count; ++i) {
         const GN3d::sRENDER_ITEM &item = items[i];
         VkDeviceSize vertOffset = 0, idxOffset = 0;
-        if(!uploadItem(item, vertOffset, idxOffset, vertCursor, idxCursor)) continue;
+        if(!uploadItem(item, vertOffset, idxOffset, vertCursor, idxCursor, false)) continue;
         float model[16];
         std::memcpy(model, item.aModelMatrix.m, 64);
         vkCmdPushConstants(cb, s_pipeLayouts.aShadow, VK_SHADER_STAGE_VERTEX_BIT, 0, 64, model);
@@ -569,13 +600,18 @@ uint32_t GN_VkFlushGBufferLayer(const GN3d::sRENDER_QUEUE &queue, const sMAT44 &
         const GN3d::sRENDER_ITEM &item = items[i];
         const float *src = (const float *)item.aVertices;
         std::vector<GNg::VkVertex3D> v3(item.aVertexCount);
-        for(uint32_t v = 0; v < item.aVertexCount; ++v) {
-            std::memset(&v3[v], 0, sizeof(GNg::VkVertex3D));
-            v3[v].px = src[v * 3];
-            v3[v].py = src[v * 3 + 1];
-            v3[v].pz = src[v * 3 + 2];
-            v3[v].nz = 1.0f; // 法线 +Z
-            v3[v].tx = 1.0f; // 切线 +X（避免零切线 normalize NaN）
+        if(item.aVertexStride == 44u) {
+            // 完整 VkVertex3D：直接拷贝（保留真实法线/切线/UV）。
+            std::memcpy(v3.data(), item.aVertices, (size_t)item.aVertexCount * sizeof(GNg::VkVertex3D));
+        } else {
+            for(uint32_t v = 0; v < item.aVertexCount; ++v) {
+                std::memset(&v3[v], 0, sizeof(GNg::VkVertex3D));
+                v3[v].px = src[v * 3];
+                v3[v].py = src[v * 3 + 1];
+                v3[v].pz = src[v * 3 + 2];
+                v3[v].nz = 1.0f; // 法线 +Z
+                v3[v].tx = 1.0f; // 切线 +X（避免零切线 normalize NaN）
+            }
         }
         const uint32_t vtxSize = item.aVertexCount * (uint32_t)sizeof(GNg::VkVertex3D);
         const uint32_t idxSize = item.aIndexCount * 4u;
@@ -743,7 +779,7 @@ uint32_t GN_VkFlushMixedLayer(const GN3d::sRENDER_QUEUE &queue, GN3d::eRENDER_LA
                               : (layer == GN3d::eLAYER_FORWARD_OPAQUE) ? s_rtLayerMixed.aOpaque
                                                                        : s_rtLayerMixed.aOverlay;
         VkDeviceSize vertOffset = 0, idxOffset = 0;
-        if(!uploadItem(item, vertOffset, idxOffset, vertCursor, idxCursor)) continue;
+        if(!uploadItem(item, vertOffset, idxOffset, vertCursor, idxCursor, false)) continue;
         const uint32_t slot = s_materialCursor % kMaterialSlots;
         s_materialCursor = (s_materialCursor + 1u) % kMaterialSlots;
         if(vkMapMemory(GN_Vk.device, s_materialMem[slot], 0, 256, 0, &mapped) != VK_SUCCESS)

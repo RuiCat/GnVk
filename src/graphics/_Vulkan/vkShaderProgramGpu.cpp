@@ -75,7 +75,7 @@ sPIPELINE_DESC makeDesc(const std::vector<uint32_t> &vert, const std::vector<uin
     desc.aFragSize = frag.size() * sizeof(uint32_t);
     desc.aVertexLayout.Clear();
     desc.aVertexLayout.Add(0, 0, VK_FORMAT_R32G32B32_SFLOAT);
-    desc.aVertexLayout.aStride = 12;
+    desc.aVertexLayout.aStride = 44; // 前向 canonical 统一 VkVertex3D（与 vkRenderQueue uploadItem 一致）
     desc.aRenderPass = GN_Vk.renderPass3D;
     desc.aSubpass = 0;
     desc.aLayout = s_pipeLayouts.aStatic;

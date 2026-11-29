@@ -689,6 +689,98 @@ void reportDeferredMixed() {
 
 } // namespace
 
+// P6 v1 边界消除：完整 VkVertex3D（stride 44）几何项与 vec3（stride 0）项前向渲染逐像素一致。
+// 前向 canonical 管线统一 stride 44；vec3 项上传时展开（补法线 +Z/切线 +X），完整项直接拷贝。
+void reportFullVertex() {
+    if(!GNg::GN_VkRenderQueueInit()) {
+        ReportFail("layer.fullVertex", "GN_VkRenderQueueInit failed");
+        return;
+    }
+    const float verts[12] = {-0.5f, -0.5f, 0.0f, 0.5f, -0.5f, 0.0f,
+                             0.5f, 0.5f, 0.0f, -0.5f, 0.5f, 0.0f};
+    const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
+    GNg::VkVertex3D fullVerts[4];
+    for(int i = 0; i < 4; ++i) {
+        std::memset(&fullVerts[i], 0, sizeof(fullVerts[i]));
+        fullVerts[i].px = verts[i * 3];
+        fullVerts[i].py = verts[i * 3 + 1];
+        fullVerts[i].pz = verts[i * 3 + 2];
+        fullVerts[i].nz = 1.0f;
+        fullVerts[i].tx = 1.0f;
+        fullVerts[i].u = 0.5f;
+        fullVerts[i].v = 0.5f;
+    }
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+
+    GN3d::sMATERIAL_INSTANCE greenMat{};
+    greenMat.aProgram = GNg::GN_VkLayerProgram();
+    greenMat.aUbo.aAlbedo[0] = 0.0f;
+    greenMat.aUbo.aAlbedo[1] = 1.0f;
+    greenMat.aUbo.aAlbedo[2] = 0.0f;
+    greenMat.aUbo.aAlbedo[3] = 1.0f;
+
+    const int width = (int)Extent().width, height = (int)Extent().height;
+    std::vector<uint8_t> vec3Pixels, fullPixels;
+    uint32_t drawnVec3 = 0, drawnFull = 0;
+    for(int mode = 0; mode < 2; ++mode) {
+        GN3d::sRENDER_ITEM item{};
+        item.aVertices = (mode == 0) ? (const void *)verts : (const void *)fullVerts;
+        item.aVertexCount = 4;
+        item.aVertexStride = (mode == 0) ? 0u : 44u;
+        item.aIndices = indices;
+        item.aIndexCount = 6;
+        item.aModelMatrix = identity;
+        item.aMaterial = &greenMat;
+        item.aLayerMask = 1u << (uint32_t)GN3d::eLAYER_FORWARD_OPAQUE;
+        GN3d::sRENDER_QUEUE queue;
+        GN3d::resetRenderQueue(&queue);
+        char reason[128];
+        if(!GN3d::submitRenderItem(&queue, item, reason, sizeof(reason))) {
+            ReportFail("layer.fullVertex", reason);
+            return;
+        }
+        if(!GNg::GN_VkBeginFrame()) {
+            ReportFail("layer.fullVertex", "GN_VkBeginFrame failed");
+            return;
+        }
+        GNg::GN_VkBegin3DPass(&identity, &eye, 0, 0);
+        const uint32_t drew = GNg::GN_VkFlushLayer(queue, GN3d::eLAYER_FORWARD_OPAQUE, identity);
+        GNg::GN_VkEnd3DPass();
+        GNg::GN_VkEndFrame();
+        vkQueueWaitIdle(Queue());
+        if(mode == 0) drawnVec3 = drew;
+        else drawnFull = drew;
+        std::vector<uint8_t> &dst = (mode == 0) ? vec3Pixels : fullPixels;
+        if(!ReadSwapchain(0, 0, width, height, dst)) {
+            ReportFail("layer.fullVertex", "swapchain readback failed");
+            return;
+        }
+    }
+    unsigned maxDiff = 0;
+    if(vec3Pixels.size() == fullPixels.size()) {
+        for(size_t i = 0; i < vec3Pixels.size(); ++i) {
+            const unsigned d = (unsigned)std::abs((int)vec3Pixels[i] - (int)fullPixels[i]);
+            if(d > maxDiff) maxDiff = d;
+        }
+    } else {
+        maxDiff = 255;
+    }
+    const sFLOAT_PIXEL c = SampleSwapchain(fullPixels, width, width / 2, height / 2);
+    char detail[192];
+    std::snprintf(detail, sizeof(detail),
+                  "drawn=%u/%u maxDiff=%u center=%.2f,%.2f,%.2f (exp 0,1,0)", drawnVec3, drawnFull,
+                  maxDiff, c.r, c.g, c.b);
+    const bool greenOk = std::fabs(c.r) <= kColorTol && std::fabs(c.g - 1.0f) <= kColorTol &&
+                         std::fabs(c.b) <= kColorTol;
+    if(drawnVec3 == 1 && drawnFull == 1 && maxDiff <= 2 && greenOk)
+        ReportPass("layer.fullVertex", detail);
+    else
+        ReportFail("layer.fullVertex", detail);
+    GNg::GN_VkRenderQueueShutdown();
+}
+
 void RunBindingChecks() {
     if(!EngineReady()) {
         ReportSkip("binding.setup", "GN_Vk not initialized");
@@ -704,6 +796,7 @@ void RunBindingChecks() {
     reportOutline();
     reportGBuffer();
     reportDeferredMixed();
+    reportFullVertex();
 }
 
 void RunShadowCascadeCheck() {

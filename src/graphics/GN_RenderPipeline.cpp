@@ -211,6 +211,10 @@ bool ValidateRenderItem(const sRENDER_ITEM &item, char *reason, size_t reasonSiz
         setReason(reason, reasonSize, "render item has no vertices");
         return false;
     }
+    if (item.aVertexStride != 0u && item.aVertexStride != 12u && item.aVertexStride != 44u) {
+        setReason(reason, reasonSize, "render item vertex stride must be 0/12 (vec3) or 44 (VkVertex3D)");
+        return false;
+    }
     if (item.aIndexCount > 0u && !item.aIndices) {
         setReason(reason, reasonSize, "render item has indices but null index pointer");
         return false;

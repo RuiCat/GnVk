@@ -37,7 +37,7 @@
 | B6 | ~~cube shadow 的 PCSS 软化~~ | ✅ 2026-11-25 完成：阻塞物搜索 + 半影估计 + PCF；光源物理半径走 `coneAngles.z` | — | 已完成 |
 | B7 | ~~多光源 cube shadow 选灯~~ | ✅ 2026-11-25 完成：**层号按注册顺序固定分配**（`assignCubeShadowLayers`，与相机无关）+ 评分选灯 `pickCubeShadowLights`（排名只用于选谁，不当层号）。曾经的「轮转」做法已删除——它会让影子随视角闪进闪出 | — | 已完成 |
 | B5 | `sMATERIAL::aEmissive` 已打通 ✅ | 2026-11-25 完成 | — | 已完成 |
-| B8 | ~~多层渲染管线 GPU 全路径（P4–P6）~~ | ✅ 2026-11-29 落地：`vkRenderQueue`（`GN_VkFlushLayer`/`FlushShadowLayer`/`FlushGBufferLayer`/`FlushMixedLayer`）+ `vkBindingLayoutGpu` + `vkShaderProgramGpu`（热重载）+ `vkSkinCanonical`（蒙皮 set2，与 legacy 逐位一致）；gpuCheck `layer.*`/`shader.*`/`path.deferred.mixed`/`skin.canonical.*`（INTEGRATION_PLAN P1.1–P1.3 ✅） | 双轨清理待做；执行器静态 vec3 几何、混排单采样 | [部分完成] |
+| B8 | ~~多层渲染管线 GPU 全路径（P4–P6）~~ | ✅ 2026-11-29 落地：`vkRenderQueue`（`GN_VkFlushLayer`/`FlushShadowLayer`/`FlushGBufferLayer`/`FlushMixedLayer`）+ `vkBindingLayoutGpu` + `vkShaderProgramGpu`（热重载）+ `vkSkinCanonical`（蒙皮 set2，与 legacy 逐位一致）；gpuCheck `layer.*`/`shader.*`/`path.deferred.mixed`/`skin.canonical.*`（INTEGRATION_PLAN P1.1–P1.3 ✅） | 双轨清理待做；混排单采样（执行器已支持完整 VkVertex3D，`layer.fullVertex` 验收） | [部分完成] |
 | B9 | ~~天空管线 v2（昼夜/星空/月/极光/天气夜耦合）~~ | ✅ 2026-11-29 完成：`skyClock`/`starCatalog`(BSC5 V≤5.0)/`skyEnvironment` 快照 + `vkNightSky` 星图 cubemap + `skyNight.glsl`；IBL 重烘挂 PreFrame；`make skyShowcaseVideo` 出 720p×810 帧 mp4 | gpuCheck 天空站点（sky.night/stars/moon/aurora）未加，可选 | 已完成 |
 
 ## C. 场景 / 物理 / 角色

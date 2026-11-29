@@ -108,6 +108,7 @@ struct sMATERIAL_INSTANCE {
 struct sRENDER_ITEM {
     const void *aVertices;  // 借用，活到队列 reset
     uint32_t aVertexCount;
+    uint32_t aVertexStride; // 0/12 = vec3 位置；44 = 完整 VkVertex3D（pos+normal+tangent+uv）
     const uint32_t *aIndices; // 借用，活到队列 reset
     uint32_t aIndexCount;
     GNg::sMAT44 aModelMatrix; // 按值复制

@@ -851,7 +851,7 @@ P0 ──> P1 ──> P2 ──> P3 ──> P4 ──> P6
 
 ### P4 逐物体多 pass（阴影 / G-Buffer / 描边 / 透明）
 
-> **✅ 2026-11-29 落地**：`vkRenderQueue` `GN_VkFlushLayer`/`FlushShadowLayer`/`FlushGBufferLayer`；gpuCheck `layer.multiPass/shadow.cascades/gbuffer.mrt/outline/blend`。静态 vec3 几何、描边宽度固定为 v1 边界。
+> **✅ 2026-11-29 落地**：`vkRenderQueue` `GN_VkFlushLayer`/`FlushShadowLayer`/`FlushGBufferLayer`；gpuCheck `layer.multiPass/shadow.cascades/gbuffer.mrt/outline/blend`。**完整 VkVertex3D 几何已支持**（`sRENDER_ITEM.aVertexStride` 0/12=vec3、44=VkVertex3D；前向 canonical 统一 stride 44，vec3 上传展开、完整项拷贝；gpuCheck `layer.fullVertex` 与 vec3 逐位一致）。描边宽度固定为 v1 边界。
 
 **目标**：同一物体按层掩码进入多趟，逐层可用不同程序；默认 PBR 行为不变。
 
