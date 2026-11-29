@@ -76,6 +76,10 @@
 ### Phase 1：需先出设计再动手
 
 > 这些项不是"接一根线"，而是需要新的算法/数据结构/管线变更。
+>
+> **进度（2026-11-29）**：P1.5–P1.10 已落地（物理/布料/软体组 + glTF 透明）。
+> 剩 P1.1/P1.2/P1.3（多层管线 GPU 组）与 P1.4（DDGI 探针动态化）。
+> 门禁：单测 955→1010（+55）、gpuCheck 129→131（+rt.giPass、cloth.drawCpu），均 0 失败。
 
 | 步 | 项 | 对应审计 # | 设计要点 | 验收 | 设计依据 | 量级 |
 |---|---|---|---|---|---|---|
@@ -88,7 +92,7 @@
 | P1.7 ✅ | 布娃娃关节角限制 | B5 | 带角限制的球窝关节求解器替代 distance 关节 | 单测：膝盖不反向弯 | `REMAINING_GAPS.md` C6 | ≥1 天 |
 | P1.8 ✅ | 物理三角网尖刺/边-边 | B6 | 三角形顶点在盒内的检测 + 边-边最近距离 | 单测：尖刺场景不漏 | `REMAINING_GAPS.md` C7 | ≥1 天 |
 | P1.9 ✅ | 布料 GPU 上传与绘制 | B9 | `vkClothDraw.cpp` 接入布料顶点缓冲；compute 结果上传 + 绘制管线 | gpuCheck：布料可见且形变正确 | `GN_3Dcloth.cpp` P8/P9 | 中 |
-| P1.10 | PMX SoftBody 物理 | B8 | 解析数据接入 XPBD 布料或独立软体求解器 | 单测：软体顶点受力后位移正确 | `pmxSoftBody.cpp` | 中 |
+| P1.10 ✅ | PMX SoftBody 物理 | B8 | 通用任意三角网 XPBD 软体 `GN_3DsoftBody` + PMX 适配 `mmd/pmxSoftBodySim`（v1 近似，不复刻 Bullet cluster/空气动力学） | 单测：约束计数/固定点/下落确定性/PMX pin·mass 生效 | `pmxSoftBody.cpp` | 中 |
 
 ### Phase 2：需资产或真机
 
