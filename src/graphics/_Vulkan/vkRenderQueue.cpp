@@ -33,8 +33,8 @@ const VkDeviceSize kIndexArenaBytes = 16 * 1024;
 GN3d::sVK_BINDING_LAYOUTS s_layouts;
 GN3d::sVK_BINDING_PIPELINE_LAYOUTS s_pipeLayouts;
 // 每程序两条管线变体（sLAYER_RUNTIME 见 vkRenderQueue.h）：opaque + overlay。
-sLAYER_RUNTIME s_rtLayer = {VK_NULL_HANDLE, VK_NULL_HANDLE};
-sLAYER_RUNTIME s_rtLayerAlt = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+sLAYER_RUNTIME s_rtLayer = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
+sLAYER_RUNTIME s_rtLayerAlt = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
 std::vector<uint32_t> s_vertSpv, s_fragSpv, s_altFragSpv;
 
 GN3d::sSHADER_PROGRAM s_progLayer;
@@ -52,7 +52,7 @@ uint32_t s_materialCursor = 0;
 bool s_ready = false;
 
 GN3d::sPIPELINE_DESC makeQueuePipelineDesc(const std::vector<uint32_t> &frag, bool depthWrite,
-                                           VkCompareOp compare) {
+                                           VkCompareOp compare, GN3d::ePIPELINE_BLEND blend) {
     GN3d::sPIPELINE_DESC desc;
     desc.aKind = GN3d::ePIPE_GRAPHICS;
     desc.aVertSpv = s_vertSpv.data();
@@ -71,7 +71,7 @@ GN3d::sPIPELINE_DESC makeQueuePipelineDesc(const std::vector<uint32_t> &frag, bo
     desc.aDepthStencil = true;
     desc.aCullBack = false;
     desc.aFrontFace = VK_FRONT_FACE_CLOCKWISE;
-    desc.aBlend = GN3d::eBLEND_NONE;
+    desc.aBlend = blend;
     desc.aTopology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     desc.aSamples = GN_Vk.msaaSamples;
     desc.aColorAttachmentCount = 1;
@@ -190,14 +190,19 @@ bool ensureQueueReady() {
         return false;
     }
     s_rtLayer.aOpaque = GN_Vk.aPipelineCache.GetOrCreate(
-        makeQueuePipelineDesc(s_fragSpv, true, VK_COMPARE_OP_LESS));
+        makeQueuePipelineDesc(s_fragSpv, true, VK_COMPARE_OP_LESS, GN3d::eBLEND_NONE));
     s_rtLayer.aOverlay = GN_Vk.aPipelineCache.GetOrCreate(
-        makeQueuePipelineDesc(s_fragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL));
+        makeQueuePipelineDesc(s_fragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL, GN3d::eBLEND_NONE));
+    s_rtLayer.aBlend = GN_Vk.aPipelineCache.GetOrCreate(
+        makeQueuePipelineDesc(s_fragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL, GN3d::eBLEND_ALPHA));
     s_rtLayerAlt.aOpaque = GN_Vk.aPipelineCache.GetOrCreate(
-        makeQueuePipelineDesc(s_altFragSpv, true, VK_COMPARE_OP_LESS));
+        makeQueuePipelineDesc(s_altFragSpv, true, VK_COMPARE_OP_LESS, GN3d::eBLEND_NONE));
     s_rtLayerAlt.aOverlay = GN_Vk.aPipelineCache.GetOrCreate(
-        makeQueuePipelineDesc(s_altFragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL));
-    if(!s_rtLayer.aOpaque || !s_rtLayer.aOverlay || !s_rtLayerAlt.aOpaque || !s_rtLayerAlt.aOverlay) {
+        makeQueuePipelineDesc(s_altFragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL, GN3d::eBLEND_NONE));
+    s_rtLayerAlt.aBlend = GN_Vk.aPipelineCache.GetOrCreate(
+        makeQueuePipelineDesc(s_altFragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL, GN3d::eBLEND_ALPHA));
+    if(!s_rtLayer.aOpaque || !s_rtLayer.aOverlay || !s_rtLayer.aBlend || !s_rtLayerAlt.aOpaque ||
+       !s_rtLayerAlt.aOverlay || !s_rtLayerAlt.aBlend) {
         std::fprintf(stderr, "[GN_Vk] 层队列管线创建失败: %s\n", GN_Vk.aPipelineCache.GetLastError());
         GN_VkRenderQueueShutdown();
         return false;
@@ -271,8 +276,8 @@ void GN_VkRenderQueueShutdown() {
         GN3d::DestroyCanonicalPipelineLayouts(GN_Vk.device, s_pipeLayouts);
         GN3d::DestroyCanonicalBindingLayouts(GN_Vk.device, s_layouts);
     }
-    s_rtLayer = sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE};
-    s_rtLayerAlt = sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE};
+    s_rtLayer = sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
+    s_rtLayerAlt = sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
     s_progLayer.aRuntime = nullptr;
     s_progLayerAlt.aRuntime = nullptr;
     s_vertSpv.clear();
@@ -309,11 +314,16 @@ uint32_t GN_VkFlushLayer(const GN3d::sRENDER_QUEUE &queue, GN3d::eRENDER_LAYER l
             item.aLayerProgram[layer] ? item.aLayerProgram[layer] : item.aMaterial->aProgram;
         const sLAYER_RUNTIME *runtime = (const sLAYER_RUNTIME *)prog->aRuntime;
         if(!runtime) continue;
-        // 不透明层（阴影/G-Buffer/前向不透明）用深度写开变体；其余（描边/透明/效果）用
-        // 深度写关 + LEQUAL 变体，使共面叠层能画在不透明物体之上（§3.2 层状态表）。
-        const bool opaqueLayer = layer == GN3d::eLAYER_SHADOW || layer == GN3d::eLAYER_GBUFFER ||
-                                 layer == GN3d::eLAYER_FORWARD_OPAQUE;
-        VkPipeline pipeline = opaqueLayer ? runtime->aOpaque : runtime->aOverlay;
+        // 不透明层（阴影/G-Buffer/前向不透明）用深度写开变体；前向透明层用 alpha 混合
+        // 变体；其余（描边/效果）用深度写关 + LEQUAL 无混合变体（§3.2 层状态表）。
+        VkPipeline pipeline;
+        if(layer == GN3d::eLAYER_SHADOW || layer == GN3d::eLAYER_GBUFFER ||
+           layer == GN3d::eLAYER_FORWARD_OPAQUE)
+            pipeline = runtime->aOpaque;
+        else if(layer == GN3d::eLAYER_FORWARD_ALPHA)
+            pipeline = runtime->aBlend;
+        else
+            pipeline = runtime->aOverlay;
         if(pipeline == VK_NULL_HANDLE) continue;
 
         VkDeviceSize vertOffset = 0, idxOffset = 0;

@@ -66,7 +66,7 @@ bool ensureLayouts() {
 }
 
 sPIPELINE_DESC makeDesc(const std::vector<uint32_t> &vert, const std::vector<uint32_t> &frag,
-                        bool depthWrite, VkCompareOp compare) {
+                        bool depthWrite, VkCompareOp compare, ePIPELINE_BLEND blend) {
     sPIPELINE_DESC desc;
     desc.aKind = ePIPE_GRAPHICS;
     desc.aVertSpv = vert.data();
@@ -85,7 +85,7 @@ sPIPELINE_DESC makeDesc(const std::vector<uint32_t> &vert, const std::vector<uin
     desc.aDepthStencil = true;
     desc.aCullBack = false;
     desc.aFrontFace = VK_FRONT_FACE_CLOCKWISE;
-    desc.aBlend = eBLEND_NONE;
+    desc.aBlend = blend;
     desc.aTopology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     desc.aSamples = GN_Vk.msaaSamples;
     desc.aColorAttachmentCount = 1;
@@ -101,10 +101,13 @@ sPIPELINE_DESC makeDesc(const std::vector<uint32_t> &vert, const std::vector<uin
 // 用某层入口的 vert/frag 建 opaque/overlay 两条管线；任一失败返回 false。
 bool buildRuntime(const std::vector<uint32_t> &vert, const std::vector<uint32_t> &frag,
                   GNg::sLAYER_RUNTIME &rt) {
-    rt.aOpaque = GN_Vk.aPipelineCache.GetOrCreate(makeDesc(vert, frag, true, VK_COMPARE_OP_LESS));
-    rt.aOverlay =
-        GN_Vk.aPipelineCache.GetOrCreate(makeDesc(vert, frag, false, VK_COMPARE_OP_LESS_OR_EQUAL));
-    return rt.aOpaque && rt.aOverlay;
+    rt.aOpaque = GN_Vk.aPipelineCache.GetOrCreate(
+        makeDesc(vert, frag, true, VK_COMPARE_OP_LESS, eBLEND_NONE));
+    rt.aOverlay = GN_Vk.aPipelineCache.GetOrCreate(
+        makeDesc(vert, frag, false, VK_COMPARE_OP_LESS_OR_EQUAL, eBLEND_NONE));
+    rt.aBlend = GN_Vk.aPipelineCache.GetOrCreate(
+        makeDesc(vert, frag, false, VK_COMPARE_OP_LESS_OR_EQUAL, eBLEND_ALPHA));
+    return rt.aOpaque && rt.aOverlay && rt.aBlend;
 }
 
 // 把 slot 的自有存储接进程序描述（指针指向 slot 内缓冲，地址稳定）。
@@ -256,7 +259,7 @@ bool ReloadShaderProgramGpu(const char *name, char *outError, size_t errorSize) 
     }
     const int32_t sample = sampleLayer(temp);
     if(sample < 0) { setErr(outError, errorSize, "no layer with vertex+fragment"); return false; }
-    GNg::sLAYER_RUNTIME newRt{VK_NULL_HANDLE, VK_NULL_HANDLE};
+    GNg::sLAYER_RUNTIME newRt{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
     if(!buildRuntime(temp.aVert[sample], temp.aFrag[sample], newRt)) {
         setErr(outError, errorSize, "pipeline creation failed");
         return false;
@@ -275,7 +278,7 @@ void UnloadShaderProgramGpu(const char *name) {
     const int32_t idx = findLoaded(name);
     if(idx < 0) return;
     sLoaded[idx].aUsed = false;
-    sLoaded[idx].aRuntime = GNg::sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE};
+    sLoaded[idx].aRuntime = GNg::sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
     for(uint32_t layer = 0; layer < (uint32_t)eLAYER_COUNT; ++layer) {
         sLoaded[idx].aVert[layer].clear();
         sLoaded[idx].aFrag[layer].clear();
@@ -299,7 +302,7 @@ uint32_t LoadedShaderProgramCount() {
 void ShutdownShaderProgramsGpu() {
     for(uint32_t i = 0; i < kMaxLoaded; ++i) {
         sLoaded[i].aUsed = false;
-        sLoaded[i].aRuntime = GNg::sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE};
+        sLoaded[i].aRuntime = GNg::sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
         for(uint32_t layer = 0; layer < (uint32_t)eLAYER_COUNT; ++layer) {
             sLoaded[i].aVert[layer].clear();
             sLoaded[i].aFrag[layer].clear();

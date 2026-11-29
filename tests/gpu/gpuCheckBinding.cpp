@@ -11,6 +11,7 @@
 #include "vkBindingLayoutGpu.h"
 #include "vkLayerDraw.h"
 #include "vkRenderQueue.h"
+#include "vkShaderProgramGpu.h"
 
 #include "gpuCheckBinding.h"
 #include "gpuCheckReport.h"
@@ -252,6 +253,180 @@ void reportMultiPass() {
     GNg::GN_VkRenderQueueShutdown();
 }
 
+// P4 透明层真 alpha 混合：不透明黑底四边形 + 50% 透明白四边形叠在其上 → 中心 0.5 灰。
+// 无混合时会得到白（1.0）；标准 srcAlpha/oneMinusSrcAlpha 混合得 0.5。
+void reportBlend() {
+    if(!GNg::GN_VkRenderQueueInit()) {
+        ReportFail("layer.blend.order", "GN_VkRenderQueueInit failed");
+        return;
+    }
+    const float verts[12] = {-0.5f, -0.5f, 0.0f, 0.5f, -0.5f, 0.0f,
+                             0.5f, 0.5f, 0.0f, -0.5f, 0.5f, 0.0f};
+    const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+
+    GN3d::sMATERIAL_INSTANCE blackMat{};
+    blackMat.aProgram = GNg::GN_VkLayerProgram();
+    blackMat.aUbo.aAlbedo[0] = 0.0f;
+    blackMat.aUbo.aAlbedo[1] = 0.0f;
+    blackMat.aUbo.aAlbedo[2] = 0.0f;
+    blackMat.aUbo.aAlbedo[3] = 1.0f;
+    GN3d::sMATERIAL_INSTANCE whiteMat{};
+    whiteMat.aProgram = GNg::GN_VkLayerProgram();
+    whiteMat.aUbo.aAlbedo[0] = 1.0f;
+    whiteMat.aUbo.aAlbedo[1] = 1.0f;
+    whiteMat.aUbo.aAlbedo[2] = 1.0f;
+    whiteMat.aUbo.aAlbedo[3] = 0.5f;
+
+    GN3d::sRENDER_ITEM opaqueItem{};
+    opaqueItem.aVertices = verts;
+    opaqueItem.aVertexCount = 4;
+    opaqueItem.aIndices = indices;
+    opaqueItem.aIndexCount = 6;
+    opaqueItem.aModelMatrix = identity;
+    opaqueItem.aMaterial = &blackMat;
+    opaqueItem.aLayerMask = 1u << (uint32_t)GN3d::eLAYER_FORWARD_OPAQUE;
+    GN3d::sRENDER_ITEM alphaItem{};
+    alphaItem = opaqueItem;
+    alphaItem.aMaterial = &whiteMat;
+    alphaItem.aLayerMask = 1u << (uint32_t)GN3d::eLAYER_FORWARD_ALPHA;
+
+    GN3d::sRENDER_QUEUE queue;
+    GN3d::resetRenderQueue(&queue);
+    char reason[128];
+    if(!GN3d::submitRenderItem(&queue, opaqueItem, reason, sizeof(reason)) ||
+       !GN3d::submitRenderItem(&queue, alphaItem, reason, sizeof(reason))) {
+        ReportFail("layer.blend.order", reason);
+        return;
+    }
+    if(!GNg::GN_VkBeginFrame()) {
+        ReportFail("layer.blend.order", "GN_VkBeginFrame failed");
+        return;
+    }
+    GNg::GN_VkBegin3DPass(&identity, &eye, 0, 0);
+    const uint32_t drawnOpaque = GNg::GN_VkFlushLayer(queue, GN3d::eLAYER_FORWARD_OPAQUE, identity);
+    const uint32_t drawnAlpha = GNg::GN_VkFlushLayer(queue, GN3d::eLAYER_FORWARD_ALPHA, identity);
+    GNg::GN_VkEnd3DPass();
+    GNg::GN_VkEndFrame();
+    vkQueueWaitIdle(Queue());
+    std::vector<uint8_t> pixels;
+    const int width = (int)Extent().width, height = (int)Extent().height;
+    if(!ReadSwapchain(0, 0, width, height, pixels)) {
+        ReportFail("layer.blend.order", "swapchain readback failed");
+        return;
+    }
+    const sFLOAT_PIXEL c = SampleSwapchain(pixels, width, width / 2, height / 2);
+    char detail[192];
+    std::snprintf(detail, sizeof(detail), "drawn=%u/%u RGBA=%.3f,%.3f,%.3f expected 0.5,0.5,0.5",
+                  drawnOpaque, drawnAlpha, c.r, c.g, c.b);
+    if(drawnOpaque == 1 && drawnAlpha == 1 && std::fabs(c.r - 0.5f) <= kColorTol &&
+       std::fabs(c.g - 0.5f) <= kColorTol && std::fabs(c.b - 0.5f) <= kColorTol)
+        ReportPass("layer.blend.order", detail);
+    else ReportFail("layer.blend.order", detail);
+    GNg::GN_VkRenderQueueShutdown();
+}
+
+// P4 描边趟：主体绿四边形（前向不透明）+ 外扩黑壳（描边层，gn.outline 外部程序）。
+// 中心像素绿（壳被深度拒），轮廓外像素黑（壳在远平面处通过）。
+void reportOutline() {
+    if(!GNg::GN_VkRenderQueueInit()) {
+        ReportFail("layer.outline.pixels", "GN_VkRenderQueueInit failed");
+        return;
+    }
+    GN3d::sSHADER_LOAD_DESC desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.aName = "gn.outline";
+    desc.aVertexFormat = GN3d::eVF_STATIC;
+    desc.aLayoutVersion = GN3d::kBindingLayoutVersion;
+    desc.aEntryCount = 1;
+    desc.aEntries[0].aLayer = GN3d::eLAYER_OUTLINE;
+    desc.aEntries[0].aVertPath = "assets/shaders/gn3d_outline.vert.spv";
+    desc.aEntries[0].aFragPath = "assets/shaders/gn3d_layer.frag.spv";
+    desc.aEntries[0].aPushConstantSize = 80;
+    char err[160] = {0};
+    if(!GN3d::LoadShaderProgramGpu(desc, err, sizeof(err))) {
+        ReportFail("layer.outline.pixels", err);
+        return;
+    }
+    const GN3d::sSHADER_PROGRAM *outlineProg = GN3d::FindShaderProgramGpu("gn.outline");
+
+    const float verts[12] = {-0.5f, -0.5f, 0.0f, 0.5f, -0.5f, 0.0f,
+                             0.5f, 0.5f, 0.0f, -0.5f, 0.5f, 0.0f};
+    const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+
+    GN3d::sMATERIAL_INSTANCE greenMat{};
+    greenMat.aProgram = GNg::GN_VkLayerProgram();
+    greenMat.aUbo.aAlbedo[0] = 0.0f;
+    greenMat.aUbo.aAlbedo[1] = 1.0f;
+    greenMat.aUbo.aAlbedo[2] = 0.0f;
+    greenMat.aUbo.aAlbedo[3] = 1.0f;
+    GN3d::sMATERIAL_INSTANCE blackMat{};
+    blackMat.aProgram = outlineProg;
+    blackMat.aUbo.aAlbedo[0] = 0.0f;
+    blackMat.aUbo.aAlbedo[1] = 0.0f;
+    blackMat.aUbo.aAlbedo[2] = 0.0f;
+    blackMat.aUbo.aAlbedo[3] = 1.0f;
+
+    GN3d::sRENDER_ITEM bodyItem{};
+    bodyItem.aVertices = verts;
+    bodyItem.aVertexCount = 4;
+    bodyItem.aIndices = indices;
+    bodyItem.aIndexCount = 6;
+    bodyItem.aModelMatrix = identity;
+    bodyItem.aMaterial = &greenMat;
+    bodyItem.aLayerMask = 1u << (uint32_t)GN3d::eLAYER_FORWARD_OPAQUE;
+    GN3d::sRENDER_ITEM outlineItem{};
+    outlineItem = bodyItem;
+    outlineItem.aMaterial = &blackMat;
+    outlineItem.aLayerMask = 1u << (uint32_t)GN3d::eLAYER_OUTLINE;
+
+    GN3d::sRENDER_QUEUE queue;
+    GN3d::resetRenderQueue(&queue);
+    char reason[128];
+    if(!GN3d::submitRenderItem(&queue, bodyItem, reason, sizeof(reason)) ||
+       !GN3d::submitRenderItem(&queue, outlineItem, reason, sizeof(reason))) {
+        ReportFail("layer.outline.pixels", reason);
+        return;
+    }
+    if(!GNg::GN_VkBeginFrame()) {
+        ReportFail("layer.outline.pixels", "GN_VkBeginFrame failed");
+        return;
+    }
+    GNg::GN_VkBegin3DPass(&identity, &eye, 0, 0);
+    const uint32_t drawnBody = GNg::GN_VkFlushLayer(queue, GN3d::eLAYER_FORWARD_OPAQUE, identity);
+    const uint32_t drawnOutline = GNg::GN_VkFlushLayer(queue, GN3d::eLAYER_OUTLINE, identity);
+    GNg::GN_VkEnd3DPass();
+    GNg::GN_VkEndFrame();
+    vkQueueWaitIdle(Queue());
+    std::vector<uint8_t> pixels;
+    const int width = (int)Extent().width, height = (int)Extent().height;
+    if(!ReadSwapchain(0, 0, width, height, pixels)) {
+        ReportFail("layer.outline.pixels", "swapchain readback failed");
+        return;
+    }
+    const sFLOAT_PIXEL center = SampleSwapchain(pixels, width, width / 2, height / 2);
+    const sFLOAT_PIXEL border = SampleSwapchain(pixels, width, width / 5, height / 2);
+    char detail[224];
+    std::snprintf(detail, sizeof(detail),
+                  "drawn=%u/%u center=%.2f,%.2f,%.2f (exp 0,1,0) border=%.2f,%.2f,%.2f (exp 0,0,0)",
+                  drawnBody, drawnOutline, center.r, center.g, center.b, border.r, border.g, border.b);
+    const bool centerGreen = std::fabs(center.r) <= kColorTol && std::fabs(center.g - 1.0f) <= kColorTol &&
+                             std::fabs(center.b) <= kColorTol;
+    const bool borderBlack = std::fabs(border.r) <= kColorTol && std::fabs(border.g) <= kColorTol &&
+                             std::fabs(border.b) <= kColorTol;
+    if(drawnBody == 1 && drawnOutline == 1 && centerGreen && borderBlack)
+        ReportPass("layer.outline.pixels", detail);
+    else ReportFail("layer.outline.pixels", detail);
+    GN3d::UnloadShaderProgramGpu("gn.outline");
+    GN3d::ShutdownShaderProgramsGpu();
+    GNg::GN_VkRenderQueueShutdown();
+}
+
 } // namespace
 
 void RunBindingChecks() {
@@ -265,6 +440,8 @@ void RunBindingChecks() {
     reportLayerCanonical();
     reportMultiShader();
     reportMultiPass();
+    reportBlend();
+    reportOutline();
 }
 
 } // namespace GpuCheck

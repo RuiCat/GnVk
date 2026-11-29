@@ -16,12 +16,15 @@
 
 namespace GNg {
 
-// 程序运行时：opaque（深度写开/LESS）与 overlay（深度写关/LESS_OR_EQUAL）两条管线变体。
-// 程序对象（sSHADER_PROGRAM）的 aRuntime 指向它；内置与外部加载程序共用此结构，
-// 于是都能经 GN_VkFlushLayer 绘制。管线归 aPipelineCache 所有。
+// 程序运行时：三条管线变体。程序对象（sSHADER_PROGRAM）的 aRuntime 指向它；
+// 内置与外部加载程序共用此结构，于是都能经 GN_VkFlushLayer 绘制。管线归 aPipelineCache。
+//   aOpaque  ：深度写开/LESS/无混合（阴影/G-Buffer/前向不透明）；
+//   aOverlay ：深度写关/LESS_OR_EQUAL/无混合（描边/效果，共面叠层）；
+//   aBlend   ：深度写关/LESS_OR_EQUAL/标准 alpha 混合（前向透明层）。
 struct sLAYER_RUNTIME {
     VkPipeline aOpaque;
     VkPipeline aOverlay;
+    VkPipeline aBlend;
 };
 
 // 在当前 3D pass 内执行某层：收集 queue 中该层可绘项（层内排序），逐项绘制。
