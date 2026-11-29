@@ -4,6 +4,7 @@
 #include <GN.h>
 #include "GN_Vk.h"
 #include "vkInternal.h"
+#include "vkLayerPbr.h" // D5：canonical 环境绑定刷新
 #include "giParams.h"
 #include "GN_Environment.h"
 
@@ -680,6 +681,7 @@ void updateEnvironmentDescriptors(VkImageView view) {
     w[0].descriptorCount = 1;
     w[0].pImageInfo = &info;
     if(GN_Vk.deferredLightDescriptorSet) vkUpdateDescriptorSets(GN_Vk.device, 1, &w[0], 0, 0);
+    GN_VkLayerPbrRefreshEnv(); // D5：canonical s_sceneSet 环境绑定同步刷新
 }
 
 } // namespace

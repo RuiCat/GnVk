@@ -26,5 +26,7 @@ bool GN_VkLayerDrawPBRPass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &mater
 void GN_VkLayerPbrShutdown();
 // D0：帧首调用，重置材质槽游标（BeginFrame 已等上一帧 fence，复用安全）。
 void GN_VkLayerPbrFrameReset();
+// D5：IBL 重烘后刷新 canonical 环境绑定（envPrefilteredView 重建）。
+void GN_VkLayerPbrRefreshEnv();
 } // namespace GNg
 #endif

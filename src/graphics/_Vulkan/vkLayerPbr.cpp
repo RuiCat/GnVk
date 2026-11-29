@@ -551,6 +551,44 @@ void GN_VkLayerPbrFrameReset() {
     s_idxOfs = 0;
 }
 
+// D5 修复：IBL 重烘会重建 envPrefilteredView，canonical s_sceneSet 的静态绑定须刷新，
+// 否则采样已销毁的旧 view（高分辨率下崩溃）。重烘后由 updateEnvironmentDescriptors 调用。
+void GN_VkLayerPbrRefreshEnv() {
+    if(!s_ready || !s_sceneSet || !GN_Vk.device) return;
+    VkDescriptorImageInfo envInfo{};
+    envInfo.sampler = GN_Vk.envPrefilteredSampler;
+    envInfo.imageView = GN_Vk.envPrefilteredView;
+    envInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkDescriptorImageInfo skyInfo{};
+    skyInfo.sampler = GN_Vk.skyboxSampler;
+    skyInfo.imageView = GN_Vk.skyboxView;
+    skyInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkDescriptorImageInfo brdfInfo{};
+    brdfInfo.sampler = GN_Vk.brdfLutSampler;
+    brdfInfo.imageView = GN_Vk.brdfLutView;
+    brdfInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet w[3] = {};
+    w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w[0].dstSet = s_sceneSet;
+    w[0].dstBinding = 8;
+    w[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    w[0].descriptorCount = 1;
+    w[0].pImageInfo = &envInfo;
+    w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w[1].dstSet = s_sceneSet;
+    w[1].dstBinding = 5;
+    w[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    w[1].descriptorCount = 1;
+    w[1].pImageInfo = &skyInfo;
+    w[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w[2].dstSet = s_sceneSet;
+    w[2].dstBinding = 9;
+    w[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    w[2].descriptorCount = 1;
+    w[2].pImageInfo = &brdfInfo;
+    vkUpdateDescriptorSets(GN_Vk.device, 3, w, 0, nullptr);
+}
+
 bool GN_VkLayerDrawPBR(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3 &cameraPos,
                        const float ambient[4], const void *lightUBO, uint32_t lightUBOSize,
                        const GN3d::sMATERIAL_UBO &material, const sTEXTURE_GPU *albedoTex,
