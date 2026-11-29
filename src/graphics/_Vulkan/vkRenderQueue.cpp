@@ -36,9 +36,13 @@ GN3d::sVK_BINDING_PIPELINE_LAYOUTS s_pipeLayouts;
 sLAYER_RUNTIME s_rtLayer = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
 sLAYER_RUNTIME s_rtLayerAlt = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
 std::vector<uint32_t> s_vertSpv, s_fragSpv, s_altFragSpv;
+std::vector<uint32_t> s_shadowVertSpv;
+VkPipeline s_shadowPipeline = VK_NULL_HANDLE;
+VkDescriptorSet s_shadowSet[4] = {};
 
 GN3d::sSHADER_PROGRAM s_progLayer;
 GN3d::sSHADER_PROGRAM s_progLayerAlt;
+GN3d::sSHADER_PROGRAM s_progShadow;
 
 VkBuffer s_sceneUBO = VK_NULL_HANDLE;
 VkDeviceMemory s_sceneMem = VK_NULL_HANDLE;
@@ -110,6 +114,71 @@ void fillProgramDesc(GN3d::sSHADER_PROGRAM &prog, const char *name, uint32_t id,
             e.aPushConstantSize = 80; // mat4 + vec4
         }
     }
+}
+
+// canonical 阴影管线：深度专用（0 颜色附件、无片元）、shadowRenderPass、aShadow 布局、
+// vec3 顶点、深度偏移与 legacy 阴影一致（1.25/1.75）。
+GN3d::sPIPELINE_DESC makeShadowPipelineDesc() {
+    GN3d::sPIPELINE_DESC desc;
+    desc.aKind = GN3d::ePIPE_GRAPHICS;
+    desc.aVertSpv = s_shadowVertSpv.data();
+    desc.aVertSize = s_shadowVertSpv.size() * sizeof(uint32_t);
+    desc.aFragSpv = nullptr;
+    desc.aFragSize = 0;
+    desc.aVertexLayout.Clear();
+    desc.aVertexLayout.Add(0, 0, VK_FORMAT_R32G32B32_SFLOAT);
+    desc.aVertexLayout.aStride = 12;
+    desc.aRenderPass = GN_Vk.shadowRenderPass;
+    desc.aSubpass = 0;
+    desc.aLayout = s_pipeLayouts.aShadow;
+    desc.aDepthTest = true;
+    desc.aDepthWrite = true;
+    desc.aDepthCompare = VK_COMPARE_OP_LESS;
+    desc.aDepthStencil = true;
+    desc.aDepthBiasEnable = true;
+    desc.aDepthBiasConstant = 1.25f;
+    desc.aDepthBiasSlope = 1.75f;
+    desc.aCullBack = false;
+    desc.aFrontFace = VK_FRONT_FACE_CLOCKWISE;
+    desc.aBlend = GN3d::eBLEND_NONE;
+    desc.aTopology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    desc.aSamples = VK_SAMPLE_COUNT_1_BIT;
+    desc.aColorAttachmentCount = 0;
+    desc.aDynamicViewport = false;
+    desc.aDynamicScissor = false;
+    const float sm = (float)GN_Vk.shadowMapSize;
+    desc.aViewport = VkViewport{0.0f, 0.0f, sm, sm, 0.0f, 1.0f};
+    desc.aScissor = VkRect2D{{0, 0}, {GN_Vk.shadowMapSize, GN_Vk.shadowMapSize}};
+    desc.aCustomBlend = false;
+    return desc;
+}
+
+// 4 个 canonical 阴影描述符集：set0 binding12 指向 shadowUBOBuffer 各级槽（槽距 256）。
+bool createShadowSets() {
+    if(GN_Vk.shadowUBOBuffer == VK_NULL_HANDLE) return false;
+    VkDescriptorSetLayout layouts[4] = {s_layouts.aShadow, s_layouts.aShadow, s_layouts.aShadow,
+                                        s_layouts.aShadow};
+    VkDescriptorSetAllocateInfo alloc{};
+    alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    alloc.descriptorPool = GN_Vk.descriptorPool;
+    alloc.descriptorSetCount = 4;
+    alloc.pSetLayouts = layouts;
+    if(vkAllocateDescriptorSets(GN_Vk.device, &alloc, s_shadowSet) != VK_SUCCESS) return false;
+    for(uint32_t i = 0; i < 4; ++i) {
+        VkDescriptorBufferInfo info{};
+        info.buffer = GN_Vk.shadowUBOBuffer;
+        info.offset = (VkDeviceSize)i * 256;
+        info.range = 64;
+        VkWriteDescriptorSet w{};
+        w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w.dstSet = s_shadowSet[i];
+        w.dstBinding = 12;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        w.descriptorCount = 1;
+        w.pBufferInfo = &info;
+        vkUpdateDescriptorSets(GN_Vk.device, 1, &w, 0, nullptr);
+    }
+    return true;
 }
 
 bool createQueueBuffers() {
@@ -209,6 +278,29 @@ bool ensureQueueReady() {
     }
     fillProgramDesc(s_progLayer, "gn.layer", 0, s_fragSpv, &s_rtLayer);
     fillProgramDesc(s_progLayerAlt, "gn.layer.alt", 1, s_altFragSpv, &s_rtLayerAlt);
+    // canonical 阴影管线 + 4 级描述符集（binding12 → 各级 lightVP 槽）。
+    s_shadowVertSpv = LoadSPIRVFile("assets/shaders/gn3d_shadow_layer.vert.spv");
+    if(!s_shadowVertSpv.empty()) {
+        s_shadowPipeline = GN_Vk.aPipelineCache.GetOrCreate(makeShadowPipelineDesc());
+        if(!s_shadowPipeline || !createShadowSets()) {
+            std::fprintf(stderr, "[GN_Vk] canonical 阴影管线/集创建失败\n");
+            GN_VkRenderQueueShutdown();
+            return false;
+        }
+        // 内置阴影程序：SHADOW 入口（深度专用，无片元），供渲染项层掩码解析收集。
+        std::memset(&s_progShadow, 0, sizeof(s_progShadow));
+        s_progShadow.aId = 2;
+        s_progShadow.aDesc.aName = "gn.depth";
+        s_progShadow.aDesc.aLayerMask = 1u << (uint32_t)GN3d::eLAYER_SHADOW;
+        s_progShadow.aDesc.aLayoutVersion = GN3d::kBindingLayoutVersion;
+        s_progShadow.aDesc.aVertexFormat = GN3d::eVF_STATIC;
+        s_progShadow.aDesc.aSkinData = GN3d::eSKIN_NONE;
+        GN3d::sSHADER_ENTRY &se = s_progShadow.aDesc.aEntries[GN3d::eLAYER_SHADOW];
+        se.aBlend = se.aDepthTest = se.aDepthWrite = se.aCullBack = se.aTopology = -1;
+        se.aVertSpv = s_shadowVertSpv.data();
+        se.aVertSize = (uint32_t)(s_shadowVertSpv.size() * sizeof(uint32_t));
+        se.aPushConstantSize = 64;
+    }
     if(!createQueueBuffers() || !createQueueSets()) {
         GN_VkRenderQueueShutdown();
         return false;
@@ -256,6 +348,7 @@ bool uploadItem(const GN3d::sRENDER_ITEM &item, VkDeviceSize &vertOffset, VkDevi
 bool GN_VkRenderQueueInit() { return ensureQueueReady(); }
 const GN3d::sSHADER_PROGRAM *GN_VkLayerProgram() { return &s_progLayer; }
 const GN3d::sSHADER_PROGRAM *GN_VkLayerAltProgram() { return &s_progLayerAlt; }
+const GN3d::sSHADER_PROGRAM *GN_VkShadowProgram() { return &s_progShadow; }
 
 void GN_VkRenderQueueShutdown() {
     if(GN_Vk.device && GN_Vk.descriptorPool) {
@@ -265,6 +358,11 @@ void GN_VkRenderQueueShutdown() {
             if(s_materialSet[i] != VK_NULL_HANDLE)
                 vkFreeDescriptorSets(GN_Vk.device, GN_Vk.descriptorPool, 1, &s_materialSet[i]);
             s_materialSet[i] = VK_NULL_HANDLE;
+        }
+        for(uint32_t i = 0; i < 4; ++i) {
+            if(s_shadowSet[i] != VK_NULL_HANDLE)
+                vkFreeDescriptorSets(GN_Vk.device, GN_Vk.descriptorPool, 1, &s_shadowSet[i]);
+            s_shadowSet[i] = VK_NULL_HANDLE;
         }
     }
     s_sceneSet = VK_NULL_HANDLE;
@@ -283,6 +381,8 @@ void GN_VkRenderQueueShutdown() {
     s_vertSpv.clear();
     s_fragSpv.clear();
     s_altFragSpv.clear();
+    s_shadowVertSpv.clear();
+    s_shadowPipeline = VK_NULL_HANDLE;
     s_materialCursor = 0;
     s_ready = false;
 }
@@ -354,6 +454,51 @@ uint32_t GN_VkFlushLayer(const GN3d::sRENDER_QUEUE &queue, GN3d::eRENDER_LAYER l
         }
         ++drawn;
     }
+    return drawn;
+}
+
+// 在指定 cascade 的阴影 pass 内执行 SHADOW 层。用 canonical 深度管线（binding12 lightVP）
+// 覆盖 ShadowPassBegin 默认绑定的 legacy 管线；几何 bump 上传，push 仅模型 64 B。
+uint32_t GN_VkFlushShadowLayer(const GN3d::sRENDER_QUEUE &queue, const sMAT44 &lightViewProj,
+                               uint32_t cascadeIndex) {
+    if(!GN_Vk.initialized || cascadeIndex >= 4) return 0;
+    if(!ensureQueueReady() || s_shadowPipeline == VK_NULL_HANDLE) return 0;
+    if(GN_Vk.in3DPass || GN_Vk.inShadowPass) return 0;
+
+    GN3d::sRENDER_ITEM items[GN3d::kMaxRenderItems];
+    uint32_t count = 0;
+    char reason[128];
+    if(!GN3d::collectRenderLayer(&queue, GN3d::eLAYER_SHADOW, lightViewProj, items,
+                                 GN3d::kMaxRenderItems, &count, reason, sizeof(reason)))
+        return 0;
+    if(count == 0) return 0;
+
+    GNg::GN_VkShadowPassBegin(&lightViewProj, cascadeIndex);
+    if(!GN_Vk.inShadowPass) return 0;
+
+    VkCommandBuffer cb = GN_Vk.commandBuffers[GN_Vk.currentFrame];
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s_shadowPipeline);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s_pipeLayouts.aShadow, 0, 1,
+                            &s_shadowSet[cascadeIndex], 0, nullptr);
+    VkDeviceSize vertCursor = 0, idxCursor = 0;
+    uint32_t drawn = 0;
+    for(uint32_t i = 0; i < count; ++i) {
+        const GN3d::sRENDER_ITEM &item = items[i];
+        VkDeviceSize vertOffset = 0, idxOffset = 0;
+        if(!uploadItem(item, vertOffset, idxOffset, vertCursor, idxCursor)) continue;
+        float model[16];
+        std::memcpy(model, item.aModelMatrix.m, 64);
+        vkCmdPushConstants(cb, s_pipeLayouts.aShadow, VK_SHADER_STAGE_VERTEX_BIT, 0, 64, model);
+        vkCmdBindVertexBuffers(cb, 0, 1, &s_vertexArena, &vertOffset);
+        if(item.aIndexCount > 0) {
+            vkCmdBindIndexBuffer(cb, s_indexArena, idxOffset, VK_INDEX_TYPE_UINT32);
+            vkCmdDrawIndexed(cb, item.aIndexCount, 1, 0, 0, 0);
+        } else {
+            vkCmdDraw(cb, item.aVertexCount, 1, 0, 0);
+        }
+        ++drawn;
+    }
+    GNg::GN_VkShadowPassEnd();
     return drawn;
 }
 

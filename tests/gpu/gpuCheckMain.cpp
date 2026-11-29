@@ -125,6 +125,7 @@ int main() {
     CheckCreation();
     GpuCheck::Run2DChecks();
     GpuCheck::Run3DChecks();
+    GpuCheck::RunShadowCascadeCheck(); // P4 阴影 cascade（紧跟 3D，阴影状态干净）
     GpuCheck::RunMaterialChecks();
     GpuCheck::RunTextureChecks();
     GpuCheck::RunSkinChecks();

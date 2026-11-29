@@ -33,9 +33,14 @@ uint32_t GN_VkFlushLayer(const GN3d::sRENDER_QUEUE &queue, GN3d::eRENDER_LAYER l
                          const sMAT44 &viewProj);
 // 显式初始化（建管线/程序对象/缓冲）；成功返回 true。首次 flush 也会自动初始化。
 bool GN_VkRenderQueueInit();
+// 在指定 cascade 的阴影 pass 内执行 SHADOW 层：Begin→收集→canonical 深度管线绘制→End。
+// 返回绘制项数；flush 不消费队列（4 级各调一次同一队列）。lightVP 写入本级 UBO 槽。
+uint32_t GN_VkFlushShadowLayer(const GN3d::sRENDER_QUEUE &queue, const sMAT44 &lightViewProj,
+                               uint32_t cascadeIndex);
 // 两个内置程序对象（aRuntime 持 VkPipeline）；供构造 sMATERIAL_INSTANCE/sRENDER_ITEM。
 const GN3d::sSHADER_PROGRAM *GN_VkLayerProgram();    // gn.layer：输出 albedo
 const GN3d::sSHADER_PROGRAM *GN_VkLayerAltProgram(); // gn.layer.alt：固定品红
+const GN3d::sSHADER_PROGRAM *GN_VkShadowProgram();   // gn.depth：SHADOW 入口（深度专用）
 // 释放执行器自有资源（管线归 aPipelineCache）。可重复调用。
 void GN_VkRenderQueueShutdown();
 

@@ -427,6 +427,96 @@ void reportOutline() {
     GNg::GN_VkRenderQueueShutdown();
 }
 
+// P4 阴影趟：同一物体进 SHADOW + FORWARD_OPAQUE，4 级 cascade 各 flush 一次同一队列，
+// 回读 4 层阴影图中心深度各有值（~0.5），前向像素绿。证明逐物体多 pass 含阴影。
+void reportShadowCascades() {
+    if(!GNg::GN_VkRenderQueueInit()) {
+        ReportFail("layer.shadow.cascades", "GN_VkRenderQueueInit failed");
+        return;
+    }
+    const float verts[12] = {-0.5f, -0.5f, 0.0f, 0.5f, -0.5f, 0.0f,
+                             0.5f, 0.5f, 0.0f, -0.5f, 0.5f, 0.0f};
+    const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+
+    GN3d::sMATERIAL_INSTANCE greenMat{};
+    greenMat.aProgram = GNg::GN_VkLayerProgram();
+    greenMat.aUbo.aAlbedo[0] = 0.0f;
+    greenMat.aUbo.aAlbedo[1] = 1.0f;
+    greenMat.aUbo.aAlbedo[2] = 0.0f;
+    greenMat.aUbo.aAlbedo[3] = 1.0f;
+
+    GN3d::sRENDER_ITEM item{};
+    item.aVertices = verts;
+    item.aVertexCount = 4;
+    item.aIndices = indices;
+    item.aIndexCount = 6;
+    item.aModelMatrix = identity;
+    item.aMaterial = &greenMat;
+    item.aLayerMask = (1u << (uint32_t)GN3d::eLAYER_SHADOW) |
+                      (1u << (uint32_t)GN3d::eLAYER_FORWARD_OPAQUE);
+    item.aLayerProgram[GN3d::eLAYER_SHADOW] = GNg::GN_VkShadowProgram();
+
+    GN3d::sRENDER_QUEUE queue;
+    GN3d::resetRenderQueue(&queue);
+    char reason[128];
+    if(!GN3d::submitRenderItem(&queue, item, reason, sizeof(reason))) {
+        ReportFail("layer.shadow.cascades", reason);
+        return;
+    }
+    if(!GNg::GN_VkBeginFrame()) {
+        ReportFail("layer.shadow.cascades", "GN_VkBeginFrame failed");
+        return;
+    }
+    uint32_t shadowDrawn[4] = {0, 0, 0, 0};
+    for(uint32_t c = 0; c < 4; ++c)
+        shadowDrawn[c] = GNg::GN_VkFlushShadowLayer(queue, identity, c);
+    GNg::GN_VkBegin3DPass(&identity, &eye, 0, 0);
+    const uint32_t drawnForward = GNg::GN_VkFlushLayer(queue, GN3d::eLAYER_FORWARD_OPAQUE, identity);
+    GNg::GN_VkEnd3DPass();
+    GNg::GN_VkEndFrame();
+    vkQueueWaitIdle(Queue());
+
+    const uint32_t sm = Hooks().shadowMapSize;
+    float minDepth[4] = {1, 1, 1, 1};
+    bool readOk = true;
+    for(uint32_t c = 0; c < 4; ++c) {
+        std::vector<float> depth;
+        if(!ReadDepthImageLayer(Hooks().shadowImage, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                                sm, sm, c, depth)) {
+            readOk = false;
+            break;
+        }
+        // 每级阴影图须有非背景深度（背景清除值 1.0）：证明几何渲染进了该级。
+        float mn = 1.0f;
+        for(size_t k = 0; k < depth.size(); ++k)
+            if(depth[k] < mn) mn = depth[k];
+        minDepth[c] = mn;
+    }
+    std::vector<uint8_t> pixels;
+    const int width = (int)Extent().width, height = (int)Extent().height;
+    float fwd[3] = {0, 0, 0};
+    if(ReadSwapchain(0, 0, width, height, pixels)) {
+        const sFLOAT_PIXEL fc = SampleSwapchain(pixels, width, width / 2, height / 2);
+        fwd[0] = fc.r; fwd[1] = fc.g; fwd[2] = fc.b;
+    }
+    char detail[256];
+    std::snprintf(detail, sizeof(detail),
+                  "drawn=%u/%u/%u/%u fwd=%u minDepth=%.2f,%.2f,%.2f,%.2f (exp<0.99) fwdRGB=%.2f,%.2f,%.2f",
+                  shadowDrawn[0], shadowDrawn[1], shadowDrawn[2], shadowDrawn[3], drawnForward,
+                  minDepth[0], minDepth[1], minDepth[2], minDepth[3], fwd[0], fwd[1], fwd[2]);
+    bool cascadesOk = readOk;
+    for(uint32_t c = 0; c < 4; ++c)
+        cascadesOk = cascadesOk && shadowDrawn[c] == 1 && minDepth[c] < 0.99f;
+    const bool fwdGreen = std::fabs(fwd[0]) <= kColorTol && std::fabs(fwd[1] - 1.0f) <= kColorTol &&
+                          std::fabs(fwd[2]) <= kColorTol;
+    if(cascadesOk && drawnForward == 1 && fwdGreen) ReportPass("layer.shadow.cascades", detail);
+    else ReportFail("layer.shadow.cascades", detail);
+    GNg::GN_VkRenderQueueShutdown();
+}
+
 } // namespace
 
 void RunBindingChecks() {
@@ -442,6 +532,14 @@ void RunBindingChecks() {
     reportMultiPass();
     reportBlend();
     reportOutline();
+}
+
+void RunShadowCascadeCheck() {
+    if(!EngineReady()) {
+        ReportSkip("layer.shadow.cascades", "GN_Vk not initialized");
+        return;
+    }
+    reportShadowCascades();
 }
 
 } // namespace GpuCheck
