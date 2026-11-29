@@ -314,3 +314,112 @@ TEST_CASE(jointDeterministicRepeat) {
               a->aRot.w == b->aRot.w);
     }
 }
+
+// P1.7 twist：绕锥轴扭转角（A 静态单位姿态、局部轴 Y，B 纯绕 Y 自转时 twist=2·atan2(qy,qw)）。
+namespace {
+float twistOfY(const sRIGID_BODY &b) { return 2.0f * atan2f(b.aRot.y, b.aRot.w); }
+} // namespace
+
+// twist 限角：正向自转超出限角被钳回（膝盖/肘不能无限拧）。
+TEST_CASE(jointTwistLimitClampsPositive) {
+    cPHYSICS_WORLD world;
+    world.SetGravity(GNg::sVEC3{0.0f, 0.0f, 0.0f});
+    const uint32_t handleA = world.AddBody(
+        MakeBoxBody(eBODY_STATIC, GNg::sVEC3{0.0f, 0.0f, 0.0f}, GNg::sVEC3{0.5f, 0.5f, 0.5f}, 0.0f));
+    const uint32_t handleB = world.AddBody(
+        MakeBoxBody(eBODY_DYNAMIC, GNg::sVEC3{0.0f, 1.0f, 0.0f}, GNg::sVEC3{0.5f, 0.5f, 0.5f}, 1.0f));
+    sJOINT_DESC desc = makeJointDesc(eJOINT_CONE_LIMIT, handleA, handleB);
+    desc.aLocalAnchorA = GNg::sVEC3{0.0f, 1.0f, 0.0f};
+    desc.aLocalAnchorB = GNg::sVEC3{0.0f, 0.0f, 0.0f};
+    desc.aConeAngle = 1.5707963f; // 90°：swing 宽松，隔离 twist
+    desc.aTwistLimit = 0.3f; // ≈17°
+    CHECK(world.AddJoint(desc) != cPHYSICS_WORLD::INVALID_HANDLE);
+
+    world.GetBody(handleB)->aAngVel.y = 2.0f;
+    world.WakeBody(handleB);
+    for(int i = 0; i < 120; ++i) world.Step(kDt);
+    const sRIGID_BODY *b = world.GetBody(handleB);
+    CHECK(b != 0);
+    if(!b) return;
+    const float twist = twistOfY(*b);
+    CHECK(twist < 0.3f + 0.1f); // 钳在限角附近（不会自由转到 >1 rad）
+    CHECK(twist > 0.0f); // 确实正向转了
+    CHECK(std::fabs(b->aAngVel.y) < 0.5f); // 角速度被约束消去
+}
+
+// twist 限角：负向自转对称钳回。
+TEST_CASE(jointTwistLimitClampsNegative) {
+    cPHYSICS_WORLD world;
+    world.SetGravity(GNg::sVEC3{0.0f, 0.0f, 0.0f});
+    const uint32_t handleA = world.AddBody(
+        MakeBoxBody(eBODY_STATIC, GNg::sVEC3{0.0f, 0.0f, 0.0f}, GNg::sVEC3{0.5f, 0.5f, 0.5f}, 0.0f));
+    const uint32_t handleB = world.AddBody(
+        MakeBoxBody(eBODY_DYNAMIC, GNg::sVEC3{0.0f, 1.0f, 0.0f}, GNg::sVEC3{0.5f, 0.5f, 0.5f}, 1.0f));
+    sJOINT_DESC desc = makeJointDesc(eJOINT_CONE_LIMIT, handleA, handleB);
+    desc.aLocalAnchorA = GNg::sVEC3{0.0f, 1.0f, 0.0f};
+    desc.aLocalAnchorB = GNg::sVEC3{0.0f, 0.0f, 0.0f};
+    desc.aConeAngle = 1.5707963f;
+    desc.aTwistLimit = 0.3f;
+    CHECK(world.AddJoint(desc) != cPHYSICS_WORLD::INVALID_HANDLE);
+
+    world.GetBody(handleB)->aAngVel.y = -2.0f;
+    world.WakeBody(handleB);
+    for(int i = 0; i < 120; ++i) world.Step(kDt);
+    const sRIGID_BODY *b = world.GetBody(handleB);
+    CHECK(b != 0);
+    if(!b) return;
+    const float twist = twistOfY(*b);
+    CHECK(twist > -0.3f - 0.1f);
+    CHECK(twist < 0.0f);
+    CHECK(std::fabs(b->aAngVel.y) < 0.5f);
+}
+
+// twist 限内自由：限角 1.0 rad，小幅自转 0.25 rad 不触发约束。
+TEST_CASE(jointTwistLimitAllowsInsideLimit) {
+    cPHYSICS_WORLD world;
+    world.SetGravity(GNg::sVEC3{0.0f, 0.0f, 0.0f});
+    const uint32_t handleA = world.AddBody(
+        MakeBoxBody(eBODY_STATIC, GNg::sVEC3{0.0f, 0.0f, 0.0f}, GNg::sVEC3{0.5f, 0.5f, 0.5f}, 0.0f));
+    const uint32_t handleB = world.AddBody(
+        MakeBoxBody(eBODY_DYNAMIC, GNg::sVEC3{0.0f, 1.0f, 0.0f}, GNg::sVEC3{0.5f, 0.5f, 0.5f}, 1.0f));
+    sJOINT_DESC desc = makeJointDesc(eJOINT_CONE_LIMIT, handleA, handleB);
+    desc.aLocalAnchorA = GNg::sVEC3{0.0f, 1.0f, 0.0f};
+    desc.aLocalAnchorB = GNg::sVEC3{0.0f, 0.0f, 0.0f};
+    desc.aConeAngle = 1.5707963f;
+    desc.aTwistLimit = 1.0f; // ≈57°
+    CHECK(world.AddJoint(desc) != cPHYSICS_WORLD::INVALID_HANDLE);
+
+    world.GetBody(handleB)->aAngVel.y = 0.5f;
+    world.WakeBody(handleB);
+    for(int i = 0; i < 30; ++i) world.Step(kDt); // 0.5s ⇒ twist≈0.25 < 1.0
+    const sRIGID_BODY *b = world.GetBody(handleB);
+    CHECK(b != 0);
+    if(!b) return;
+    CHECK(std::fabs(b->aAngVel.y - 0.5f) < 0.1f); // 限内角速度未被消去
+    CHECK(std::fabs(twistOfY(*b)) < 1.0f);
+}
+
+// 默认 twistLimit=π：不限扭转（既有锥限行为不变，自转自由）。
+TEST_CASE(jointTwistDefaultUnlimited) {
+    cPHYSICS_WORLD world;
+    world.SetGravity(GNg::sVEC3{0.0f, 0.0f, 0.0f});
+    const uint32_t handleA = world.AddBody(
+        MakeBoxBody(eBODY_STATIC, GNg::sVEC3{0.0f, 0.0f, 0.0f}, GNg::sVEC3{0.5f, 0.5f, 0.5f}, 0.0f));
+    const uint32_t handleB = world.AddBody(
+        MakeBoxBody(eBODY_DYNAMIC, GNg::sVEC3{0.0f, 1.0f, 0.0f}, GNg::sVEC3{0.5f, 0.5f, 0.5f}, 1.0f));
+    sJOINT_DESC desc = makeJointDesc(eJOINT_CONE_LIMIT, handleA, handleB);
+    desc.aLocalAnchorA = GNg::sVEC3{0.0f, 1.0f, 0.0f};
+    desc.aLocalAnchorB = GNg::sVEC3{0.0f, 0.0f, 0.0f};
+    desc.aConeAngle = 1.5707963f;
+    // aTwistLimit 默认 π
+    CHECK(world.AddJoint(desc) != cPHYSICS_WORLD::INVALID_HANDLE);
+
+    world.GetBody(handleB)->aAngVel.y = 2.0f;
+    world.WakeBody(handleB);
+    for(int i = 0; i < 120; ++i) world.Step(kDt);
+    const sRIGID_BODY *b = world.GetBody(handleB);
+    CHECK(b != 0);
+    if(!b) return;
+    CHECK(std::fabs(b->aAngVel.y - 2.0f) < 0.5f); // 默认不限：角速度保持
+    CHECK(std::fabs(b->aRot.y) > 0.1f); // 自由转了
+}

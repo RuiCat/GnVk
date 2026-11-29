@@ -346,6 +346,7 @@ uint32_t cPHYSICS_WORLD::AddJoint(const sJOINT_DESC &desc) {
         if(normalizeVec(desc.aLocalAxisB, axisB)) joint.aLocalAxisB = axisB;
     }
     joint.aConeAngle = (desc.aConeAngle > 0.0f) ? desc.aConeAngle : 0.7853981f;
+    joint.aTwistLimit = (desc.aTwistLimit > 0.0f) ? desc.aTwistLimit : 3.14159265f;
     if(desc.aType == eJOINT_DISTANCE && desc.aDistance >= 0.0f) {
         joint.aRestLength = desc.aDistance;
     } else {
@@ -418,6 +419,7 @@ void cPHYSICS_WORLD::buildJoints() {
         constraint.aLocalAxisB = joint.aLocalAxisB;
         constraint.aRestLength = joint.aRestLength;
         constraint.aConeAngle = joint.aConeAngle;
+        constraint.aTwistLimit = joint.aTwistLimit;
         constraint.aMovableA = movableA;
         constraint.aMovableB = movableB;
         aJointConstraints.push_back(constraint);
@@ -427,6 +429,74 @@ void cPHYSICS_WORLD::buildJoints() {
 // ═══════════════════════════════════════════════════════════
 //  求解器（无世界依赖，可单测）
 // ═══════════════════════════════════════════════════════════
+
+// P1.7 twist：绕锥轴的相对扭转角（swing-twist 分解）。以 A 的局部轴垂直参考向量经
+// swing（axisA→axisB 最短弧）旋转后，与 B 的参考向量在垂直 axisB 平面内的有向夹角即扭转。
+// 参考向量由固定局部轴经 perpendicularAxes 确定性导出；扭转零位 = 两参考向量 swing 后对齐。
+bool computeTwist(const sJOINT_CONSTRAINT &joint, float &twistOut, GNg::sVEC3 &axisOut) {
+    const sRIGID_BODY *a = joint.aBodyA;
+    const sRIGID_BODY *b = joint.aBodyB;
+    GNg::sVEC3 axisA, axisB;
+    if(!normalizeVec(rotateVec(a->aRot, joint.aLocalAxisA), axisA)) return false;
+    if(!normalizeVec(rotateVec(b->aRot, joint.aLocalAxisB), axisB)) return false;
+    GNg::sVEC3 perpA, perpA2, perpB, perpB2;
+    perpendicularAxes(joint.aLocalAxisA, perpA, perpA2);
+    perpendicularAxes(joint.aLocalAxisB, perpB, perpB2);
+    const GNg::sVEC3 refA = rotateVec(a->aRot, perpA);
+    const GNg::sVEC3 refB = rotateVec(b->aRot, perpB);
+    const float d = dotVec(axisA, axisB);
+    GNg::sQUAT swing;
+    if(d < -0.999999f) { // 反平行：绕任一垂直轴 180°
+        GNg::sVEC3 perp;
+        perpendicularAxes(axisA, perp, perpA2);
+        swing = GNg::sQUAT(perp.x, perp.y, perp.z, 0.0f);
+    } else {
+        const GNg::sVEC3 c = crossVec(axisA, axisB);
+        swing = GNg::sQUAT(c.x, c.y, c.z, 1.0f + d);
+    }
+    GNg::QuatNormalize(&swing, &swing);
+    const GNg::sVEC3 refAswing = rotateVec(swing, refA);
+    GNg::sVEC3 pA = subVec(refAswing, scaleVec(axisB, dotVec(refAswing, axisB)));
+    GNg::sVEC3 pB = subVec(refB, scaleVec(axisB, dotVec(refB, axisB)));
+    if(!normalizeVec(pA, pA) || !normalizeVec(pB, pB)) return false;
+    twistOut = atan2f(dotVec(crossVec(pA, pB), axisB), dotVec(pA, pB));
+    axisOut = axisB;
+    return true;
+}
+
+// 扭转限角速度行：|twist| 超出 aTwistLimit 时沿 axisB 施加角冲量收回（Baumgarte 偏置）。
+void solveTwistLimitAngularVelocity(sJOINT_CONSTRAINT &joint, float dt) {
+    if(joint.aTwistLimit >= 3.14159265f) return; // π=不限（默认，既有行为不变）
+    float twist;
+    GNg::sVEC3 axis;
+    if(!computeTwist(joint, twist, axis)) return;
+    float excess = 0.0f;
+    if(twist > joint.aTwistLimit) excess = twist - joint.aTwistLimit;
+    else if(twist < -joint.aTwistLimit) excess = twist + joint.aTwistLimit;
+    else return; // 限内：自由
+    sRIGID_BODY *a = joint.aBodyA;
+    sRIGID_BODY *b = joint.aBodyB;
+    const float mass = angularEffectiveMass(a, joint.aMovableA, b, joint.aMovableB, axis);
+    if(mass <= kJointMinMass) return;
+    const GNg::sVEC3 relative = subVec(b->aAngVel, a->aAngVel);
+    const float bias = kJointBeta / dt * excess;
+    const float impulse = -(dotVec(relative, axis) + bias) / mass;
+    applyAngularImpulse(a, joint.aMovableA, scaleVec(axis, -impulse));
+    applyAngularImpulse(b, joint.aMovableB, scaleVec(axis, impulse));
+}
+
+// 扭转限位置修正：超出限角时按超出量绕 axisB 旋转两端。
+void correctTwistLimitError(sJOINT_CONSTRAINT &joint, float factor) {
+    if(joint.aTwistLimit >= 3.14159265f) return;
+    float twist;
+    GNg::sVEC3 axis;
+    if(!computeTwist(joint, twist, axis)) return;
+    float excess = 0.0f;
+    if(twist > joint.aTwistLimit) excess = twist - joint.aTwistLimit;
+    else if(twist < -joint.aTwistLimit) excess = twist + joint.aTwistLimit;
+    else return;
+    correctAngularError(joint, scaleVec(axis, excess), factor);
+}
 
 void solveJointVelocities(sJOINT_CONSTRAINT *joints, uint32_t count, float dt, uint32_t iterations) {
     if(joints == 0 || count == 0 || iterations == 0 || !(dt > 0.0f)) return;
@@ -458,6 +528,7 @@ void solveJointVelocities(sJOINT_CONSTRAINT *joints, uint32_t count, float dt, u
                     solveHingeAngularVelocity(joint, dt);
                 } else if(joint.aType == eJOINT_CONE_LIMIT) {
                     solveConeLimitAngularVelocity(joint, dt);
+                    solveTwistLimitAngularVelocity(joint, dt);
                 } else {
                     solveFixedAngularVelocity(joint, dt);
                 }
@@ -495,6 +566,7 @@ void solveJointPositions(sJOINT_CONSTRAINT *joints, uint32_t count, uint32_t ite
                     correctAngularError(joint, error, kJointPositionFactor);
                 } else if(joint.aType == eJOINT_CONE_LIMIT) {
                     correctConeLimitError(joint, kJointPositionFactor);
+                    correctTwistLimitError(joint, kJointPositionFactor);
                 } else {
                     const GNg::sVEC3 error = orientationError(*joint.aBodyA, *joint.aBodyB);
                     correctAngularError(joint, error, kJointPositionFactor);

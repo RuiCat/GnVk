@@ -2,6 +2,22 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — C6 布娃娃关节 twist 绕轴限制补齐
+
+REMAINING_GAPS C6「twist 绕轴限制仍开放」补齐。锥限关节 `eJOINT_CONE_LIMIT` 此前只约束
+两轴夹角（swing），绕轴扭转（twist）自由；新增 `aTwistLimit`（弧度，± 对称限角）：
+
+- **swing-twist 分解**（`computeTwist`）：以 A 局部轴的垂直参考向量（`perpendicularAxes`
+  确定性导出）经 swing 最短弧（axisA→axisB）旋转后，与 B 参考向量在垂直 axisB 平面内的
+  有向夹角即扭转；反平行退化绕任一垂直轴 180°。
+- **速度行 + 位置修正**（`solveTwistLimitAngularVelocity`/`correctTwistLimitError`）：|twist|
+  超出限角时沿 axisB 施加角冲量收回（Baumgarte 偏置），与锥限同口径。
+- **默认 π=不限**：`sJOINT_DESC`/`sJOINT_CONSTRAINT`/`sJOINT` 三结构加字段，默认
+  3.14159265 ⇒ 既有锥限/布娃娃行为逐位不变（`ragdollConeLimitsBuildAndStayStable` 仍过）。
+
+**验收**：4 新单测（正/负向钳回 ±0.3 rad、限内 0.25 rad 自由、默认 π 自转保持）；
+单测 **1015/0**（+4）、gpuCheck **163/0/0**、doc-check/spv-check 绿。
+
 ## 2026-11-30 — 双轨清理收官（canonical 唯一 PBR/蒙皮）+ 天空视频回归修复
 
 **双轨清理 A/B/C/D 全部完成**（详见 [DUAL_TRACK_CLEANUP_PLAN.md](DUAL_TRACK_CLEANUP_PLAN.md)）：
