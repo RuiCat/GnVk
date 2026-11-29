@@ -25,6 +25,7 @@
 #include "gpuCheckFog.h"
 #include "gpuCheckLight.h"
 #include "gpuCheckPrecipitation.h"
+#include "gpuCheckSky.h"
 #include "gpuCheckDecal.h"
 #include "gpuCheckReport.h"
 #include "gpuCheckEntity.h"
@@ -145,6 +146,7 @@ int main() {
     GpuCheck::RunLightChecks(); // 光照系统端到端：改光源 → 像素跟着变
     GpuCheck::RunCubeShadowChecks(); // B2：点光/聚光 cube shadow
     GpuCheck::RunPrecipitationChecks();
+    GpuCheck::RunSkyChecks(); // B9：天空管线（昼夜/夜空/极光）
     GpuCheck::RunDecalChecks();
     GpuCheck::RunBindingChecks(); // P2b：canonical 绑定表 GPU 布局
     GpuCheck::RunShaderChecks(); // P5：外部 SPIR-V 加载/热重载

@@ -38,7 +38,7 @@
 | B7 | ~~多光源 cube shadow 选灯~~ | ✅ 2026-11-25 完成：**层号按注册顺序固定分配**（`assignCubeShadowLayers`，与相机无关）+ 评分选灯 `pickCubeShadowLights`（排名只用于选谁，不当层号）。曾经的「轮转」做法已删除——它会让影子随视角闪进闪出 | — | 已完成 |
 | B5 | `sMATERIAL::aEmissive` 已打通 ✅ | 2026-11-25 完成 | — | 已完成 |
 | B8 | ~~多层渲染管线 GPU 全路径（P4–P6）~~ | ✅ 2026-11-29 落地：`vkRenderQueue`（`GN_VkFlushLayer`/`FlushShadowLayer`/`FlushGBufferLayer`/`FlushMixedLayer`）+ `vkBindingLayoutGpu` + `vkShaderProgramGpu`（热重载）+ `vkSkinCanonical`（蒙皮 set2，与 legacy 逐位一致）；gpuCheck `layer.*`/`shader.*`/`path.deferred.mixed`/`skin.canonical.*`（INTEGRATION_PLAN P1.1–P1.3 ✅） | 双轨清理 ✅ 已完成（A 功能对等 / B 接引擎 / C 蒙皮收敛 / D 删 legacy，见 `DUAL_TRACK_CLEANUP_PLAN.md`）：canonical 成唯一 PBR/蒙皮路径，legacy `GN_VkDraw3DPBR`/`GN_VkDraw3DSkinned`/`Ssbo` + `gn3d_pbr`/`gn3d_skinned` 着色器删除（-5781 行）；Blinn-Phong `GN_VkDraw3D` 保留。gpuCheck 159/0、单测 1011/0 | [已完成] |
-| B9 | ~~天空管线 v2（昼夜/星空/月/极光/天气夜耦合）~~ | ✅ 2026-11-29 完成：`skyClock`/`starCatalog`(BSC5 V≤5.0)/`skyEnvironment` 快照 + `vkNightSky` 星图 cubemap + `skyNight.glsl`；IBL 重烘挂 PreFrame；`make skyShowcaseVideo` 出 720p×810 帧 mp4 | gpuCheck 天空站点（sky.night/stars/moon/aurora）未加，可选 | 已完成 |
+| B9 | ~~天空管线 v2（昼夜/星空/月/极光/天气夜耦合）~~ | ✅ 2026-11-29 完成：`skyClock`/`starCatalog`(BSC5 V≤5.0)/`skyEnvironment` 快照 + `vkNightSky` 星图 cubemap + `skyNight.glsl`；IBL 重烘挂 PreFrame；`make skyShowcaseVideo` 出 720p×810 帧 mp4 | gpuCheck 天空站点 ✅ 已加（`gpuCheckSky.cpp`：sky.day/night/aurora/auroraDelta；auroraDelta 极光开=121681 绿像素/关=0，隔离极光贡献防压暗回归）；站点末尾恢复默认曝光/夜空/雾避免污染后续 | 已完成 |
 
 ## C. 场景 / 物理 / 角色
 

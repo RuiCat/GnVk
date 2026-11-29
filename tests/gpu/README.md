@@ -89,6 +89,10 @@ VK_ICD_FILENAMES="$PWD/.local/probes/lvp_icd.json" make gpuCheck
 | P11-S5 | `precipitation.pixels` | 中心粒子（size=0.5、alpha=1、纯红）使中心像素 r > 0.25 |
 | P11-S5 | `precipitation.perspective` | 真实透视相机（lookAt + 60° fov）下原点粒子落在画面中心且为红（验证真实 viewProj 路径） |
 | P11-S5 | `precipitation.overGeometry` | 先画不透明 PBR 四边形（z=0.5）、再画更近的粒子（z=0.2）⇒ 中心变红（证明半透明降水不会被深度测试剔掉） |
+| B9 天空 | `sky.day` | 正午晴天仰视天空盒，上半天空非黑像素 > 50%（大气 LUT 天空基色） |
+| B9 天空 | `sky.night` | 极夜（67°N，2026-01-03 21:00 UTC）aurora=0，上半天空星/气辉非黑 > 1%（夜空层启用） |
+| B9 天空 | `sky.aurora` | 极夜 aurora=0.8 + 开环夜曝光，绿主导极光像素 > 2%（帘幕可见，实测 ~59%） |
+| B9 天空 | `sky.auroraDelta` | 同场景极光开/关绿像素增量 > 2%（开=121681/关=0，隔离极光贡献，防压暗回归）；站点末尾恢复默认曝光/夜空/雾 |
 | P11-S6b | `decal.outsidePass` | 3D pass 外调用 `GN_VkDrawDecals` 返回 false |
 | P11-S6b | `decal.empty` | `aCount=0` / `aItems=nullptr` 各跑一帧均返回 false |
 | P11-S6b | `decal.draw` | 64 条贴花（水渍/溅射环混合）在 3D pass 内提交成功 |
@@ -166,8 +170,8 @@ VK_ICD_FILENAMES="$PWD/.local/probes/lvp_icd.json" make gpuCheck
 | 项 | 数值 |
 |----|------|
 | 单元测试用例 | **1011**（95 个文件）|
-| gpuCheck 文件 | 23 |
-| gpuCheck 实跑 | `pass=159 fail=0 skip=0` |
+| gpuCheck 文件 | 24 |
+| gpuCheck 实跑 | `pass=163 fail=0 skip=0` |
 | 单测实跑 | `1011 cases, 0 failed, 0 assertions failed` |
 | src 源文件 | 204 个 .cpp |
 | src 总行数 | 101634 |

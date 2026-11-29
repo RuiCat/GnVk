@@ -24,7 +24,13 @@
   `smoothstep(0.5,0.9,nightVis)` 淡出回开环夜曝光。极光帧亮绿 0→128656/maxG251 恢复；暮光地面
   纯白 0%/平均 138（`0dd16e1` 地面过曝修复保留）。
 
-**验收**：gpuCheck **159/0/0**、单测 **1011/0**、spv-check 3 头、doc-check 绿；imoScene/mmdViewer
+**B9 天空 gpuCheck 站点补齐**（`gpuCheckSky.cpp`，REMAINING_GAPS B9「天空站点未加」）：
+复用 skyShowcase 同源 setup（天文+天气+大气+夜空 UBO+开环曝光）离屏绘天空盒回读——
+`sky.day`（正午天空非黑）/`sky.night`（极夜星/气辉非黑）/`sky.aurora`（极光绿帘幕 121681 像素）/
+`sky.auroraDelta`（极光开=121681/关=0，隔离极光贡献，引擎侧极光压暗回归守卫）。站点末尾恢复
+默认曝光/夜空/雾/天空/bloom，避免夜曝光 EV≈7 污染后续 decal/layer/shader 站点。
+
+**验收**：gpuCheck **163/0/0**（+4 天空站点）、单测 **1011/0**、spv-check 3 头、doc-check 绿；imoScene/mmdViewer
 编译通过；`skyShowcase` 重出 720p×810 帧 mp4（昼夜+雨雪云+极光全正常）。
 
 **已知边界**：Blinn-Phong 非 PBR 路径保留（decal/调试）；canonical 动态环境重烘经
