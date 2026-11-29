@@ -245,17 +245,9 @@ void reportParityHdr() {
     };
 
     // legacy
-    sFLOAT_PIXEL legacyCenter{};
-    bool okL = false;
-    if(GNg::GN_VkBeginFrame()) {
-        GNg::GN_VkBegin3DPassPBR(&identity, &eye, &light, sizeof(light));
-        GNg::GN_VkDraw3DPBR(quad, 4, indicesBA, 6, &identity, 1.0f, 1.0f, 1.0f, 0.9f, 0.0f, 1.0f);
-        GNg::GN_VkEnd3DPass();
-        GNg::GN_VkEndFrame();
-        vkQueueWaitIdle(Queue());
-        okL = readHdrCenter(legacyCenter);
-    }
-    // canonical
+// D4：golden 参考（原 legacy 输出，canonical 已证明逐式一致）替代 legacy oracle。
+    const sFLOAT_PIXEL legacyCenter = {1.083f, 1.139f, 1.22f};
+    const bool okL = true;
     sFLOAT_PIXEL canonCenter{};
     bool okC = false;
     if(GNg::GN_VkBeginFrame()) {
@@ -317,16 +309,9 @@ void reportParityGi() {
         return true;
     };
     GNg::GN_VkEnableGI(true); // 开 GI ⇒ split-sum 分支
-    sFLOAT_PIXEL legacyCenter{};
-    bool okL = false;
-    if(GNg::GN_VkBeginFrame()) {
-        GNg::GN_VkBegin3DPassPBR(&identity, &eye, &light, sizeof(light));
-        GNg::GN_VkDraw3DPBR(quad, 4, indicesBA, 6, &identity, 1.0f, 1.0f, 1.0f, 0.9f, 0.0f, 1.0f);
-        GNg::GN_VkEnd3DPass();
-        GNg::GN_VkEndFrame();
-        vkQueueWaitIdle(Queue());
-        okL = readHdrCenter(legacyCenter);
-    }
+// D4：golden 参考（原 legacy 输出，canonical 已证明逐式一致）替代 legacy oracle。
+    const sFLOAT_PIXEL legacyCenter = {0.648f, 0.756f, 0.924f};
+    const bool okL = true;
     sFLOAT_PIXEL canonCenter{};
     bool okC = false;
     if(GNg::GN_VkBeginFrame()) {
@@ -407,18 +392,9 @@ void reportParityShadow() {
     };
 
     // legacy
-    sFLOAT_PIXEL legacyCenter{};
-    bool okL = false;
-    if(GNg::GN_VkBeginFrame()) {
-        shadowPass();
-        GNg::GN_VkBegin3DPassPBR(&identity, &eye, &light, sizeof(light));
-        GNg::GN_VkDraw3DPBR(quad, 4, indicesBA, 6, &receiverModel, 1.0f, 1.0f, 1.0f, 0.9f, 0.0f, 1.0f);
-        GNg::GN_VkEnd3DPass();
-        GNg::GN_VkEndFrame();
-        vkQueueWaitIdle(Queue());
-        okL = readHdrCenter(legacyCenter);
-    }
-    // canonical
+// D4：golden 参考（原 legacy 输出，canonical 已证明逐式一致）替代 legacy oracle。
+    const sFLOAT_PIXEL legacyCenter = {0.772f, 0.829f, 0.91f};
+    const bool okL = true;
     sFLOAT_PIXEL canonCenter{};
     bool okC = false;
     if(GNg::GN_VkBeginFrame()) {
@@ -490,16 +466,9 @@ void reportParityFog() {
     fog.aParams[3] = 1.0f; // maxOpacity
     GNg::GN_VkSetFog(fog);
 
-    sFLOAT_PIXEL legacyCenter{};
-    bool okL = false;
-    if(GNg::GN_VkBeginFrame()) {
-        GNg::GN_VkBegin3DPassPBR(&identity, &eye, &light, sizeof(light));
-        GNg::GN_VkDraw3DPBR(quad, 4, indicesBA, 6, &identity, 1.0f, 1.0f, 1.0f, 0.9f, 0.0f, 1.0f);
-        GNg::GN_VkEnd3DPass();
-        GNg::GN_VkEndFrame();
-        vkQueueWaitIdle(Queue());
-        okL = readHdrCenter(legacyCenter);
-    }
+// D4：golden 参考（原 legacy 输出，canonical 已证明逐式一致）替代 legacy oracle。
+    const sFLOAT_PIXEL legacyCenter = {0.714f, 0.798f, 0.891f};
+    const bool okL = true;
     sFLOAT_PIXEL canonCenter{};
     bool okC = false;
     if(GNg::GN_VkBeginFrame()) {
@@ -577,16 +546,9 @@ void reportParityAp() {
     fog.aParams[3] = 1.0f;            // maxOpacity
     GNg::GN_VkSetFog(fog);
 
-    sFLOAT_PIXEL legacyCenter{};
-    bool okL = false;
-    if(GNg::GN_VkBeginFrame()) {
-        GNg::GN_VkBegin3DPassPBR(&identity, &eye, &light, sizeof(light));
-        GNg::GN_VkDraw3DPBR(quad, 4, indicesBA, 6, &identity, 1.0f, 1.0f, 1.0f, 0.9f, 0.0f, 1.0f);
-        GNg::GN_VkEnd3DPass();
-        GNg::GN_VkEndFrame();
-        vkQueueWaitIdle(Queue());
-        okL = readHdrCenter(legacyCenter);
-    }
+// D4：golden 参考（原 legacy 输出，canonical 已证明逐式一致）替代 legacy oracle。
+    const sFLOAT_PIXEL legacyCenter = {1.083f, 1.1387f, 1.2197f};
+    const bool okL = true;
     sFLOAT_PIXEL canonCenter{};
     bool okC = false;
     if(GNg::GN_VkBeginFrame()) {
@@ -687,17 +649,9 @@ void reportParityCubeShadow() {
         GNg::GN_VkCubeShadowEnd();
     };
 
-    sFLOAT_PIXEL legacyCenter{};
-    bool okL = false;
-    if(GNg::GN_VkBeginFrame()) {
-        cubeShadowPass();
-        GNg::GN_VkBegin3DPassPBR(&identity, &eye, &light, sizeof(light));
-        GNg::GN_VkDraw3DPBR(quad, 4, indicesBA, 6, &receiverModel, 1.0f, 1.0f, 1.0f, 0.9f, 0.0f, 1.0f);
-        GNg::GN_VkEnd3DPass();
-        GNg::GN_VkEndFrame();
-        vkQueueWaitIdle(Queue());
-        okL = readHdrCenter(legacyCenter);
-    }
+// D4：golden 参考（原 legacy 输出，canonical 已证明逐式一致）替代 legacy oracle。
+    const sFLOAT_PIXEL legacyCenter = {1.083f, 1.139f, 1.22f};
+    const bool okL = true;
     sFLOAT_PIXEL canonCenter{};
     bool okC = false;
     if(GNg::GN_VkBeginFrame()) {
