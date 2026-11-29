@@ -32,13 +32,9 @@ const VkDeviceSize kIndexArenaBytes = 16 * 1024;
 
 GN3d::sVK_BINDING_LAYOUTS s_layouts;
 GN3d::sVK_BINDING_PIPELINE_LAYOUTS s_pipeLayouts;
-// 每程序两条管线变体：opaque（深度写开/LESS）与 overlay（深度写关/LEQUAL，透明/描边层用）。
-struct sPROG_RUNTIME {
-    VkPipeline aOpaque;
-    VkPipeline aOverlay;
-};
-sPROG_RUNTIME s_rtLayer = {VK_NULL_HANDLE, VK_NULL_HANDLE};
-sPROG_RUNTIME s_rtLayerAlt = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+// 每程序两条管线变体（sLAYER_RUNTIME 见 vkRenderQueue.h）：opaque + overlay。
+sLAYER_RUNTIME s_rtLayer = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+sLAYER_RUNTIME s_rtLayerAlt = {VK_NULL_HANDLE, VK_NULL_HANDLE};
 std::vector<uint32_t> s_vertSpv, s_fragSpv, s_altFragSpv;
 
 GN3d::sSHADER_PROGRAM s_progLayer;
@@ -90,7 +86,7 @@ GN3d::sPIPELINE_DESC makeQueuePipelineDesc(const std::vector<uint32_t> &frag, bo
 
 // 用真实 SPIR-V 填一个支持 FORWARD_OPAQUE|FORWARD_ALPHA 的程序描述。
 void fillProgramDesc(GN3d::sSHADER_PROGRAM &prog, const char *name, uint32_t id,
-                     const std::vector<uint32_t> &frag, sPROG_RUNTIME *runtime) {
+                     const std::vector<uint32_t> &frag, sLAYER_RUNTIME *runtime) {
     std::memset(&prog, 0, sizeof(prog));
     prog.aId = id;
     prog.aRuntime = runtime;
@@ -275,8 +271,8 @@ void GN_VkRenderQueueShutdown() {
         GN3d::DestroyCanonicalPipelineLayouts(GN_Vk.device, s_pipeLayouts);
         GN3d::DestroyCanonicalBindingLayouts(GN_Vk.device, s_layouts);
     }
-    s_rtLayer = sPROG_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE};
-    s_rtLayerAlt = sPROG_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE};
+    s_rtLayer = sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE};
+    s_rtLayerAlt = sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE};
     s_progLayer.aRuntime = nullptr;
     s_progLayerAlt.aRuntime = nullptr;
     s_vertSpv.clear();
@@ -311,7 +307,7 @@ uint32_t GN_VkFlushLayer(const GN3d::sRENDER_QUEUE &queue, GN3d::eRENDER_LAYER l
         const GN3d::sRENDER_ITEM &item = items[i];
         const GN3d::sSHADER_PROGRAM *prog =
             item.aLayerProgram[layer] ? item.aLayerProgram[layer] : item.aMaterial->aProgram;
-        const sPROG_RUNTIME *runtime = (const sPROG_RUNTIME *)prog->aRuntime;
+        const sLAYER_RUNTIME *runtime = (const sLAYER_RUNTIME *)prog->aRuntime;
         if(!runtime) continue;
         // 不透明层（阴影/G-Buffer/前向不透明）用深度写开变体；其余（描边/透明/效果）用
         // 深度写关 + LEQUAL 变体，使共面叠层能画在不透明物体之上（§3.2 层状态表）。

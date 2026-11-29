@@ -14,6 +14,7 @@
 #include "gpuCheckParticle.h"
 #include "gpuCheckBatch.h"
 #include "gpuCheckBinding.h"
+#include "gpuCheckShader.h"
 #include "gpuCheckCloth.h"
 #include "gpuCheckSkinSsbo.h"
 #include "gpuCheckLod.h"
@@ -140,6 +141,7 @@ int main() {
     GpuCheck::RunPrecipitationChecks();
     GpuCheck::RunDecalChecks();
     GpuCheck::RunBindingChecks(); // P2b：canonical 绑定表 GPU 布局
+    GpuCheck::RunShaderChecks(); // P5：外部 SPIR-V 加载/热重载
 
     // 描述符改写体检（VUID-vkUpdateDescriptorSets-None-03047）：渲染通道内改写
     // 已绑定的规范集必须为 0 次。total>0 同时证明守卫确实被走到（不是恒为 0 的空壳）。
