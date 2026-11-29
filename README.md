@@ -32,10 +32,10 @@
 |----|------|
 | 单元测试用例 | **1011**（95 个文件）|
 | gpuCheck 文件 | 21 |
-| gpuCheck 实跑 | `pass=149 fail=0 skip=0` |
+| gpuCheck 实跑 | `pass=150 fail=0 skip=0` |
 | 单测实跑 | `1011 cases, 0 failed, 0 assertions failed` |
 | src 源文件 | 205 个 .cpp |
-| src 总行数 | 106503 |
+| src 总行数 | 106505 |
 | 编译产物着色器 | 59 个 .spv |
 
 <!-- AUTO-STATS:END -->

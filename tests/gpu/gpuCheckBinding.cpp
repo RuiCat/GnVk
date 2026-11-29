@@ -689,6 +689,104 @@ void reportDeferredMixed() {
 
 } // namespace
 
+// P4 描边宽度参数化：外扩系数走材质 aCustom[0].x → push override0.x。scale 1.4 时 NDC 0.8
+// 处仍是背景（外扩壳 [-0.7,0.7] 未及）；scale 2.2 处该点落在黑边框内（[-1.1,1.1]）。
+void reportOutlineWidth() {
+    if(!GNg::GN_VkRenderQueueInit()) {
+        ReportFail("layer.outline.width", "GN_VkRenderQueueInit failed");
+        return;
+    }
+    GN3d::sSHADER_LOAD_DESC desc;
+    std::memset(&desc, 0, sizeof(desc));
+    desc.aName = "gn.outline.width";
+    desc.aVertexFormat = GN3d::eVF_STATIC;
+    desc.aLayoutVersion = GN3d::kBindingLayoutVersion;
+    desc.aEntryCount = 1;
+    desc.aEntries[0].aLayer = GN3d::eLAYER_OUTLINE;
+    desc.aEntries[0].aVertPath = "assets/shaders/gn3d_outline.vert.spv";
+    desc.aEntries[0].aFragPath = "assets/shaders/gn3d_layer.frag.spv";
+    desc.aEntries[0].aPushConstantSize = 80;
+    char err[160] = {0};
+    if(!GN3d::LoadShaderProgramGpu(desc, err, sizeof(err))) {
+        ReportFail("layer.outline.width", err);
+        return;
+    }
+    const GN3d::sSHADER_PROGRAM *outlineProg = GN3d::FindShaderProgramGpu("gn.outline.width");
+
+    const float verts[12] = {-0.5f, -0.5f, 0.0f, 0.5f, -0.5f, 0.0f,
+                             0.5f, 0.5f, 0.0f, -0.5f, 0.5f, 0.0f};
+    const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+
+    GN3d::sMATERIAL_INSTANCE greenMat{};
+    greenMat.aProgram = GNg::GN_VkLayerProgram();
+    greenMat.aUbo.aAlbedo[1] = 1.0f;
+    greenMat.aUbo.aAlbedo[3] = 1.0f;
+    GN3d::sMATERIAL_INSTANCE blackMat{};
+    blackMat.aProgram = outlineProg;
+    blackMat.aUbo.aAlbedo[3] = 1.0f;
+
+    GN3d::sRENDER_ITEM bodyItem{};
+    bodyItem.aVertices = verts;
+    bodyItem.aVertexCount = 4;
+    bodyItem.aIndices = indices;
+    bodyItem.aIndexCount = 6;
+    bodyItem.aModelMatrix = identity;
+    bodyItem.aMaterial = &greenMat;
+    bodyItem.aLayerMask = 1u << (uint32_t)GN3d::eLAYER_FORWARD_OPAQUE;
+    GN3d::sRENDER_ITEM outlineItem{};
+    outlineItem = bodyItem;
+    outlineItem.aMaterial = &blackMat;
+    outlineItem.aLayerMask = 1u << (uint32_t)GN3d::eLAYER_OUTLINE;
+
+    GN3d::sRENDER_QUEUE queue;
+    GN3d::resetRenderQueue(&queue);
+    char reason[128];
+    if(!GN3d::submitRenderItem(&queue, bodyItem, reason, sizeof(reason)) ||
+       !GN3d::submitRenderItem(&queue, outlineItem, reason, sizeof(reason))) {
+        ReportFail("layer.outline.width", reason);
+        return;
+    }
+    const int width = (int)Extent().width, height = (int)Extent().height;
+    const float scales[2] = {1.4f, 2.2f};
+    sFLOAT_PIXEL sample[2];
+    for(int mode = 0; mode < 2; ++mode) {
+        blackMat.aUbo.aCustom[0][0] = scales[mode]; // 外扩系数
+        if(!GNg::GN_VkBeginFrame()) {
+            ReportFail("layer.outline.width", "GN_VkBeginFrame failed");
+            return;
+        }
+        GNg::GN_VkBegin3DPass(&identity, &eye, 0, 0);
+        GNg::GN_VkFlushLayer(queue, GN3d::eLAYER_FORWARD_OPAQUE, identity);
+        GNg::GN_VkFlushLayer(queue, GN3d::eLAYER_OUTLINE, identity);
+        GNg::GN_VkEnd3DPass();
+        GNg::GN_VkEndFrame();
+        vkQueueWaitIdle(Queue());
+        std::vector<uint8_t> pixels;
+        if(!ReadSwapchain(0, 0, width, height, pixels)) {
+            ReportFail("layer.outline.width", "swapchain readback failed");
+            return;
+        }
+        sample[mode] = SampleSwapchain(pixels, width, (int)(0.9f * (float)width), height / 2);
+    }
+    char detail[224];
+    std::snprintf(detail, sizeof(detail),
+                  "scale1.4=%.2f,%.2f,%.2f (exp bg 0.05,0.05,0.10) scale2.2=%.2f,%.2f,%.2f (exp 0,0,0)",
+                  sample[0].r, sample[0].g, sample[0].b, sample[1].r, sample[1].g, sample[1].b);
+    const bool narrowBg = std::fabs(sample[0].r - 0.05f) <= kColorTol &&
+                          std::fabs(sample[0].g - 0.05f) <= kColorTol &&
+                          std::fabs(sample[0].b - 0.10f) <= kColorTol;
+    const bool wideBlack = std::fabs(sample[1].r) <= kColorTol &&
+                           std::fabs(sample[1].g) <= kColorTol && std::fabs(sample[1].b) <= kColorTol;
+    if(narrowBg && wideBlack) ReportPass("layer.outline.width", detail);
+    else ReportFail("layer.outline.width", detail);
+    GN3d::UnloadShaderProgramGpu("gn.outline.width");
+    GN3d::ShutdownShaderProgramsGpu();
+    GNg::GN_VkRenderQueueShutdown();
+}
+
 // P6 v1 边界消除：完整 VkVertex3D（stride 44）几何项与 vec3（stride 0）项前向渲染逐像素一致。
 // 前向 canonical 管线统一 stride 44；vec3 项上传时展开（补法线 +Z/切线 +X），完整项直接拷贝。
 void reportFullVertex() {
@@ -794,6 +892,7 @@ void RunBindingChecks() {
     reportMultiPass();
     reportBlend();
     reportOutline();
+    reportOutlineWidth();
     reportGBuffer();
     reportDeferredMixed();
     reportFullVertex();

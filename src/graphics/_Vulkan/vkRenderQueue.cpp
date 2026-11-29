@@ -506,6 +506,8 @@ uint32_t GN_VkFlushLayer(const GN3d::sRENDER_QUEUE &queue, GN3d::eRENDER_LAYER l
 
         sQUEUE_PUSH push{};
         std::memcpy(push.aModel, item.aModelMatrix.m, 64);
+        // override0.x = 描边外扩系数（材质 aCustom[0].x）；其余程序忽略。<=0 时 shader 回退 1.4。
+        push.aOverride[0] = item.aMaterial->aUbo.aCustom[0][0];
         const VkDescriptorSet sets[2] = {s_sceneSet, s_materialSet[slot]};
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s_pipeLayouts.aStatic, 0, 2,
