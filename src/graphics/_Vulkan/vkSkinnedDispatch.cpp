@@ -38,6 +38,18 @@ bool GN_VkDrawSkinnedAuto(const sSKINNED_DRAW_DESC &desc) {
     if(palette.empty()) return false;
 
     const uint32_t jointCount = (uint32_t)palette.size();
+    // Phase C：canonical 分支统一走 SSBO（无 128 上限），仍受 SSBO 容量（4096）约束。
+    if(GN_Vk.useCanonicalSkin) {
+        if(jointCount > GN3d::SKIN_SSBO_MAX_JOINTS) {
+            GN_Vk.lastSkinnedPath = GN3d::eSKIN_PATH_NONE;
+            return false;
+        }
+        GN_Vk.lastSkinnedPath = GN3d::eSKIN_PATH_SSBO;
+        return GN_VkDraw3DSkinnedCanonical(desc.aVertices, desc.aVertexCount, desc.aIndices,
+                                           desc.aIndexCount, palette.data(), jointCount,
+                                           desc.aModelMatrix, desc.aColor[0], desc.aColor[1],
+                                           desc.aColor[2]);
+    }
     const GN3d::eSKIN_PALETTE_PATH path = GN3d::selectSkinPalettePath(jointCount);
     GN_Vk.lastSkinnedPath = path;
     if(path == GN3d::eSKIN_PATH_NONE) {

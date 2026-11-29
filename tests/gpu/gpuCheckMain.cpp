@@ -20,6 +20,7 @@
 #include "gpuCheckSkinCanonical.h"
 #include "gpuCheckLayerPbr.h"
 #include "gpuCheckEngineCanonical.h"
+#include "gpuCheckSkinAuto.h"
 #include "gpuCheckLod.h"
 #include "gpuCheckFog.h"
 #include "gpuCheckLight.h"
@@ -140,6 +141,7 @@ int main() {
     GpuCheck::RunSkinCanonicalChecks();
     GpuCheck::RunLayerPbrChecks();
     GpuCheck::RunEngineCanonicalChecks();
+    GpuCheck::RunSkinAutoChecks();
     GpuCheck::RunBatchChecks();
     GpuCheck::RunLodChecks();
     GpuCheck::RunFogChecks();

@@ -341,6 +341,9 @@ struct GN_VkContext {
         bool ssgiTemporalEnabled = false;
         // Phase B：引擎 PBR 默认路径走 canonical（GN_VkLayerDrawPBRImg）；false=legacy GN_VkDraw3DPBR。
         bool useCanonicalPbr = false;
+        // Phase C：蒙皮分流走 canonical（GN_VkDraw3DSkinnedCanonical，SSBO 无 128 上限）；
+        // false=legacy UBO/SSBO 分流。
+        bool useCanonicalSkin = false;
         VkImage probeImages[9];
         VkDeviceMemory probeMemories[9];
         VkImageView probeViews[9];

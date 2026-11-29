@@ -97,10 +97,11 @@
 - B8 示例（imoScene）flag=1 可渲染、无 validation 错误；视觉验收留 Phase 2 真机。
 - **门槛**：B4/B5 是多 mesh 引擎化的硬前提；单 mesh parity（A2 已验）不等于引擎多 draw 正确。
 
-### Phase C — 蒙皮分流收敛
-- C1：`GN_VkDrawSkinnedAuto` 增 canonical 分支（set2），UBO/SSBO 统一走 `GN_VkDraw3DSkinnedCanonical`（骨 SSBO 已无 128 上限，UBO 路径可废）。
-- C2：gpuCheck `skin.autoCanonical`：关节数 1/128/200/4096 分流正确 + 与 legacy parity。
-- **验收**：蒙皮动画帧两轨逐位一致；`skin.ssbo.*` 无回归。
+### Phase C — 蒙皮分流收敛 ✅ 已完成（2026-11-29）
+- C1：`GN_Vk.useCanonicalSkin` flag（默认 false）；`GN_VkDrawSkinnedAuto` canonical 分支统一走 `GN_VkDraw3DSkinnedCanonical`（SSBO，无 128 上限，仍受 4096 容量约束），`lastSkinnedPath=eSKIN_PATH_SSBO`。
+- C2：gpuCheck `skin.autoCanonical`：关节数 1/128/200/4096 分流正确（legacy ≤128→UBO 否则 SSBO；canonical 恒 SSBO）+ 整帧 swapchain parity **worst=0**。`skin.ssbo.*`/`skin.canonical.*` 无回归。
+- **踩坑**：2 关节立方体在 N=1 时 joint1 越界，UBO 清零未用槽 vs SSBO 读未初始化致病态分歧（d178）→ 测试改单关节 quad（joint0 权重 1，任意 N 有效）。
+- **遗留**：UBO 路径（`GN_VkDraw3DSkinned`）flag=0 仍保留；Phase D 默认翻转后可废。
 
 ### Phase D — 移除 legacy（canonical 成为唯一默认后）
 - D1：默认 flag 翻转为 canonical；保留 flag 一个版本周期作回退。
