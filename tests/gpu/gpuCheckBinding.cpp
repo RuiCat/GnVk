@@ -10,6 +10,7 @@
 #include "vkBindingLayout.h"
 #include "vkBindingLayoutGpu.h"
 #include "vkLayerDraw.h"
+#include "vkRenderQueue.h"
 
 #include "gpuCheckBinding.h"
 #include "gpuCheckReport.h"
@@ -167,6 +168,90 @@ void reportMultiShader() {
     GNg::GN_VkLayerDrawShutdown();
 }
 
+// P4：同一物体进两层（FORWARD_OPAQUE + FORWARD_ALPHA），逐层程序覆盖，两趟各用不同程序。
+// 帧 1 只 flush 不透明层 → 绿；帧 2 flush 两层（透明层用 alt 品红覆盖）→ 品红。
+void reportMultiPass() {
+    if(!GNg::GN_VkRenderQueueInit()) {
+        ReportFail("layer.multiPass.order", "GN_VkRenderQueueInit failed");
+        return;
+    }
+    const float verts[12] = {-0.5f, -0.5f, 0.0f, 0.5f, -0.5f, 0.0f,
+                             0.5f, 0.5f, 0.0f, -0.5f, 0.5f, 0.0f};
+    const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+
+    GN3d::sMATERIAL_INSTANCE greenMat{};
+    greenMat.aProgram = GNg::GN_VkLayerProgram();
+    greenMat.aUbo.aAlbedo[0] = 0.0f;
+    greenMat.aUbo.aAlbedo[1] = 1.0f;
+    greenMat.aUbo.aAlbedo[2] = 0.0f;
+    greenMat.aUbo.aAlbedo[3] = 1.0f;
+
+    GN3d::sRENDER_ITEM item{};
+    item.aVertices = verts;
+    item.aVertexCount = 4;
+    item.aIndices = indices;
+    item.aIndexCount = 6;
+    item.aModelMatrix = identity;
+    item.aMaterial = &greenMat;
+    item.aLayerMask = (1u << (uint32_t)GN3d::eLAYER_FORWARD_OPAQUE) |
+                      (1u << (uint32_t)GN3d::eLAYER_FORWARD_ALPHA);
+    item.aLayerProgram[GN3d::eLAYER_FORWARD_OPAQUE] = GNg::GN_VkLayerProgram();
+    item.aLayerProgram[GN3d::eLAYER_FORWARD_ALPHA] = GNg::GN_VkLayerAltProgram();
+
+    GN3d::sRENDER_QUEUE queue;
+    GN3d::resetRenderQueue(&queue);
+    char reason[128];
+    if(!GN3d::submitRenderItem(&queue, item, reason, sizeof(reason))) {
+        ReportFail("layer.multiPass.order", reason);
+        return;
+    }
+    // 同一项必须同时出现在两层（层掩码解析 + 逐层入口存在）。
+    const uint32_t opaqueCount = GN3d::countRenderLayer(&queue, GN3d::eLAYER_FORWARD_OPAQUE);
+    const uint32_t alphaCount = GN3d::countRenderLayer(&queue, GN3d::eLAYER_FORWARD_ALPHA);
+
+    const int width = (int)Extent().width, height = (int)Extent().height;
+    float frame1[3] = {0, 0, 0}, frame2[3] = {0, 0, 0};
+    uint32_t drawnOpaque = 0, drawnAlpha = 0;
+    for(int frame = 0; frame < 2; ++frame) {
+        if(!GNg::GN_VkBeginFrame()) {
+            ReportFail("layer.multiPass.order", "GN_VkBeginFrame failed");
+            return;
+        }
+        GNg::GN_VkBegin3DPass(&identity, &eye, 0, 0);
+        drawnOpaque = GNg::GN_VkFlushLayer(queue, GN3d::eLAYER_FORWARD_OPAQUE, identity);
+        if(frame == 1)
+            drawnAlpha = GNg::GN_VkFlushLayer(queue, GN3d::eLAYER_FORWARD_ALPHA, identity);
+        GNg::GN_VkEnd3DPass();
+        GNg::GN_VkEndFrame();
+        vkQueueWaitIdle(Queue());
+        std::vector<uint8_t> pixels;
+        if(!ReadSwapchain(0, 0, width, height, pixels)) {
+            ReportFail("layer.multiPass.order", "swapchain readback failed");
+            return;
+        }
+        const sFLOAT_PIXEL c = SampleSwapchain(pixels, width, width / 2, height / 2);
+        float *dst = frame == 0 ? frame1 : frame2;
+        dst[0] = c.r; dst[1] = c.g; dst[2] = c.b;
+    }
+    char detail[256];
+    std::snprintf(detail, sizeof(detail),
+                  "counts opaque=%u alpha=%u drawn=%u/%u f1=%.2f,%.2f,%.2f (exp 0,1,0) "
+                  "f2=%.2f,%.2f,%.2f (exp 1,0,1)",
+                  opaqueCount, alphaCount, drawnOpaque, drawnAlpha, frame1[0], frame1[1], frame1[2],
+                  frame2[0], frame2[1], frame2[2]);
+    const bool countsOk = opaqueCount == 1 && alphaCount == 1 && drawnOpaque == 1 && drawnAlpha == 1;
+    const bool f1Green = std::fabs(frame1[0]) <= kColorTol && std::fabs(frame1[1] - 1.0f) <= kColorTol &&
+                         std::fabs(frame1[2]) <= kColorTol;
+    const bool f2Magenta = std::fabs(frame2[0] - 1.0f) <= kColorTol && std::fabs(frame2[1]) <= kColorTol &&
+                           std::fabs(frame2[2] - 1.0f) <= kColorTol;
+    if(countsOk && f1Green && f2Magenta) ReportPass("layer.multiPass.order", detail);
+    else ReportFail("layer.multiPass.order", detail);
+    GNg::GN_VkRenderQueueShutdown();
+}
+
 } // namespace
 
 void RunBindingChecks() {
@@ -179,6 +264,7 @@ void RunBindingChecks() {
     reportPipelineLayouts();
     reportLayerCanonical();
     reportMultiShader();
+    reportMultiPass();
 }
 
 } // namespace GpuCheck

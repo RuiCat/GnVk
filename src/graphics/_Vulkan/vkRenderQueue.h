@@ -1,0 +1,30 @@
+#pragma once
+#ifndef _GN_VK_RENDER_QUEUE_H_
+#define _GN_VK_RENDER_QUEUE_H_
+// ╔══════════════════════════════════════════════════════════╗
+// ║  GN_mini — 多层管线 GPU 层队列执行器（P4 地基）           ║
+// ╚══════════════════════════════════════════════════════════╝
+//
+// 把 CPU 层队列（GN_RenderQueue：层掩码解析 + 层内排序）接到 GPU：逐项按解析出的
+// 程序（item.aLayerProgram[layer] → material.aProgram）走 canonical 绑定路径绘制。
+// 这是「同一物体多层多趟、逐层不同着色器」（R3）的执行核心。增量路径，不改现有
+// GN_VkDraw3D*。v1 只支持静态 vec3 位置几何 + gn.layer / gn.layer.alt 两个内置程序。
+#include "GN_3Dmath.h"
+#include "GN_RenderQueue.h"
+
+namespace GNg {
+
+// 在当前 3D pass 内执行某层：收集 queue 中该层可绘项（层内排序），逐项绘制。
+// 返回实际绘制项数；未初始化/pass 外/未就绪返回 0。flush 不消费队列（可多层重复 flush）。
+uint32_t GN_VkFlushLayer(const GN3d::sRENDER_QUEUE &queue, GN3d::eRENDER_LAYER layer,
+                         const sMAT44 &viewProj);
+// 显式初始化（建管线/程序对象/缓冲）；成功返回 true。首次 flush 也会自动初始化。
+bool GN_VkRenderQueueInit();
+// 两个内置程序对象（aRuntime 持 VkPipeline）；供构造 sMATERIAL_INSTANCE/sRENDER_ITEM。
+const GN3d::sSHADER_PROGRAM *GN_VkLayerProgram();    // gn.layer：输出 albedo
+const GN3d::sSHADER_PROGRAM *GN_VkLayerAltProgram(); // gn.layer.alt：固定品红
+// 释放执行器自有资源（管线归 aPipelineCache）。可重复调用。
+void GN_VkRenderQueueShutdown();
+
+} // namespace GNg
+#endif // _GN_VK_RENDER_QUEUE_H_

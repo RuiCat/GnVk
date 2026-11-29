@@ -1,0 +1,354 @@
+// vkRenderQueue.cpp — 多层管线 GPU 层队列执行器（P4 地基）。
+//
+// 把 CPU 层队列接到 GPU：collectRenderLayer 做层掩码解析 + 层内排序，本执行器逐项
+// 按解析出的程序（item.aLayerProgram[layer] → material.aProgram）走 canonical 路径绘制。
+// 程序对象的 aRuntime 持有 VkPipeline；aDesc.aEntries 指向真实 .spv（供 CPU 校验/解析）。
+//
+// v1 边界（登记，后续砖扩展）：
+//   * 只支持静态 vec3 位置几何（location0）+ gn.layer / gn.layer.alt 两个内置程序；
+//   * 每程序一条管线（前向不透明/透明共用，透明层的混合状态变体留后续）；
+//   * 几何用帧内 bump 上传（每 flush 重置偏移），材质 UBO 用环形槽避免连续 draw 覆盖。
+#include <GN.h>
+#include "GN_Vk.h"
+#include "vkInternal.h"
+#include "vkRenderQueue.h"
+#include "vkBindingLayoutGpu.h"
+
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+namespace GNg {
+namespace {
+
+struct alignas(16) sQUEUE_PUSH {
+    float aModel[16];
+    float aOverride[4];
+};
+
+const uint32_t kMaterialSlots = 8;
+const VkDeviceSize kVertexArenaBytes = 64 * 1024;
+const VkDeviceSize kIndexArenaBytes = 16 * 1024;
+
+GN3d::sVK_BINDING_LAYOUTS s_layouts;
+GN3d::sVK_BINDING_PIPELINE_LAYOUTS s_pipeLayouts;
+// 每程序两条管线变体：opaque（深度写开/LESS）与 overlay（深度写关/LEQUAL，透明/描边层用）。
+struct sPROG_RUNTIME {
+    VkPipeline aOpaque;
+    VkPipeline aOverlay;
+};
+sPROG_RUNTIME s_rtLayer = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+sPROG_RUNTIME s_rtLayerAlt = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+std::vector<uint32_t> s_vertSpv, s_fragSpv, s_altFragSpv;
+
+GN3d::sSHADER_PROGRAM s_progLayer;
+GN3d::sSHADER_PROGRAM s_progLayerAlt;
+
+VkBuffer s_sceneUBO = VK_NULL_HANDLE;
+VkDeviceMemory s_sceneMem = VK_NULL_HANDLE;
+VkBuffer s_materialUBO[kMaterialSlots] = {};
+VkDeviceMemory s_materialMem[kMaterialSlots] = {};
+VkBuffer s_vertexArena = VK_NULL_HANDLE, s_indexArena = VK_NULL_HANDLE;
+VkDeviceMemory s_vertexMem = VK_NULL_HANDLE, s_indexMem = VK_NULL_HANDLE;
+VkDescriptorSet s_sceneSet = VK_NULL_HANDLE;
+VkDescriptorSet s_materialSet[kMaterialSlots] = {};
+uint32_t s_materialCursor = 0;
+bool s_ready = false;
+
+GN3d::sPIPELINE_DESC makeQueuePipelineDesc(const std::vector<uint32_t> &frag, bool depthWrite,
+                                           VkCompareOp compare) {
+    GN3d::sPIPELINE_DESC desc;
+    desc.aKind = GN3d::ePIPE_GRAPHICS;
+    desc.aVertSpv = s_vertSpv.data();
+    desc.aVertSize = s_vertSpv.size() * sizeof(uint32_t);
+    desc.aFragSpv = frag.data();
+    desc.aFragSize = frag.size() * sizeof(uint32_t);
+    desc.aVertexLayout.Clear();
+    desc.aVertexLayout.Add(0, 0, VK_FORMAT_R32G32B32_SFLOAT);
+    desc.aVertexLayout.aStride = 12;
+    desc.aRenderPass = GN_Vk.renderPass3D;
+    desc.aSubpass = 0;
+    desc.aLayout = s_pipeLayouts.aStatic;
+    desc.aDepthTest = true;
+    desc.aDepthWrite = depthWrite;
+    desc.aDepthCompare = compare;
+    desc.aDepthStencil = true;
+    desc.aCullBack = false;
+    desc.aFrontFace = VK_FRONT_FACE_CLOCKWISE;
+    desc.aBlend = GN3d::eBLEND_NONE;
+    desc.aTopology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    desc.aSamples = GN_Vk.msaaSamples;
+    desc.aColorAttachmentCount = 1;
+    desc.aDynamicViewport = false;
+    desc.aDynamicScissor = false;
+    desc.aViewport = VkViewport{0.0f, 0.0f, (float)GN_Vk.swapchainExtent.width,
+                                (float)GN_Vk.swapchainExtent.height, 0.0f, 1.0f};
+    desc.aScissor = VkRect2D{{0, 0}, GN_Vk.swapchainExtent};
+    desc.aCustomBlend = false;
+    return desc;
+}
+
+// 用真实 SPIR-V 填一个支持 FORWARD_OPAQUE|FORWARD_ALPHA 的程序描述。
+void fillProgramDesc(GN3d::sSHADER_PROGRAM &prog, const char *name, uint32_t id,
+                     const std::vector<uint32_t> &frag, sPROG_RUNTIME *runtime) {
+    std::memset(&prog, 0, sizeof(prog));
+    prog.aId = id;
+    prog.aRuntime = runtime;
+    GN3d::sSHADER_PROGRAM_DESC &d = prog.aDesc;
+    d.aName = name;
+    d.aLayerMask = (1u << (uint32_t)GN3d::eLAYER_FORWARD_OPAQUE) |
+                   (1u << (uint32_t)GN3d::eLAYER_FORWARD_ALPHA);
+    d.aFlags = 0;
+    d.aVertexFormat = GN3d::eVF_STATIC;
+    d.aSkinData = GN3d::eSKIN_NONE;
+    d.aLayoutVersion = GN3d::kBindingLayoutVersion;
+    for(uint32_t layer = 0; layer < (uint32_t)GN3d::eLAYER_COUNT; ++layer) {
+        GN3d::sSHADER_ENTRY &e = d.aEntries[layer];
+        e.aBlend = e.aDepthTest = e.aDepthWrite = e.aCullBack = e.aTopology = -1;
+        if(layer == (uint32_t)GN3d::eLAYER_FORWARD_OPAQUE ||
+           layer == (uint32_t)GN3d::eLAYER_FORWARD_ALPHA) {
+            e.aVertSpv = s_vertSpv.data();
+            e.aVertSize = (uint32_t)(s_vertSpv.size() * sizeof(uint32_t));
+            e.aFragSpv = frag.data();
+            e.aFragSize = (uint32_t)(frag.size() * sizeof(uint32_t));
+            e.aPushConstantSize = 80; // mat4 + vec4
+        }
+    }
+}
+
+bool createQueueBuffers() {
+    CreateBuf(64, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+              s_sceneUBO, s_sceneMem);
+    if(!s_sceneUBO) return false;
+    for(uint32_t i = 0; i < kMaterialSlots; ++i) {
+        CreateBuf(256, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                  s_materialUBO[i], s_materialMem[i]);
+        if(!s_materialUBO[i]) return false;
+    }
+    CreateBuf(kVertexArenaBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+              s_vertexArena, s_vertexMem);
+    CreateBuf(kIndexArenaBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+              s_indexArena, s_indexMem);
+    return s_vertexArena && s_indexArena;
+}
+
+bool createQueueSets() {
+    const uint32_t setCount = 1u + kMaterialSlots;
+    VkDescriptorSetLayout setLayouts[1 + kMaterialSlots];
+    setLayouts[0] = s_layouts.aScene;
+    for(uint32_t i = 0; i < kMaterialSlots; ++i) setLayouts[1 + i] = s_layouts.aMaterial;
+    VkDescriptorSet sets[1 + kMaterialSlots] = {};
+    VkDescriptorSetAllocateInfo alloc{};
+    alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    alloc.descriptorPool = GN_Vk.descriptorPool;
+    alloc.descriptorSetCount = setCount;
+    alloc.pSetLayouts = setLayouts;
+    if(vkAllocateDescriptorSets(GN_Vk.device, &alloc, sets) != VK_SUCCESS) return false;
+    s_sceneSet = sets[0];
+    for(uint32_t i = 0; i < kMaterialSlots; ++i) s_materialSet[i] = sets[1 + i];
+
+    VkDescriptorBufferInfo sceneInfo{};
+    sceneInfo.buffer = s_sceneUBO;
+    sceneInfo.range = 64;
+    VkWriteDescriptorSet w{};
+    w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w.dstSet = s_sceneSet;
+    w.dstBinding = 0;
+    w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    w.descriptorCount = 1;
+    w.pBufferInfo = &sceneInfo;
+    vkUpdateDescriptorSets(GN_Vk.device, 1, &w, 0, nullptr);
+    for(uint32_t i = 0; i < kMaterialSlots; ++i) {
+        VkDescriptorBufferInfo mi{};
+        mi.buffer = s_materialUBO[i];
+        mi.range = 256;
+        VkWriteDescriptorSet mw{};
+        mw.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        mw.dstSet = s_materialSet[i];
+        mw.dstBinding = 0;
+        mw.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        mw.descriptorCount = 1;
+        mw.pBufferInfo = &mi;
+        vkUpdateDescriptorSets(GN_Vk.device, 1, &mw, 0, nullptr);
+    }
+    return true;
+}
+
+bool ensureQueueReady() {
+    if(s_ready) return true;
+    if(!GN_Vk.initialized) return false;
+    if(!GN3d::CreateCanonicalBindingLayouts(GN_Vk.device, s_layouts)) return false;
+    if(!GN3d::CreateCanonicalPipelineLayouts(GN_Vk.device, s_layouts, s_pipeLayouts)) {
+        GN3d::DestroyCanonicalBindingLayouts(GN_Vk.device, s_layouts);
+        return false;
+    }
+    s_vertSpv = LoadSPIRVFile("assets/shaders/gn3d_layer.vert.spv");
+    s_fragSpv = LoadSPIRVFile("assets/shaders/gn3d_layer.frag.spv");
+    s_altFragSpv = LoadSPIRVFile("assets/shaders/gn3d_layer_alt.frag.spv");
+    if(s_vertSpv.empty() || s_fragSpv.empty() || s_altFragSpv.empty()) {
+        GN_VkRenderQueueShutdown();
+        return false;
+    }
+    s_rtLayer.aOpaque = GN_Vk.aPipelineCache.GetOrCreate(
+        makeQueuePipelineDesc(s_fragSpv, true, VK_COMPARE_OP_LESS));
+    s_rtLayer.aOverlay = GN_Vk.aPipelineCache.GetOrCreate(
+        makeQueuePipelineDesc(s_fragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL));
+    s_rtLayerAlt.aOpaque = GN_Vk.aPipelineCache.GetOrCreate(
+        makeQueuePipelineDesc(s_altFragSpv, true, VK_COMPARE_OP_LESS));
+    s_rtLayerAlt.aOverlay = GN_Vk.aPipelineCache.GetOrCreate(
+        makeQueuePipelineDesc(s_altFragSpv, false, VK_COMPARE_OP_LESS_OR_EQUAL));
+    if(!s_rtLayer.aOpaque || !s_rtLayer.aOverlay || !s_rtLayerAlt.aOpaque || !s_rtLayerAlt.aOverlay) {
+        std::fprintf(stderr, "[GN_Vk] 层队列管线创建失败: %s\n", GN_Vk.aPipelineCache.GetLastError());
+        GN_VkRenderQueueShutdown();
+        return false;
+    }
+    fillProgramDesc(s_progLayer, "gn.layer", 0, s_fragSpv, &s_rtLayer);
+    fillProgramDesc(s_progLayerAlt, "gn.layer.alt", 1, s_altFragSpv, &s_rtLayerAlt);
+    if(!createQueueBuffers() || !createQueueSets()) {
+        GN_VkRenderQueueShutdown();
+        return false;
+    }
+    s_ready = true;
+    return true;
+}
+
+void destroyQueueBuffer(VkBuffer &buf, VkDeviceMemory &mem) {
+    if(GN_Vk.device) {
+        if(buf != VK_NULL_HANDLE) vkDestroyBuffer(GN_Vk.device, buf, nullptr);
+        if(mem != VK_NULL_HANDLE) vkFreeMemory(GN_Vk.device, mem, nullptr);
+    }
+    buf = VK_NULL_HANDLE;
+    mem = VK_NULL_HANDLE;
+}
+
+// 把一项几何 bump 上传到 arena，返回顶点/索引偏移；容量不足返回 false。
+bool uploadItem(const GN3d::sRENDER_ITEM &item, VkDeviceSize &vertOffset, VkDeviceSize &idxOffset,
+                VkDeviceSize &vertCursor, VkDeviceSize &idxCursor) {
+    const VkDeviceSize vertBytes = (VkDeviceSize)item.aVertexCount * 12u;
+    const VkDeviceSize idxBytes = (VkDeviceSize)item.aIndexCount * 4u;
+    if(vertCursor + vertBytes > kVertexArenaBytes || idxCursor + idxBytes > kIndexArenaBytes)
+        return false;
+    void *mapped = nullptr;
+    if(vkMapMemory(GN_Vk.device, s_vertexMem, vertCursor, vertBytes, 0, &mapped) != VK_SUCCESS)
+        return false;
+    std::memcpy(mapped, item.aVertices, (size_t)vertBytes);
+    vkUnmapMemory(GN_Vk.device, s_vertexMem);
+    vertOffset = vertCursor;
+    vertCursor += vertBytes;
+    if(idxBytes > 0) {
+        if(vkMapMemory(GN_Vk.device, s_indexMem, idxCursor, idxBytes, 0, &mapped) != VK_SUCCESS)
+            return false;
+        std::memcpy(mapped, item.aIndices, (size_t)idxBytes);
+        vkUnmapMemory(GN_Vk.device, s_indexMem);
+        idxOffset = idxCursor;
+        idxCursor += idxBytes;
+    }
+    return true;
+}
+
+} // namespace
+
+bool GN_VkRenderQueueInit() { return ensureQueueReady(); }
+const GN3d::sSHADER_PROGRAM *GN_VkLayerProgram() { return &s_progLayer; }
+const GN3d::sSHADER_PROGRAM *GN_VkLayerAltProgram() { return &s_progLayerAlt; }
+
+void GN_VkRenderQueueShutdown() {
+    if(GN_Vk.device && GN_Vk.descriptorPool) {
+        if(s_sceneSet != VK_NULL_HANDLE)
+            vkFreeDescriptorSets(GN_Vk.device, GN_Vk.descriptorPool, 1, &s_sceneSet);
+        for(uint32_t i = 0; i < kMaterialSlots; ++i) {
+            if(s_materialSet[i] != VK_NULL_HANDLE)
+                vkFreeDescriptorSets(GN_Vk.device, GN_Vk.descriptorPool, 1, &s_materialSet[i]);
+            s_materialSet[i] = VK_NULL_HANDLE;
+        }
+    }
+    s_sceneSet = VK_NULL_HANDLE;
+    destroyQueueBuffer(s_sceneUBO, s_sceneMem);
+    for(uint32_t i = 0; i < kMaterialSlots; ++i) destroyQueueBuffer(s_materialUBO[i], s_materialMem[i]);
+    destroyQueueBuffer(s_vertexArena, s_vertexMem);
+    destroyQueueBuffer(s_indexArena, s_indexMem);
+    if(GN_Vk.device) {
+        GN3d::DestroyCanonicalPipelineLayouts(GN_Vk.device, s_pipeLayouts);
+        GN3d::DestroyCanonicalBindingLayouts(GN_Vk.device, s_layouts);
+    }
+    s_rtLayer = sPROG_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE};
+    s_rtLayerAlt = sPROG_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE};
+    s_progLayer.aRuntime = nullptr;
+    s_progLayerAlt.aRuntime = nullptr;
+    s_vertSpv.clear();
+    s_fragSpv.clear();
+    s_altFragSpv.clear();
+    s_materialCursor = 0;
+    s_ready = false;
+}
+
+uint32_t GN_VkFlushLayer(const GN3d::sRENDER_QUEUE &queue, GN3d::eRENDER_LAYER layer,
+                         const sMAT44 &viewProj) {
+    if(!GN_Vk.initialized || !GN_Vk.in3DPass) return 0;
+    if(!ensureQueueReady()) return 0;
+
+    GN3d::sRENDER_ITEM items[GN3d::kMaxRenderItems];
+    uint32_t count = 0;
+    char reason[128];
+    if(!GN3d::collectRenderLayer(&queue, layer, viewProj, items, GN3d::kMaxRenderItems, &count,
+                                 reason, sizeof(reason)))
+        return 0;
+    if(count == 0) return 0;
+
+    void *mapped = nullptr;
+    if(vkMapMemory(GN_Vk.device, s_sceneMem, 0, 64, 0, &mapped) != VK_SUCCESS) return 0;
+    std::memcpy(mapped, viewProj.m, 64);
+    vkUnmapMemory(GN_Vk.device, s_sceneMem);
+
+    VkCommandBuffer cb = GN_Vk.commandBuffers[GN_Vk.currentFrame];
+    VkDeviceSize vertCursor = 0, idxCursor = 0;
+    uint32_t drawn = 0;
+    for(uint32_t i = 0; i < count; ++i) {
+        const GN3d::sRENDER_ITEM &item = items[i];
+        const GN3d::sSHADER_PROGRAM *prog =
+            item.aLayerProgram[layer] ? item.aLayerProgram[layer] : item.aMaterial->aProgram;
+        const sPROG_RUNTIME *runtime = (const sPROG_RUNTIME *)prog->aRuntime;
+        if(!runtime) continue;
+        // 不透明层（阴影/G-Buffer/前向不透明）用深度写开变体；其余（描边/透明/效果）用
+        // 深度写关 + LEQUAL 变体，使共面叠层能画在不透明物体之上（§3.2 层状态表）。
+        const bool opaqueLayer = layer == GN3d::eLAYER_SHADOW || layer == GN3d::eLAYER_GBUFFER ||
+                                 layer == GN3d::eLAYER_FORWARD_OPAQUE;
+        VkPipeline pipeline = opaqueLayer ? runtime->aOpaque : runtime->aOverlay;
+        if(pipeline == VK_NULL_HANDLE) continue;
+
+        VkDeviceSize vertOffset = 0, idxOffset = 0;
+        if(!uploadItem(item, vertOffset, idxOffset, vertCursor, idxCursor)) continue;
+
+        const uint32_t slot = s_materialCursor % kMaterialSlots;
+        s_materialCursor = (s_materialCursor + 1u) % kMaterialSlots;
+        if(vkMapMemory(GN_Vk.device, s_materialMem[slot], 0, 256, 0, &mapped) != VK_SUCCESS)
+            continue;
+        std::memcpy(mapped, &item.aMaterial->aUbo, 256);
+        vkUnmapMemory(GN_Vk.device, s_materialMem[slot]);
+
+        sQUEUE_PUSH push{};
+        std::memcpy(push.aModel, item.aModelMatrix.m, 64);
+        const VkDescriptorSet sets[2] = {s_sceneSet, s_materialSet[slot]};
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s_pipeLayouts.aStatic, 0, 2,
+                                sets, 0, nullptr);
+        vkCmdPushConstants(cb, s_pipeLayouts.aStatic,
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                           sizeof(push), &push);
+        vkCmdBindVertexBuffers(cb, 0, 1, &s_vertexArena, &vertOffset);
+        if(item.aIndexCount > 0) {
+            vkCmdBindIndexBuffer(cb, s_indexArena, idxOffset, VK_INDEX_TYPE_UINT32);
+            vkCmdDrawIndexed(cb, item.aIndexCount, 1, 0, 0, 0);
+        } else {
+            vkCmdDraw(cb, item.aVertexCount, 1, 0, 0);
+        }
+        ++drawn;
+    }
+    return drawn;
+}
+
+} // namespace GNg
