@@ -177,34 +177,23 @@ void sMESH::DrawPBRLevel(const sMAT44 *modelMatrix, uint32_t level, bool forceBl
             indexCount = lod.aIndexCount;
         }
     }
-    // Phase B：feature flag 选 canonical（GN_VkLayerDrawPBRPass）或 legacy（GN_VkDraw3DPBR）。
-    if(GNg::GN_Vk.useCanonicalPbr) {
-        GN3d::sMATERIAL_UBO mat;
-        std::memset(&mat, 0, sizeof(mat));
-        mat.aAlbedo[0] = dr;
-        mat.aAlbedo[1] = dg;
-        mat.aAlbedo[2] = db;
-        mat.aAlbedo[3] = alphaCutoff;
-        mat.aPbr[0] = rough;
-        mat.aPbr[1] = metal;
-        mat.aPbr[2] = ao;
-        mat.aPbr[3] = opacity;
-        mat.aEmissive[0] = emissiveR;
-        mat.aEmissive[1] = emissiveG;
-        mat.aEmissive[2] = emissiveB;
-        mat.aEmissive[3] = emissiveIntensity;
-        GNg::GN_VkLayerDrawPBRPass(*modelMatrix, mat, albTex, nrmTex, blend, vertices, vertexCount,
-                                   indices, indexCount);
-        return;
-    }
-    GNg::GN_VkDraw3DPBR(vertices, vertexCount,
-                        indices, indexCount,
-                        modelMatrix,
-                        dr, dg, db,
-                        rough, metal, ao,
-                        albTex, nrmTex,
-                        alphaCutoff, blend,
-                        emissiveR, emissiveG, emissiveB, emissiveIntensity, opacity);
+    // D5：canonical 唯一 PBR 路径（legacy GN_VkDraw3DPBR 已移除）。
+    GN3d::sMATERIAL_UBO mat;
+    std::memset(&mat, 0, sizeof(mat));
+    mat.aAlbedo[0] = dr;
+    mat.aAlbedo[1] = dg;
+    mat.aAlbedo[2] = db;
+    mat.aAlbedo[3] = alphaCutoff;
+    mat.aPbr[0] = rough;
+    mat.aPbr[1] = metal;
+    mat.aPbr[2] = ao;
+    mat.aPbr[3] = opacity;
+    mat.aEmissive[0] = emissiveR;
+    mat.aEmissive[1] = emissiveG;
+    mat.aEmissive[2] = emissiveB;
+    mat.aEmissive[3] = emissiveIntensity;
+    GNg::GN_VkLayerDrawPBRPass(*modelMatrix, mat, albTex, nrmTex, blend, vertices, vertexCount,
+                               indices, indexCount);
 #else
     (void)modelMatrix;
     (void)level;
