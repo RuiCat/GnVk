@@ -98,7 +98,7 @@ GN3d::sLIGHT_UBO makeLight() {
 
 bool renderScene(GN3d::cMODEL *const *models, uint32_t count, bool canonical,
                  std::vector<float> &outHdr) {
-    GNg::GN_Vk.useCanonicalPbr = canonical;
+    (void)canonical; // D5：canonical 唯一路径
     GNg::sMAT44 identity;
     GNg::Mat44Identity(&identity);
     const GNg::sVEC3 eye = {0.0f, 0.0f, 2.0f};

@@ -25,22 +25,6 @@ void GN_VkEnd3DPass();
 void GN_VkBegin2DPass();
 
 
-// 提交 3D 模型绘制 (PBR 模式: 使用 roughness/metallic/ao, 支持纹理/法线贴图)
-void GN_VkDraw3DPBR(const void *vertices, uint32_t vertexCount,
-                    const uint32_t *indices, uint32_t indexCount,
-                    const sMAT44 *modelMatrix,
-                    float diffuseR, float diffuseG, float diffuseB,
-                    float roughness = 0.5f, float metallic = 0.0f, float ao = 1.0f,
-                    const sIMAGE *albedoTex = nullptr, const sIMAGE *normalTex = nullptr,
-                    float alphaCutoff = 0.0f, bool alphaBlend = false,
-                    // 自发光：RGB = 颜色（线性），intensity = 强度倍率。
-                    // 默认 0 ⇒ 与旧调用点逐位一致（不加参数就是"不发光"）。
-                    float emissiveR = 0.0f, float emissiveG = 0.0f, float emissiveB = 0.0f,
-                    float emissiveIntensity = 0.0f,
-                    // 不透明度（BLEND 玻璃）：写入 pc.albedo.a，着色器 alpha=albedoSample.a*此值。
-                    // 默认 1 ⇒ 旧调用点逐位一致。
-                    float opacity = 1.0f);
-
 // 提交 3D 模型绘制 (Blinn-Phong 模式, 支持纹理)
 void GN_VkDraw3D(const void *vertices, uint32_t vertexCount,
                  const uint32_t *indices, uint32_t indexCount,

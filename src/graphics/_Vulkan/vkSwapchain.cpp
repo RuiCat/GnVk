@@ -244,13 +244,6 @@ void GN_VkResize(int w, int h) {
     } else {
         create3DForwardPipeline(vertSpv, fragSpv);
     }
-    auto pbrVert = LoadSPIRVFile("assets/shaders/gn3d_pbr.vert.spv");
-    auto pbrFrag = LoadSPIRVFile("assets/shaders/gn3d_pbr.frag.spv");
-    if(pbrVert.empty() || pbrFrag.empty()) {
-        fprintf(stderr, "[GN_Vk] 警告: resize 时 PBR 着色器缺失，继续沿用旧管线\n");
-    } else {
-        create3DPbrPipeline(pbrVert, pbrFrag);
-    }
     create3DSkyboxPipeline();
     // task-26：其余固定视口管线（曾遗漏，导致 resize 后包围盒/坐标轴偏移）按新 extent 重建。
     if(!recreateDebugLinesPipeline()) {

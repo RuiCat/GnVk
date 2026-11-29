@@ -17,7 +17,7 @@ VkPipeline pipelineById(int pipeId) {
     case eTEST_PIPE_2D_MULTIPLY: return GN_Vk.pipelineMultiply;
     case eTEST_PIPE_2D_NULL: return GN_Vk.pipelineNull;
     case eTEST_PIPE_3D_FORWARD: return GN_Vk.pipeline3D;
-    case eTEST_PIPE_3D_PBR: return GN_Vk.pipelinePBR;
+    case eTEST_PIPE_3D_PBR: return VK_NULL_HANDLE; // D5：legacy PBR 管线已移除（canonical 自管）
     case eTEST_PIPE_SHADOW: return GN_Vk.shadowPipeline;
     case eTEST_PIPE_COMPOSITE: return GN_Vk.compositePipeline;
     case eTEST_PIPE_SKYBOX: return GN_Vk.skyboxPipeline;

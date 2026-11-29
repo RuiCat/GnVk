@@ -21,7 +21,6 @@ struct sIMAGE;
 // 帧首同步纹理环集（定义在 vk3dForward.cpp / vk3dPasses.cpp），必须在命令缓冲开始录制之前调用。
 // 三条路径（PBR / 前向 Blinn-Phong / G-Buffer）各自维护按纹理组合分配的私有描述符集：
 // 渲染通道内只做绑定，绝不再改写规范集（VUID-vkUpdateDescriptorSets-None-03047）。
-GN_VK_INTERNAL void refreshPBRTextureSets();
 GN_VK_INTERNAL void refreshForwardTextureSets();
 GN_VK_INTERNAL void refreshGBufferTextureSets();
 // 帧首调用：把上帧标记的环集重置真正执行（含 vkFreeDescriptorSets）。

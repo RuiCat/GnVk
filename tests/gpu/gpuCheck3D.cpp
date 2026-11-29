@@ -222,8 +222,8 @@ void RunShadowCheck(const GNg::sMAT44 &identity, const GNg::sMAT44 &model) {
 
 void RunPbrChecks(const GNg::sMAT44 &identity, const GNg::sMAT44 &model,
                   const GNg::sVEC3 &eye, const GN3d::sLIGHT_UBO &light) {
-    if(!Pipe(GNg::eTEST_PIPE_3D_PBR)) {
-        ReportSkip("3d.pbr", "pipelinePBR missing (see pipe.3d.pbr)");
+    if(!EngineReady()) {
+        ReportSkip("3d.pbr", "engine not ready");
         return;
     }
     sQUAD quad;
@@ -352,8 +352,8 @@ void RunDeferredChecks(const GNg::sMAT44 &identity, const GNg::sMAT44 &model,
 
 void RunCompositeCheck(const GNg::sMAT44 &identity, const GNg::sMAT44 &model,
                        const GNg::sVEC3 &eye, const GN3d::sLIGHT_UBO &light) {
-    if(!Pipe(GNg::eTEST_PIPE_COMPOSITE) || !Pipe(GNg::eTEST_PIPE_3D_PBR)) {
-        ReportSkip("3d.composite", "composite/PBR pipeline missing");
+    if(!Pipe(GNg::eTEST_PIPE_COMPOSITE) || !EngineReady()) {
+        ReportSkip("3d.composite", "composite pipeline missing / engine not ready");
         return;
     }
     sQUAD quad;

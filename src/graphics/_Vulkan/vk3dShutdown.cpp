@@ -122,7 +122,6 @@ void GN_VkShutdown3D() {
     GN_VkDecalDestroy();
 
     if(GN_Vk.descriptorSet3D) { GN_Vk.descriptorSet3D = VK_NULL_HANDLE; } // pool freed elsewhere
-    if(GN_Vk.descriptorSetPBR) { GN_Vk.descriptorSetPBR = VK_NULL_HANDLE; }
     // 三套纹理环集缓存里的句柄随描述符池一起失效，必须清掉，否则下次 init 会
     // 拿着悬垂句柄去比对/绑定（旧 image view 也已销毁）。
     resetTextureSetCaches();
@@ -141,18 +140,6 @@ void GN_VkShutdown3D() {
     if(GN_Vk.lightMemory3D) {
         vkFreeMemory(GN_Vk.device, GN_Vk.lightMemory3D, 0);
         GN_Vk.lightMemory3D = VK_NULL_HANDLE;
-    }
-    // PBR 管线由 cPIPELINE_CACHE 持有，统一在 GN_VkShutdown 的 Release 中销毁
-    if(GN_Vk.pipelinePBR) {
-        GN_Vk.pipelinePBR = VK_NULL_HANDLE;
-    }
-    if(GN_Vk.pipelineLayoutPBR) {
-        vkDestroyPipelineLayout(GN_Vk.device, GN_Vk.pipelineLayoutPBR, 0);
-        GN_Vk.pipelineLayoutPBR = VK_NULL_HANDLE;
-    }
-    if(GN_Vk.descriptorLayoutPBR) {
-        vkDestroyDescriptorSetLayout(GN_Vk.device, GN_Vk.descriptorLayoutPBR, 0);
-        GN_Vk.descriptorLayoutPBR = VK_NULL_HANDLE;
     }
     // Shadow（管线由 cPIPELINE_CACHE 持有）
     if(GN_Vk.shadowPipeline) {

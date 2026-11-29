@@ -33,7 +33,6 @@ uint32_t s_canonicalGen = 1;
 const char *canonicalSetName(VkDescriptorSet set) {
     if(set == VK_NULL_HANDLE) return nullptr;
     if(set == GN_Vk.descriptorSet3D) return "descriptorSet3D";
-    if(set == GN_Vk.descriptorSetPBR) return "descriptorSetPBR";
     if(set == GN_Vk.gBufferDescriptorSet) return "gBufferDescriptorSet";
     if(set == GN_Vk.deferredLightDescriptorSet) return "deferredLightDescriptorSet";
     if(set == GN_Vk.compositeDescriptorSet) return "compositeDescriptorSet";

@@ -259,60 +259,6 @@ void create3DForwardPipeline(const std::vector<uint32_t> &vertSpv,
 }
 
 // PBR 管线（固定视口，resize 时按新 extent 重建）。
-void create3DPbrPipeline(const std::vector<uint32_t> &pbrVert,
-                         const std::vector<uint32_t> &pbrFrag) {
-    if(pbrVert.empty() || pbrFrag.empty() || GN_Vk.renderPass3D == VK_NULL_HANDLE ||
-       GN_Vk.pipelineLayoutPBR == VK_NULL_HANDLE) {
-        return;
-    }
-    GN3d::sVERTEX_LAYOUT layoutPBR;
-    layoutPBR.Add(0, (uint32_t)offsetof(VkVertex3D, px), VK_FORMAT_R32G32B32_SFLOAT);
-    layoutPBR.Add(1, (uint32_t)offsetof(VkVertex3D, nx), VK_FORMAT_R32G32B32_SFLOAT);
-    layoutPBR.Add(2, (uint32_t)offsetof(VkVertex3D, tx), VK_FORMAT_R32G32B32_SFLOAT);
-    layoutPBR.Add(3, (uint32_t)offsetof(VkVertex3D, u), VK_FORMAT_R32G32_SFLOAT);
-    layoutPBR.aStride = (uint32_t)sizeof(VkVertex3D);
-    GN3d::sPIPELINE_DESC descPBR;
-    descPBR.aKind = GN3d::ePIPE_GRAPHICS;
-    descPBR.aVertSpv = pbrVert.data();
-    descPBR.aVertSize = pbrVert.size() * sizeof(uint32_t);
-    descPBR.aFragSpv = pbrFrag.data();
-    descPBR.aFragSize = pbrFrag.size() * sizeof(uint32_t);
-    descPBR.aVertexLayout = layoutPBR;
-    descPBR.aRenderPass = GN_Vk.renderPass3D;
-    descPBR.aSubpass = 0;
-    descPBR.aLayout = GN_Vk.pipelineLayoutPBR;
-    descPBR.aDepthTest = true;
-    descPBR.aDepthWrite = true;
-    descPBR.aDepthCompare = VK_COMPARE_OP_LESS;
-    descPBR.aDepthStencil = true;
-    descPBR.aCullBack = true;
-    descPBR.aFrontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-    descPBR.aBlend = GN3d::eBLEND_NONE;
-    descPBR.aTopology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    descPBR.aSamples = GN_Vk.msaaSamples;
-    descPBR.aColorAttachmentCount = 1;
-    descPBR.aDynamicViewport = false;
-    descPBR.aDynamicScissor = false;
-    descPBR.aViewport = VkViewport{0.0f, 0.0f, (float)GN_Vk.swapchainExtent.width,
-                                   (float)GN_Vk.swapchainExtent.height, 0.0f, 1.0f};
-    descPBR.aScissor = VkRect2D{{0, 0}, GN_Vk.swapchainExtent};
-    descPBR.aCustomBlend = false;
-    GN_Vk.pipelinePBR = GN_Vk.aPipelineCache.GetOrCreate(descPBR);
-    if(!GN_Vk.pipelinePBR) {
-        fprintf(stderr, "[GN_Vk] PBR 管线创建失败: %s\n", GN_Vk.aPipelineCache.GetLastError());
-    }
-
-    // 透明变体（BLEND）：标准 srcAlpha/oneMinusSrcAlpha，深度测试开、写关；双面
-    // （MMD 头发/裙边多为双面）。固定在 create3DPbrPipeline 里一起建，resize 走同一入口重建。
-    GN3d::sPIPELINE_DESC descPBRBlend = descPBR;
-    descPBRBlend.aDepthWrite = false;
-    descPBRBlend.aCullBack = false;
-    descPBRBlend.aBlend = GN3d::eBLEND_ALPHA;
-    GN_Vk.pipelinePBRBlend = GN_Vk.aPipelineCache.GetOrCreate(descPBRBlend);
-    if(!GN_Vk.pipelinePBRBlend) {
-        fprintf(stderr, "[GN_Vk] PBR 混合管线创建失败: %s\n", GN_Vk.aPipelineCache.GetLastError());
-    }
-}
 
 // 天空盒管线（固定视口，resize 时按新 extent 重建；需要 assets 下的 SPIR-V）。
 void create3DSkyboxPipeline() {
@@ -458,92 +404,6 @@ void init3DForward(const std::vector<uint32_t> &vertSpv,
 }
 
 // PBR 管线：描述符布局（含 IBL cubemap）、管线布局与图形管线。
-void init3DPbr(const std::vector<uint32_t> &pbrVert,
-               const std::vector<uint32_t> &pbrFrag) {
-    // ═══════════════════════════════════════════════════════
-    //  PBR 描述符布局 (Binding 5 = skyboxCubemap for IBL)
-    //  G1b：7 = GI UBO（§3.7 冻结槽位），8 = 预滤波环境 cubemap，9 = BRDF LUT
-    // ═══════════════════════════════════════════════════════
-    {
-        VkDescriptorSetLayoutBinding dslb[13] = {};
-        dslb[0].binding = 0;
-        dslb[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        dslb[0].descriptorCount = 1;
-        dslb[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-        dslb[1].binding = 1;
-        dslb[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        dslb[1].descriptorCount = 1;
-        dslb[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        dslb[2].binding = 2;
-        dslb[2].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        dslb[2].descriptorCount = 1;
-        dslb[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        dslb[3].binding = 3;
-        dslb[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        dslb[3].descriptorCount = 1;
-        dslb[3].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        dslb[4].binding = 4;
-        dslb[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        dslb[4].descriptorCount = 1;
-        dslb[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        dslb[5].binding = 5;
-        dslb[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        dslb[5].descriptorCount = 1;
-        dslb[5].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        // P11-S3：binding 6 = 雾 UBO（与 §3.6 冻结槽位表一致）。
-        dslb[6].binding = 6;
-        dslb[6].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        dslb[6].descriptorCount = 1;
-        dslb[6].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        dslb[7].binding = 7;
-        dslb[7].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        dslb[7].descriptorCount = 1;
-        dslb[7].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        dslb[8].binding = 8;
-        dslb[8].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        dslb[8].descriptorCount = 1;
-        dslb[8].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        dslb[9].binding = 9;
-        dslb[9].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        dslb[9].descriptorCount = 1;
-        dslb[9].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        // L4：10/11 = 透射率 / sky-view LUT（与天空管线同一组 LUT）。
-        for(int b = 10; b <= 11; ++b) {
-            dslb[b].binding = (uint32_t)b;
-            dslb[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            dslb[b].descriptorCount = 1;
-            dslb[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        }
-        // B2：binding 12 = 点光/聚光的 cube shadow（samplerCube）。
-        // 为什么新开一个槽位而不是复用 binding 4：4 是 2D array（CSM，方向光）。
-        // cube 与 2D array 是**不同的 image view 类型**，描述符类型上就不能互换。
-        dslb[12].binding = 12;
-        dslb[12].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        dslb[12].descriptorCount = 1;
-        dslb[12].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        VkDescriptorSetLayoutCreateInfo dslci{}; dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        dslci.bindingCount = 13;
-        dslci.pBindings = dslb;
-        vkCreateDescriptorSetLayout(GN_Vk.device, &dslci, 0, &GN_Vk.descriptorLayoutPBR);
-    }
-
-    // ── PBR 管线布局 ─────────────────────────────────
-    {
-        VkPushConstantRange pcr = {};
-        pcr.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-        pcr.offset = 0;
-        pcr.size = sizeof(VkModelPushConstPBR);
-        VkPipelineLayoutCreateInfo plci{}; plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        plci.setLayoutCount = 1;
-        plci.pSetLayouts = &GN_Vk.descriptorLayoutPBR;
-        plci.pushConstantRangeCount = 1;
-        plci.pPushConstantRanges = &pcr;
-        vkCreatePipelineLayout(GN_Vk.device, &plci, 0, &GN_Vk.pipelineLayoutPBR);
-    }
-
-    // ── 加载 PBR 着色器并创建管线（可重入 helper，resize 复用同一路径）────
-    create3DPbrPipeline(pbrVert, pbrFrag);
-}
 
 namespace {
 // L3c：4 级 CSM 的按层 framebuffer 与层视图（阴影图 = 2048²×4 层 D32）。
@@ -1104,8 +964,6 @@ void destroy3DCubeShadow() {
 
 #include "gn3d_vert_spv.h"
 #include "gn3d_frag_spv.h"
-#include "gn3d_pbr_vert_spv.h"
-#include "gn3d_pbr_frag_spv.h"
 #include "gn3d_shadow_vert_spv.h"
 
 // — 渲染通道追踪 —
@@ -1133,14 +991,6 @@ void GN_VkInit3D() {
 
     init3DForward(vertSpv, fragSpv);
 
-    // PBR 着色器加载（含嵌入式回退）
-    auto pbrVert = LoadSPIRVFile("assets/shaders/gn3d_pbr.vert.spv");
-    auto pbrFrag = LoadSPIRVFile("assets/shaders/gn3d_pbr.frag.spv");
-    if(pbrVert.empty()) pbrVert.assign(assets_shaders_gn3d_pbr_vert_spv,
-                                       assets_shaders_gn3d_pbr_vert_spv + assets_shaders_gn3d_pbr_vert_spv_len);
-    if(pbrFrag.empty()) pbrFrag.assign(assets_shaders_gn3d_pbr_frag_spv,
-                                       assets_shaders_gn3d_pbr_frag_spv + assets_shaders_gn3d_pbr_frag_spv_len);
-    init3DPbr(pbrVert, pbrFrag);
 
     // ═══════════════════════════════════════════════════════
     //  阴影映射系统
@@ -1159,67 +1009,6 @@ void GN_VkInit3D() {
     // 它只建 image/view/sampler/pass/framebuffer，不碰管线。
 
 
-    // ── 创建 PBR 描述符集 (必须在 Shadow Map 创建之后) ──
-    {
-        VkDescriptorSetAllocateInfo dai{}; dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        dai.descriptorPool = GN_Vk.descriptorPool;
-        dai.descriptorSetCount = 1;
-        dai.pSetLayouts = &GN_Vk.descriptorLayoutPBR;
-        vkAllocateDescriptorSets(GN_Vk.device, &dai, &GN_Vk.descriptorSetPBR);
-
-        VkDescriptorBufferInfo dbiScene = {GN_Vk.uniformBuffer3D, 0, sizeof(VkSceneUBO)};
-        VkDescriptorBufferInfo dbiLight = {GN_Vk.lightBuffer3D, 0, sizeof(GN3d::sLIGHT_UBO)};
-        VkDescriptorImageInfo diiTex = {GN_Vk.defaultSampler, GN_Vk.defaultImageView,
-                                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkDescriptorImageInfo diiNormal = {GN_Vk.defaultSampler, GN_Vk.defaultImageView,
-                                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkDescriptorImageInfo diiShadow = {GN_Vk.shadowSampler, GN_Vk.shadowView,
-                                           VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
-
-        // B2：binding 12 = cube shadow（点光/聚光）
-        VkDescriptorImageInfo diiCubeShadow = {GN_Vk.cubeShadowSampler, GN_Vk.cubeShadowView,
-                                               VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet w[7]{}; w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[3].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[4].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[5].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[6].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w[0].dstSet = GN_Vk.descriptorSetPBR;
-        w[0].dstBinding = 0;
-        w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        w[0].descriptorCount = 1;
-        w[0].pBufferInfo = &dbiScene;
-        w[1].dstSet = GN_Vk.descriptorSetPBR;
-        w[1].dstBinding = 1;
-        w[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        w[1].descriptorCount = 1;
-        w[1].pImageInfo = &diiTex;
-        w[2].dstSet = GN_Vk.descriptorSetPBR;
-        w[2].dstBinding = 2;
-        w[2].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        w[2].descriptorCount = 1;
-        w[2].pBufferInfo = &dbiLight;
-        w[3].dstSet = GN_Vk.descriptorSetPBR;
-        w[3].dstBinding = 3;
-        w[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        w[3].descriptorCount = 1;
-        w[3].pImageInfo = &diiNormal;
-        w[4].dstSet = GN_Vk.descriptorSetPBR;
-        w[4].dstBinding = 4;
-        w[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        w[4].descriptorCount = 1;
-        w[4].pImageInfo = &diiShadow;
-        // P11-S3：binding 6 = 雾 UBO（binding 5 留给天空盒 cubemap，在天空盒初始化后更新）。
-        VkDescriptorBufferInfo dbiFog = {atmosphereFogBuffer(), 0, atmosphereFogRange()};
-        w[5].dstSet = GN_Vk.descriptorSetPBR;
-        w[5].dstBinding = 6;
-        w[5].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        w[5].descriptorCount = 1;
-        w[5].pBufferInfo = &dbiFog;
-        w[6].dstSet = GN_Vk.descriptorSetPBR;
-        w[6].dstBinding = 12;
-        w[6].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        w[6].descriptorCount = 1;
-        w[6].pImageInfo = &diiCubeShadow;
-        vkUpdateDescriptorSets(GN_Vk.device, 7, w, 0, 0);
-        // Binding 5 (skybox cubemap) 将在天空盒初始化后更新
-    }
 
     init3DHdr();
     // L1d：Bloom mip 链（依赖 hdrView 与 composite 描述符集）。

@@ -148,8 +148,8 @@ void ReportCompare(const char *name, float actual, float expectedRef, bool ok) {
 } // namespace
 
 void RunLightChecks() {
-    if (Pipe(GNg::eTEST_PIPE_3D_PBR) == VK_NULL_HANDLE) {
-        ReportSkip("light.chain", "pipelinePBR missing (see pipe.3d.pbr)");
+    if (!EngineReady()) {
+        ReportSkip("light.chain", "engine not ready");
         return;
     }
 

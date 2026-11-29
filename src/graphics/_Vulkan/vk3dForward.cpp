@@ -15,15 +15,7 @@ namespace {
 // （多个不同贴图的网格会全部采样到同一张），而且改写已绑定的集本身违规
 // （VUID-vkUpdateDescriptorSets-None-03047）。环集只在帧首从规范 set 拷静态绑定
 // （PBR 12 个：场景/光源/阴影/天空盒/雾/GI/LUT），再用本组合的纹理覆盖 binding 1/3。
-struct sPBR_TEXTURE_SET {
-    VkImageView aAlbedo;
-    VkSampler aAlbedoSampler;
-    VkImageView aNormal;
-    VkSampler aNormalSampler;
-    VkDescriptorSet aSet;
-};
 
-std::vector<sPBR_TEXTURE_SET> s_pbrTextureSets;
 
 // 前向（Blinn-Phong）路径的纹理环集：同一理由（见上方注释）。
 struct sFORWARD_TEXTURE_SET {
@@ -72,94 +64,9 @@ VkDescriptorSet findOrCreateForwardSet(VkImageView albedo, VkSampler sampler) {
 }
 
 // 定义在下方：把规范 set 的 12 个绑定同步到指定纹理 set，再覆盖 binding 1/3。
-void syncPBRTextureSet(const sPBR_TEXTURE_SET &entry);
 
-VkDescriptorSet findOrCreatePBRSet(VkImageView albedo, VkSampler albedoSampler,
-                                   VkImageView normal, VkSampler normalSampler) {
-    for(size_t i = 0; i < s_pbrTextureSets.size(); ++i) {
-        const sPBR_TEXTURE_SET &entry = s_pbrTextureSets[i];
-        if(entry.aAlbedo == albedo && entry.aAlbedoSampler == albedoSampler &&
-           entry.aNormal == normal && entry.aNormalSampler == normalSampler) {
-            return entry.aSet;
-        }
-    }
-    if(GN_Vk.descriptorPool == VK_NULL_HANDLE || GN_Vk.descriptorLayoutPBR == VK_NULL_HANDLE) {
-        return GN_Vk.descriptorSetPBR;
-    }
-    // 池总共只有 1024 个描述符（每套 PBR 环集 4 UBO + 8 采样器），无上限地长会把池吃光。
-    // 到顶就不能再分配：此时正在录制命令缓冲，既不能 vkFreeDescriptorSets（会释放本帧
-    // 已绑定的集），也不能写规范集。退化成绑规范集（只支持一种纹理组合），只告警一次。
-    if(s_pbrTextureSets.size() >= kTextureSetCacheCap) {
-        static bool warned = false;
-        if(!warned) {
-            warned = true;
-            fprintf(stderr,
-                    "[GN_Vk] 警告: PBR 纹理环集已达上限 %u，后续 draw 回退共享 set"
-                    "（同一帧内多纹理组合会互相覆盖）\n",
-                    kTextureSetCacheCap);
-        }
-        return GN_Vk.descriptorSetPBR;
-    }
-    VkDescriptorSetAllocateInfo dai{}; dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    dai.descriptorPool = GN_Vk.descriptorPool;
-    dai.descriptorSetCount = 1;
-    dai.pSetLayouts = &GN_Vk.descriptorLayoutPBR;
-    VkDescriptorSet set = VK_NULL_HANDLE;
-    if(vkAllocateDescriptorSets(GN_Vk.device, &dai, &set) != VK_SUCCESS) {
-        fprintf(stderr, "[GN_Vk] PBR 纹理描述符集分配失败（回退共享 set）\n");
-        return GN_Vk.descriptorSetPBR;
-    }
-    sPBR_TEXTURE_SET entry;
-    entry.aAlbedo = albedo;
-    entry.aAlbedoSampler = albedoSampler;
-    entry.aNormal = normal;
-    entry.aNormalSampler = normalSampler;
-    entry.aSet = set;
-    syncPBRTextureSet(entry); // 首次使用前先补齐 12 个绑定，避免首帧读到未初始化描述符
-    s_pbrTextureSets.push_back(entry);
-    return set;
-}
 
 // 同步单个纹理 set：从规范 set 复制 13 个绑定（B2 起含 cube shadow），再覆盖 binding 1/3。
-void syncPBRTextureSet(const sPBR_TEXTURE_SET &entry) {
-        // 逐绑定复制：一次 copy 跨多个绑定会要求这些绑定的 descriptorCount 一致
-        // （校验层 VUID-VkCopyDescriptorSet-srcSet-00349：「next binding ... not consistent」），
-        // 这里改成每个绑定一条 copy，各 count=1，语义明确且无告警。
-        // B2：12 -> 13（含 binding 12 的 cube shadow）。新增槽位自动被复制，
-        // 不需要在每个纹理组合里单独写一遍。
-        for(uint32_t binding = 0; binding < 13; ++binding) {
-            VkCopyDescriptorSet copy{}; copy.sType = VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
-            copy.srcSet = GN_Vk.descriptorSetPBR;
-            copy.srcBinding = binding;
-            copy.srcArrayElement = 0;
-            copy.dstSet = entry.aSet;
-            copy.dstBinding = binding;
-            copy.dstArrayElement = 0;
-            copy.descriptorCount = 1;
-            vkUpdateDescriptorSets(GN_Vk.device, 0, nullptr, 1, &copy);
-        }
-
-        VkDescriptorImageInfo albedoInfo = {};
-        albedoInfo.sampler = entry.aAlbedoSampler ? entry.aAlbedoSampler : GN_Vk.defaultSampler;
-        albedoInfo.imageView = entry.aAlbedo ? entry.aAlbedo : GN_Vk.defaultImageView;
-        albedoInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        VkDescriptorImageInfo normalInfo = {};
-        normalInfo.sampler = entry.aNormalSampler ? entry.aNormalSampler : GN_Vk.defaultSampler;
-        normalInfo.imageView = entry.aNormal ? entry.aNormal : GN_Vk.defaultImageView;
-        normalInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        VkWriteDescriptorSet writes[2]{}; writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[0].dstSet = entry.aSet;
-        writes[0].dstBinding = 1;
-        writes[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        writes[0].descriptorCount = 1;
-        writes[0].pImageInfo = &albedoInfo;
-        writes[1].dstSet = entry.aSet;
-        writes[1].dstBinding = 3;
-        writes[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        writes[1].descriptorCount = 1;
-        writes[1].pImageInfo = &normalInfo;
-        vkUpdateDescriptorSets(GN_Vk.device, 2, writes, 0, nullptr);
-}
 
 // 前向环集同步：descriptorLayout3D 的 5 个绑定（0 场景/1 纹理/2 光源/3 雾/4 GI）连续，
 // 一次 copy 搞定，再覆盖 binding 1 的纹理与采样器。
@@ -194,19 +101,6 @@ void syncForwardTextureSet(const sFORWARD_TEXTURE_SET &entry) {
 // 帧首（命令缓冲尚未开始录制、且规范集代际号已变）把规范 set 的 12 个绑定同步到所有纹理 set。
 // 校验层结论：在录制中改写「已绑定」的描述符集（未开 UPDATE_AFTER_BIND）会让命令缓冲进入
 // invalid state，之后的 bind/draw 全被丢弃 —— 这是 cull.debugLine 全图 0 像素的根因。
-void refreshPBRTextureSets() {
-    if(GN_Vk.descriptorSetPBR == VK_NULL_HANDLE) {
-        return;
-    }
-    // 代际号没变 = 规范集的静态绑定没改过，环集里的内容仍然有效，直接跳过。
-    // 这一条以前每帧对每套环集做 12 次 copy + 2 次 write，纹理一多就是纯浪费。
-    const uint32_t gen = GN_VkCanonicalDescGeneration();
-    if(gen == s_pbrSyncedGen) return;
-    for(size_t i = 0; i < s_pbrTextureSets.size(); ++i) {
-        syncPBRTextureSet(s_pbrTextureSets[i]);
-    }
-    s_pbrSyncedGen = gen;
-}
 
 // 前向路径的环集同步（同上：只在帧首、命令缓冲尚未录制时调用）。
 void refreshForwardTextureSets() {
@@ -231,7 +125,6 @@ void GN_VkRequestTextureSetCacheReset() { s_ringResetRequested = true; }
 void applyRingResetIfRequested() {
     if(!s_ringResetRequested) return;
     s_ringResetRequested = false;
-    ReleaseRingSets(s_pbrTextureSets, GN_Vk.descriptorPool, GN_Vk.device);
     ReleaseRingSets(s_forwardTextureSets, GN_Vk.descriptorPool, GN_Vk.device);
     resetGBufferTextureSetCache();
     s_pbrSyncedGen = 0;
@@ -239,7 +132,6 @@ void applyRingResetIfRequested() {
 }
 
 void resetTextureSetCaches() {
-    ReleaseRingSets(s_pbrTextureSets, GN_Vk.descriptorPool, GN_Vk.device);
     ReleaseRingSets(s_forwardTextureSets, GN_Vk.descriptorPool, GN_Vk.device);
     resetGBufferTextureSetCache(); // 定义在 vk3dPasses.cpp
     s_pbrSyncedGen = 0;
@@ -449,91 +341,5 @@ void GN_VkDraw3D(const void *vertices, uint32_t vertexCount,
     }
 }
 
-void GN_VkDraw3DPBR(const void *vertices, uint32_t vertexCount,
-                    const uint32_t *indices, uint32_t indexCount,
-                    const sMAT44 *modelMatrix,
-                    float diffuseR, float diffuseG, float diffuseB,
-                    float roughness, float metallic, float ao,
-                    const sIMAGE *albedoTex, const sIMAGE *normalTex, float alphaCutoff,
-                    bool alphaBlend, float emissiveR, float emissiveG, float emissiveB,
-                    float emissiveIntensity, float opacity) {
-    if(!GN_Vk.initialized || !GN_Vk.in3DPass || !vertices || vertexCount == 0) return;
-    s_last3DIndexCount = (indices && indexCount > 0) ? indexCount : 0;
-
-    // ── 每个纹理组合一份独立描述符集（避免单帧内改写同一 set 导致所有网格采样同一贴图）──
-    {
-        VkImageView albedoView = (albedoTex && albedoTex->vkImageView)
-                                     ? albedoTex->vkImageView
-                                     : GN_Vk.defaultImageView;
-        VkSampler albedoSamp = (albedoTex && albedoTex->vkSampler)
-                                   ? albedoTex->vkSampler
-                                   : GN_Vk.defaultSampler;
-        VkImageView normalView = (normalTex && normalTex->vkImageView)
-                                     ? normalTex->vkImageView
-                                     : GN_Vk.defaultImageView;
-        VkSampler normalSamp = (normalTex && normalTex->vkSampler)
-                                   ? normalTex->vkSampler
-                                   : GN_Vk.defaultSampler;
-        VkDescriptorSet pbrSet = findOrCreatePBRSet(albedoView, albedoSamp, normalView, normalSamp);
-        vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame],
-                                VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                GN_Vk.pipelineLayoutPBR, 0, 1, &pbrSet, 0, nullptr);
-    }
-
-    // Push model matrix + PBR material (albedo/roughness/metallic/ao)
-    VkModelPushConstPBR pc;
-    memcpy(pc.model, modelMatrix->m, sizeof(pc.model));
-    pc.albedo[0] = diffuseR;
-    pc.albedo[1] = diffuseG;
-    pc.albedo[2] = diffuseB;
-    pc.albedo[3] = opacity; // BLEND 玻璃不透明度（默认 1）
-    pc.pbrParams[0] = roughness;
-    pc.pbrParams[1] = metallic;
-    pc.pbrParams[2] = ao;
-    pc.pbrParams[3] = alphaCutoff; // gn3d_pbr.frag: pc.specular.w，0=不裁
-    pc.emissive[0] = emissiveR;
-    pc.emissive[1] = emissiveG;
-    pc.emissive[2] = emissiveB;
-    pc.emissive[3] = emissiveIntensity;
-    vkCmdPushConstants(GN_Vk.commandBuffers[GN_Vk.currentFrame],
-                       GN_Vk.pipelineLayoutPBR,
-                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                       0, sizeof(VkModelPushConstPBR), &pc);
-
-    // 上传顶点数据 (每 draw call 独立区域)
-    uint32_t vtxSize = vertexCount * sizeof(VkVertex3D);
-    uint32_t idxSize = (indices && indexCount > 0) ? indexCount * sizeof(uint32_t) : 0;
-    Ensure3DBufferCapacity(vtxSize, idxSize);
-
-    void *d;
-    vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory3D, GN_Vk.vtxOfs3D, vtxSize, 0, &d);
-    memcpy(d, vertices, vtxSize);
-    vkUnmapMemory(GN_Vk.device, GN_Vk.vertexMemory3D);
-
-    // 绑定 PBR 管线：BLEND 材质走透明变体；混合管线缺失时回退不透明（观感退化，不崩）。
-    VkPipeline pbrPipeline = alphaBlend ? GN_Vk.pipelinePBRBlend : GN_Vk.pipelinePBR;
-    if(!pbrPipeline) pbrPipeline = GN_Vk.pipelinePBR;
-    vkCmdBindPipeline(GN_Vk.commandBuffers[GN_Vk.currentFrame],
-                      VK_PIPELINE_BIND_POINT_GRAPHICS, pbrPipeline);
-
-    VkDeviceSize offs[] = {GN_Vk.vtxOfs3D};
-    vkCmdBindVertexBuffers(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1,
-                           &GN_Vk.vertexBuffer3D, offs);
-    GN_Vk.vtxOfs3D += vtxSize;
-
-    if(indices && indexCount > 0) {
-        void *id;
-        vkMapMemory(GN_Vk.device, GN_Vk.indexMemory3D, GN_Vk.idxOfs3D, idxSize, 0, &id);
-        memcpy(id, indices, idxSize);
-        vkUnmapMemory(GN_Vk.device, GN_Vk.indexMemory3D);
-
-        vkCmdBindIndexBuffer(GN_Vk.commandBuffers[GN_Vk.currentFrame],
-                             GN_Vk.indexBuffer3D, GN_Vk.idxOfs3D, VK_INDEX_TYPE_UINT32);
-        GN_Vk.idxOfs3D += idxSize;
-        vkCmdDrawIndexed(GN_Vk.commandBuffers[GN_Vk.currentFrame], indexCount, 1, 0, 0, 0);
-    } else {
-        vkCmdDraw(GN_Vk.commandBuffers[GN_Vk.currentFrame], vertexCount, 1, 0, 0);
-    }
-}
 
 } // namespace GNg

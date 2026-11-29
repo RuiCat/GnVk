@@ -66,7 +66,6 @@ void CheckCreation() {
     CheckPipeline("pipe.2d.multiply", Pipe(GNg::eTEST_PIPE_2D_MULTIPLY));
     CheckPipeline("pipe.2d.null", Pipe(GNg::eTEST_PIPE_2D_NULL));
     CheckPipeline("pipe.3d.forward", Pipe(GNg::eTEST_PIPE_3D_FORWARD));
-    CheckPipeline("pipe.3d.pbr", Pipe(GNg::eTEST_PIPE_3D_PBR));
     CheckPipeline("pipe.3d.shadow", Pipe(GNg::eTEST_PIPE_SHADOW));
     CheckPipeline("pipe.composite", Pipe(GNg::eTEST_PIPE_COMPOSITE));
     CheckPipeline("pipe.skybox", Pipe(GNg::eTEST_PIPE_SKYBOX));

@@ -24,7 +24,7 @@ namespace {
 bool drawAuto(const std::vector<GN3d::sSKINNED_VERTEX> &vertices,
               const std::vector<uint32_t> &indices, const GN3d::cSKELETON_CONTROLLER &pose,
               bool canonical, std::vector<uint8_t> &pixels) {
-    GNg::GN_Vk.useCanonicalSkin = canonical;
+    (void)canonical; // D5：canonical 唯一路径
     GNg::sMAT44 viewProj, model;
     GNg::Mat44Identity(&viewProj);
     GNg::Mat44Identity(&model);

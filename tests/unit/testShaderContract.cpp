@@ -54,13 +54,12 @@ TEST_CASE(shaderContractCornellSharedRayLib) {
 }
 
 TEST_CASE(shaderContractFilesExist) {
-    const char *files[4] = {
-        "assets/shaders/gn3d_pbr.frag",
+    const char *files[3] = {
         "assets/shaders/gn3d_deferred_light.frag",
         "assets/shaders/brdfLighting.glsl",
         "assets/shaders/sceneLighting.glsl",
     };
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 3; ++i) {
         const std::string text = readText(files[i]);
         if (text.empty()) std::fprintf(stderr, "  缺少文件（cwd 必须是仓库根）: %s\n", files[i]);
         CHECK(!text.empty());
@@ -68,18 +67,13 @@ TEST_CASE(shaderContractFilesExist) {
 }
 
 TEST_CASE(shaderContractIncludes) {
-    const std::string pbr = readText("assets/shaders/gn3d_pbr.frag");
     const std::string def = readText("assets/shaders/gn3d_deferred_light.frag");
-    CHECK(countOf(pbr, "#include \"brdfLighting.glsl\"") == 1u);
     CHECK(countOf(def, "#include \"brdfLighting.glsl\"") == 1u);
-    CHECK(countOf(pbr, "#include \"sceneLighting.glsl\"") == 1u);
     CHECK(countOf(def, "#include \"sceneLighting.glsl\"") == 1u);
-    CHECK(countOf(pbr, "#define PI 3.14159265359") == 1u);
     CHECK(countOf(def, "#define PI 3.14159265359") == 1u);
 }
 
 TEST_CASE(shaderContractNoDuplicateDefinitions) {
-    const std::string pbr = readText("assets/shaders/gn3d_pbr.frag");
     const std::string def = readText("assets/shaders/gn3d_deferred_light.frag");
     const char *sigs[6] = {
         "vec3 evalSH9(vec3 n)",
@@ -90,9 +84,7 @@ TEST_CASE(shaderContractNoDuplicateDefinitions) {
         "int selectCascade(vec3 worldPos",
     };
     for (int i = 0; i < 6; ++i) {
-        if (countOf(pbr, sigs[i]) != 0u) std::fprintf(stderr, "  pbr 仍有重复定义: %s\n", sigs[i]);
         if (countOf(def, sigs[i]) != 0u) std::fprintf(stderr, "  deferred 仍有重复定义: %s\n", sigs[i]);
-        CHECK_EQ(countOf(pbr, sigs[i]), 0u);
         CHECK_EQ(countOf(def, sigs[i]), 0u);
     }
 }

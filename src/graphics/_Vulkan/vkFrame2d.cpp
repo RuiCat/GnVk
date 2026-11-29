@@ -114,7 +114,6 @@ bool GN_VkBeginFrame() {
     GN_Vk.idxOfs3D = 0;
     // 描述符集同步必须在命令缓冲开始录制之前（录制中改写已绑定的 set 会让 CB 失效）。
     applyRingResetIfRequested(); // 纹理解放后作废旧环集（含 vkFreeDescriptorSets，必须先于本帧分配）
-    refreshPBRTextureSets();
     refreshForwardTextureSets(); // 前向 Blinn-Phong 的纹理环集
     refreshGBufferTextureSets(); // G-Buffer 的纹理环集
     // 处理pass内延迟的纹理上传 (必须在vkWaitForFences之后)
