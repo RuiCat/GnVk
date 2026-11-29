@@ -1,7 +1,8 @@
-// GN_3Danim.cpp — 动画 clip 采样（STEP/LINEAR）与 cANIM_PLAYER（play/crossFade/loop）。
+// GN_3Danim.cpp — 动画 clip 采样（STEP/LINEAR/CUBICSPLINE）与 cANIM_PLAYER（play/crossFade/loop）。
 //
 // 采样约定：
-//   * 时间先钳到通道首/末关键帧；STEP 取前一帧，LINEAR 在相邻帧间插值（旋转用 QuatSlerp 最短弧）。
+//   * 时间先钳到通道首/末关键帧；STEP 取前一帧，LINEAR 在相邻帧间插值（旋转用 QuatSlerp 最短弧），
+//     CUBICSPLINE 用 Hermite 三次插值（glTF 2.0 §4.3；旋转按分量插值后归一化）。
 //   * 节点首次命中通道时把 out 重置为默认（T=0、R=单位、S=1），未覆盖的分量保持默认。
 #include <GN.h>
 #include "GN_3Danim.h"
@@ -54,6 +55,36 @@ GNg::sVEC3 lerpVec(const GNg::sVEC3 &a, const GNg::sVEC3 &b, float t) {
     return makeVec3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
 }
 
+// Hermite 三次插值（glTF CUBICSPLINE）：p0/outTangent → p1/inTangent，dt 为时间跨度。
+GNg::sVEC3 hermiteVec(const GNg::sVEC3 &p0, const GNg::sVEC3 &outTan,
+                      const GNg::sVEC3 &p1, const GNg::sVEC3 &inTan, float t, float dt) {
+    const float t2 = t * t, t3 = t2 * t;
+    const float h00 = 2*t3 - 3*t2 + 1;
+    const float h10 = t3 - 2*t2 + t;
+    const float h01 = -2*t3 + 3*t2;
+    const float h11 = t3 - t2;
+    return makeVec3(h00*p0.x + h10*dt*outTan.x + h01*p1.x + h11*dt*inTan.x,
+                    h00*p0.y + h10*dt*outTan.y + h01*p1.y + h11*dt*inTan.y,
+                    h00*p0.z + h10*dt*outTan.z + h01*p1.z + h11*dt*inTan.z);
+}
+
+// 四元数 Hermite：按分量插值后归一化（glTF 2.0 规范要求，非数学最优但保证兼容）。
+GNg::sQUAT hermiteQuat(const GNg::sQUAT &p0, const GNg::sQUAT &outTan,
+                       const GNg::sQUAT &p1, const GNg::sQUAT &inTan, float t, float dt) {
+    const float t2 = t * t, t3 = t2 * t;
+    const float h00 = 2*t3 - 3*t2 + 1;
+    const float h10 = t3 - 2*t2 + t;
+    const float h01 = -2*t3 + 3*t2;
+    const float h11 = t3 - t2;
+    GNg::sQUAT r;
+    r.x = h00*p0.x + h10*dt*outTan.x + h01*p1.x + h11*dt*inTan.x;
+    r.y = h00*p0.y + h10*dt*outTan.y + h01*p1.y + h11*dt*inTan.y;
+    r.z = h00*p0.z + h10*dt*outTan.z + h01*p1.z + h11*dt*inTan.z;
+    r.w = h00*p0.w + h10*dt*outTan.w + h01*p1.w + h11*dt*inTan.w;
+    GNg::QuatNormalize(&r, &r);
+    return r;
+}
+
 void defaultTransform(sANIM_TRANSFORM &out) {
     out.aTranslation = makeVec3(0.0f, 0.0f, 0.0f);
     out.aRotation = GNg::sQUAT();
@@ -88,6 +119,29 @@ bool sampleChannel(const sANIM_CHANNEL &channel, float time, sANIM_TRANSFORM &ou
     if(alpha < 0.0f) alpha = 0.0f;
     if(alpha > 1.0f) alpha = 1.0f;
     if(channel.aInterp == eANIM_STEP) alpha = 0.0f;
+
+    // CUBICSPLINE：Hermite 三次插值（需要切线数据）
+    if(channel.aInterp == eANIM_CUBICSPLINE && keyCount > 1u && alpha > 0.0f && alpha < 1.0f) {
+        const float dt = channel.aTimes[index + 1u] - channel.aTimes[index];
+        if(isRotation) {
+            if(channel.aQuatOutTangents.size() > index && channel.aQuatInTangents.size() > index + 1u) {
+                out.aRotation = hermiteQuat(channel.aQuatValues[index], channel.aQuatOutTangents[index],
+                                            channel.aQuatValues[index + 1u], channel.aQuatInTangents[index + 1u],
+                                            alpha, dt);
+                return true;
+            }
+        } else {
+            if(channel.aVecOutTangents.size() > index && channel.aVecInTangents.size() > index + 1u) {
+                const GNg::sVEC3 value = hermiteVec(channel.aVecValues[index], channel.aVecOutTangents[index],
+                                                    channel.aVecValues[index + 1u], channel.aVecInTangents[index + 1u],
+                                                    alpha, dt);
+                if(channel.aPath == eANIM_TRANSLATION) out.aTranslation = value;
+                else out.aScale = value;
+                return true;
+            }
+        }
+        // 切线缺失时退回 LINEAR（保守）
+    }
 
     if(isRotation) {
         GNg::sQUAT rotation;

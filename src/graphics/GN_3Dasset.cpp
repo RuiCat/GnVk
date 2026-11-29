@@ -2,7 +2,7 @@
 //
 // cgltf v1.15（MIT，external/include/cgltf.h，SHA-256 见 external/README.md）：
 // 实现宏只在本文件定义一次，其它文件只包含 GN_3Dasset.h。
-// 不导入相机/灯光；材质/纹理只做 CPU 描述（不读图片字节）；CUBICSPLINE 与 morph 权重通道跳过。
+// 不导入相机/灯光；材质/纹理只做 CPU 描述（不读图片字节）；morph 权重通道跳过。
 #include <GN.h>
 #include "GN_3Dasset.h"
 
@@ -290,13 +290,13 @@ void importAnimations(const cgltf_data *data, sASSET &out) {
                 continue; // morph weights 等：v1 跳过
             }
             const cgltf_interpolation_type interp = channel.sampler->interpolation;
-            if(interp == cgltf_interpolation_type_cubic_spline) continue; // P2 v1 不支持
             const cgltf_accessor *input = channel.sampler->input;
             const cgltf_accessor *output = channel.sampler->output;
             if(input == 0 || output == 0) continue;
             sANIM_CHANNEL targetChannel;
             targetChannel.aNode = (uint32_t)nodeIndexOf(data, channel.target_node);
-            targetChannel.aInterp = (interp == cgltf_interpolation_type_step) ? eANIM_STEP : eANIM_LINEAR;
+            targetChannel.aInterp = (interp == cgltf_interpolation_type_step) ? eANIM_STEP
+                : (interp == cgltf_interpolation_type_cubic_spline) ? eANIM_CUBICSPLINE : eANIM_LINEAR;
             if(path == cgltf_animation_path_type_translation) {
                 targetChannel.aPath = eANIM_TRANSLATION;
             } else if(path == cgltf_animation_path_type_rotation) {
@@ -310,18 +310,45 @@ void importAnimations(const cgltf_data *data, sASSET &out) {
                 cgltf_accessor_read_float(input, t, &time, 1);
                 targetChannel.aTimes[t] = time;
             }
+            const bool cubic = (interp == cgltf_interpolation_type_cubic_spline);
             if(path == cgltf_animation_path_type_rotation) {
                 targetChannel.aQuatValues.resize(input->count);
+                if(cubic) {
+                    targetChannel.aQuatInTangents.resize(input->count);
+                    targetChannel.aQuatOutTangents.resize(input->count);
+                }
                 for(cgltf_size t = 0; t < input->count; ++t) {
-                    cgltf_float values[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-                    cgltf_accessor_read_float(output, t, values, 4);
-                    targetChannel.aQuatValues[t] =
-                        GNg::sQUAT(values[0], values[1], values[2], values[3]);
+                    if(cubic) {
+                        // glTF CUBICSPLINE: 每关键帧 3 个 quat（in-tangent, value, out-tangent）
+                        cgltf_float v[12] = {};
+                        cgltf_accessor_read_float(output, t * 3, v, 12);
+                        targetChannel.aQuatInTangents[t] = GNg::sQUAT(v[0], v[1], v[2], v[3]);
+                        targetChannel.aQuatValues[t] = GNg::sQUAT(v[4], v[5], v[6], v[7]);
+                        targetChannel.aQuatOutTangents[t] = GNg::sQUAT(v[8], v[9], v[10], v[11]);
+                    } else {
+                        cgltf_float values[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+                        cgltf_accessor_read_float(output, t, values, 4);
+                        targetChannel.aQuatValues[t] =
+                            GNg::sQUAT(values[0], values[1], values[2], values[3]);
+                    }
                 }
             } else {
                 targetChannel.aVecValues.resize(input->count);
+                if(cubic) {
+                    targetChannel.aVecInTangents.resize(input->count);
+                    targetChannel.aVecOutTangents.resize(input->count);
+                }
                 for(cgltf_size t = 0; t < input->count; ++t) {
-                    readVec3(output, t, targetChannel.aVecValues[t]);
+                    if(cubic) {
+                        // glTF CUBICSPLINE: 每关键帧 3 个 vec3（in-tangent, value, out-tangent）
+                        cgltf_float v[9] = {};
+                        cgltf_accessor_read_float(output, t * 3, v, 9);
+                        targetChannel.aVecInTangents[t] = GNg::sVEC3{v[0], v[1], v[2]};
+                        targetChannel.aVecValues[t] = GNg::sVEC3{v[3], v[4], v[5]};
+                        targetChannel.aVecOutTangents[t] = GNg::sVEC3{v[6], v[7], v[8]};
+                    } else {
+                        readVec3(output, t, targetChannel.aVecValues[t]);
+                    }
                 }
             }
             target.aClip.aChannels.push_back(targetChannel);

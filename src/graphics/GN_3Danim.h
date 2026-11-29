@@ -7,7 +7,7 @@
 //
 // 契约：
 //   * clip = 若干通道（节点 + 路径 T/R/S + 关键帧时间/值）；时间轴严格递增，采样时钳在 [0, duration]。
-//   * 插值：STEP（取前一关键帧）与 LINEAR（T/S 线性、R 用最短弧 slerp）；CUBICSPLINE 未实现（P3 v1 边界）。
+//   * 插值：STEP（取前一关键帧）、LINEAR（T/S 线性、R 用最短弧 slerp）、CUBICSPLINE（Hermite 三次）。
 //   * 未被任何通道覆盖的节点：`sANIM_CLIP::sample` 返回 false、不修改 out。
 //   * `cANIM_PLAYER`：play / crossFade / update / sample；crossFade 期间按线性权重混合两段 clip，
 //     某段 clip 没有该节点通道时直接采用另一段的结果；loop 时按 duration 回绕，非 loop 到末尾停住。
@@ -27,7 +27,8 @@ enum eANIM_PATH {
 
 enum eANIM_INTERP {
     eANIM_STEP = 0,
-    eANIM_LINEAR = 1 // CUBICSPLINE 未实现
+    eANIM_LINEAR = 1,
+    eANIM_CUBICSPLINE = 2 // glTF Hermite 三次插值（P0.4）
 };
 
 struct sANIM_CHANNEL {
@@ -37,6 +38,11 @@ struct sANIM_CHANNEL {
     std::vector<float> aTimes; // 严格递增
     std::vector<GNg::sVEC3> aVecValues; // T/S 的关键帧值
     std::vector<GNg::sQUAT> aQuatValues; // R 的关键帧值
+    // CUBICSPLINE 切线（仅 eANIM_CUBICSPLINE 时有效；每关键帧各一个 in/out）
+    std::vector<GNg::sVEC3> aVecInTangents;
+    std::vector<GNg::sVEC3> aVecOutTangents;
+    std::vector<GNg::sQUAT> aQuatInTangents;
+    std::vector<GNg::sQUAT> aQuatOutTangents;
 };
 
 // ── 状态机的外部输入（P3）──────────────────────────────────

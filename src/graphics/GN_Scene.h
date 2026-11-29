@@ -24,6 +24,7 @@
 #include "GN_3Dmodel.h" // cMODEL
 
 #include "GN_Spatial.h" // sFRUSTUM
+#include "GN_HiZ.h"   // cHIZ — 遮挡剔除（P0.3 接入）
 
 #include <cstdint>
 #include <vector>
@@ -129,9 +130,18 @@ class cSCENE {
     void SetSortEnabled(bool enabled); // 默认 true（关闭时保持加入顺序，便于对拍）
     bool SortEnabled() const;
 
+    // ── 遮挡剔除（P0.3）──
+    // 喂入上一帧的全分辨率深度缓冲（NDC 深度，0=near 1=far）。
+    // 调用后 Build 金字塔；下一帧 PrepareRender 时用。
+    // depth 生命周期：调用结束后即可释放（内部拷贝）。
+    void UpdateDepthBuffer(const float *depth, uint32_t width, uint32_t height);
+    void SetOcclusionCulling(bool enabled); // 默认 false（需先喂深度才有意义）
+    bool OcclusionCullingEnabled() const;
+
     // 诊断
     uint32_t LastCulledCount() const; // 参与剔除的实体数（有模型的）
-    uint32_t LastRejectedCount() const; // 被剔除掉的数量
+    uint32_t LastRejectedCount() const; // 被视锥剔除掉的数量
+    uint32_t LastOccludedCount() const; // 被遮挡剔除掉的数量
 
   private:
     std::vector<cENTITY *> aEntities;
@@ -142,8 +152,13 @@ class cSCENE {
     cPHYSICS_CONTROLLER *aPhysics; // 共享物理控制器（可空，见 Update 的注释）
     bool aCull;
     bool aSort;
+    bool aOcclusionCull;
     uint32_t aCulled;
     uint32_t aRejected;
+    uint32_t aOccluded;
+    cHIZ aHiz;
+    uint32_t aDepthW; // 上次喂入深度的视口尺寸
+    uint32_t aDepthH;
 };
 
 } // namespace GN3d

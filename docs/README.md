@@ -16,8 +16,9 @@
 | 第一次上手、跑起来 | [GETTING_STARTED.md](GETTING_STARTED.md) → [API_REFERENCE.md](API_REFERENCE.md) §10 |
 | 写 3D 游戏逻辑（实体/场景/角色/物理） | [API_REFERENCE.md](API_REFERENCE.md) §10 → [ENTITY_CONTROLLERS_PLAN.md](ENTITY_CONTROLLERS_PLAN.md) |
 | 改渲染/光照/阴影 | [L4_L3_CONTRACT.md](L4_L3_CONTRACT.md)（冻结契约）→ [AXIS_CONVENTIONS.md](AXIS_CONVENTIONS.md)（坐标） |
-| 不知道现在还剩什么没做 | [REMAINING_GAPS.md](REMAINING_GAPS.md) |
+| 不知道现在还剩什么没做 | [REMAINING_GAPS.md](REMAINING_GAPS.md) → [INTEGRATION_PLAN.md](INTEGRATION_PLAN.md) |
 | 想知道某个改动为什么这么写 | [CHANGELOG.md](CHANGELOG.md)（按时间倒序，带实测数字） |
+| 想知道哪些已实现但没接入引擎 | [INTEGRATION_PLAN.md](INTEGRATION_PLAN.md) §1 审计总表 |
 | 想知道某个旧方案为什么被推翻 | 本表「历史」组，每份开头都写了被谁取代 |
 
 ---
@@ -58,6 +59,7 @@
 | 文档 | 状态 | 一句话 |
 |---|---|---|
 | [REMAINING_GAPS.md](REMAINING_GAPS.md) | ✅ 现行 | **当前缺口清单**（唯一待办账本）：A/B/C/D 四组，标「已完成 / 已交付未启用 / 需资产 / 需桌面」 |
+| [INTEGRATION_PLAN.md](INTEGRATION_PLAN.md) | 🚧 规划 | 未接入实现的整合规划：审计总表 + Phase 0–2 分步执行计划；取代 NEXT_PHASE_PLAN 的排序职能 |
 
 ## 四、已完成的工作（📋 / 🚧）
 
@@ -79,7 +81,7 @@
 | [ENGINE_RT_GI_PLAN.md](ENGINE_RT_GI_PLAN.md) | 📦 历史 | 屏幕空间 GI 升级 ray query 的早期设想；实际走独立 compute 时空链路，见 RT_GI_SPATIOTEMPORAL |
 | [RT_GI_SPATIOTEMPORAL.md](RT_GI_SPATIOTEMPORAL.md) | 📋 已完成 | 区域时间平均光追 GI：空域 à-trous + 时域累积两半引擎化，组装通用 RT-GI 链路，lavapipe 端到端验证 |
 | [GI_RT_TYNDALL_PLAN.md](GI_RT_TYNDALL_PLAN.md) | 🚧 规划 | 光追 GI + 丁达尔；**无对应着色器，未实现** |
-| [NEXT_PHASE_PLAN.md](NEXT_PHASE_PLAN.md) | 🚧 规划 | 审查批（620bd0e）后的执行顺序：P0 遗留小修 → P1 容器内功能 → P2 真机/资产 → P3 设计批次 |
+| [NEXT_PHASE_PLAN.md](NEXT_PHASE_PLAN.md) | 📦 历史 | 取代者：[INTEGRATION_PLAN.md](INTEGRATION_PLAN.md)；保留原因：审查批之后的执行顺序快照，P0–P3 已完成或被吸收 |
 | [SKY_PIPELINE_PLAN.md](SKY_PIPELINE_PLAN.md) | ✅ 已交付 | 天空管线 v2：天文时钟昼夜循环 + 星空/银河/月亮/极光 + 天气夜间耦合；2026-11-29 落地并出 720p 场景视频 |
 
 ## 五、历史（📦 不要照着做）
@@ -122,7 +124,7 @@
    新增文档必须同时加状态行并在上表登记；删除文档要同步删表项。
 2. 状态变了（例如规划落地）**先改文档里的状态行和正文口径，再改本表** ——
    正文说「未实现」而实际已实现，比没有状态更糟。
-3. 待办只记在 [REMAINING_GAPS.md](REMAINING_GAPS.md)。计划文档里的「后续步骤」只是当时
+3. 待办只记在 [REMAINING_GAPS.md](REMAINING_GAPS.md)；执行顺序记在 [INTEGRATION_PLAN.md](INTEGRATION_PLAN.md)。计划文档里的「后续步骤」只是当时
    的想法汇总，不是账本；完成与否以 REMAINING_GAPS 为准。
 4. `make doc-check` 会校验：上表列出的文件都存在、`docs/*.md` 都出现在表里、
    文档里的状态行与本表一致、AUTO-STATS 数字未漂移。

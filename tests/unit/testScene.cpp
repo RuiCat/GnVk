@@ -601,3 +601,72 @@ TEST_CASE(sceneWithoutPhysicsControllerFallsBack) {
     CHECK(body->aPos.y < 10.0f); // 物理确实在跑
     destroyEntity(object);
 }
+
+// ── P0.3: Hi-Z 遮挡剔除接入 cSCENE ──────────────────────────
+// 两个立方体：近处大盒挡住远处小盒。喂入深度缓冲后，远处盒应被遮挡剔除。
+TEST_CASE(sceneOcclusionCullingRejectsHiddenEntity) {
+    // 近处大盒（z=-5，size=4）与远处小盒（z=-20，size=1）
+    sTestEntity nearBox = makeCubeEntity(0.0f, 0.0f, -5.0f, 4.0f);
+    sTestEntity farBox  = makeCubeEntity(0.0f, 0.0f, -20.0f, 1.0f);
+
+    // 相机在原点看 -Z
+    GNg::sMAT44 view, proj, vp;
+    GNg::sVEC3 eye{0, 0, 0}, center{0, 0, -1}, up{0, 1, 0};
+    GNg::Mat44LookAtRH(&view, &eye, &center, &up);
+    GNg::Mat44PerspectiveVK(&proj, 1.0f, 1.0f, 0.1f, 100.0f);
+    GNg::Mat44Mul(&vp, &view, &proj);
+
+    sLOD_VIEW lodView;
+    lodView.aScreenHeight = 64;
+    lodView.aFovYRad = 1.0f;
+    lodView.aCamPos = eye;
+    lodView.aViewProj = vp;
+
+    // 构造深度缓冲：32×32 全幅填充近盒深度≈0.968。
+    // Vulkan NDC z = far/(near-far) + near*far/((near-far)*z_view)
+    // 近盒最近面 z_view=-3 → ndc_z≈0.968；远盒最近面 z_view=-19.5 → ndc_z≈0.996
+    // 全幅填充避免远盒投影太小时 mip 选级到顶层取到边缘空深度 1.0。
+    const uint32_t dw = 32, dh = 32;
+    std::vector<float> depth(dw * dh, 0.968f);
+
+    cSCENE scene;
+    scene.Add(nearBox.aEntity);
+    scene.Add(farBox.aEntity);
+
+    // 不开遮挡剔除：两个都可见
+    sFRUSTUM frustum = sFRUSTUM::FromViewProj(vp);
+    CHECK(scene.PrepareRender(lodView, &frustum) == 2);
+    CHECK(scene.LastOccludedCount() == 0);
+
+    // 喂深度 + 开遮挡剔除：远处盒应被剔除
+    scene.UpdateDepthBuffer(depth.data(), dw, dh);
+    scene.SetOcclusionCulling(true);
+    CHECK(scene.PrepareRender(lodView, &frustum) == 1);
+    CHECK(scene.LastOccludedCount() == 1);
+    // 可见的那一个是近盒（距离更近）
+    CHECK(scene.DrawItem(0).aEntity == nearBox.aEntity);
+
+    // 关闭遮挡剔除：恢复两个可见
+    scene.SetOcclusionCulling(false);
+    CHECK(scene.PrepareRender(lodView, &frustum) == 2);
+    CHECK(scene.LastOccludedCount() == 0);
+
+    destroyEntity(nearBox);
+    destroyEntity(farBox);
+}
+
+// 遮挡剔除默认关闭，且未喂深度时即使开启也不剔
+TEST_CASE(sceneOcclusionCullingDefaultOffAndSafeWithoutDepth) {
+    sTestEntity box = makeCubeEntity(0.0f, 0.0f, -10.0f);
+    cSCENE scene;
+    scene.Add(box.aEntity);
+    CHECK(scene.OcclusionCullingEnabled() == false);
+
+    // 即使开启，没有喂深度也不会剔（aHiz 未 build）
+    scene.SetOcclusionCulling(true);
+    sLOD_VIEW view = makeView(GNg::sVEC3{0, 0, 0});
+    CHECK(scene.PrepareRender(view, nullptr) == 1);
+    CHECK(scene.LastOccludedCount() == 0);
+
+    destroyEntity(box);
+}

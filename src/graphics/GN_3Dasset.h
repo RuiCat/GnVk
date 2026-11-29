@@ -11,7 +11,7 @@
 //   * 网格：每个 primitive 输出顶点（位置/法线/UV/4 关节+4 权重）与 uint32 索引；无索引时顺序生成。
 //   * 皮肤：关节=节点索引数组，逆绑定矩阵与关节等长（缺失时为单位矩阵）。
 //   * 动画：仅 translation/rotation/scale 通道，STEP/LINEAR 映射到 `sANIM_CLIP`；
-//     CUBICSPLINE 通道与 morph 权重通道跳过（P2 v1 边界）。
+//     morph 权重通道跳过（P2 v1 边界）；CUBICSPLINE 已支持（P0.4）。
 //   * 材质/纹理只导入 CPU 描述与压缩图片字节（因子、贴图索引、uri/mime/bufferView、
 //     sampler 的 wrap/filter；bufferView/外部文件的图片字节存进 aImageBytes）；
 //     不解码、不接渲染侧的 sMATERIAL（解码见 GN_3Dtexture.h）。

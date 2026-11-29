@@ -21,8 +21,8 @@ sDRAW_ITEM::sDRAW_ITEM() : aEntity(nullptr), aDistance(0.0f), aTransparent(false
 sSELECTION_CHANGE::sSELECTION_CHANGE() : aChanged(false), aDeselected(false) {}
 
 cSCENE::cSCENE()
-    : aPrimary(nullptr), aPolicy(), aPhysics(nullptr), aCull(true), aSort(true), aCulled(0),
-      aRejected(0) {}
+    : aPrimary(nullptr), aPolicy(), aPhysics(nullptr), aCull(true), aSort(true),
+      aOcclusionCull(false), aCulled(0), aRejected(0), aOccluded(0), aDepthW(0), aDepthH(0) {}
 
 bool cSCENE::Add(cENTITY *entity) {
     if(entity == nullptr) return false;
@@ -57,6 +57,7 @@ void cSCENE::Clear() {
     aDrawOrder.clear();
     aCulled = 0;
     aRejected = 0;
+    aOccluded = 0;
 }
 
 uint32_t cSCENE::Count() const { return (uint32_t)aEntities.size(); }
@@ -110,7 +111,10 @@ uint32_t cSCENE::PrepareRender(const sLOD_VIEW &view, const sFRUSTUM *frustum) {
     aDrawOrder.clear();
     aCulled = 0;
     aRejected = 0;
+    aOccluded = 0;
     const GNg::sVEC3 camera = view.aCamPos;
+
+    const bool useOcclusion = aOcclusionCull && aHiz.IsBuilt() && aDepthW > 0 && aDepthH > 0;
 
     for(size_t i = 0; i < aEntities.size(); ++i) {
         cENTITY *entity = aEntities[i];
@@ -123,6 +127,15 @@ uint32_t cSCENE::PrepareRender(const sLOD_VIEW &view, const sFRUSTUM *frustum) {
         if(!visible) {
             ++aRejected;
             continue;
+        }
+
+        // 遮挡剔除：视锥通过后再查 Hi-Z（保守，任一条件不满足就不剔）
+        if(useOcclusion) {
+            const sAABB &box = mesh.Model()->aWorldAABB;
+            if(aHiz.IsOccluded(view.aViewProj, aDepthW, aDepthH, box)) {
+                ++aOccluded;
+                continue;
+            }
         }
 
         sDRAW_ITEM item;
@@ -271,8 +284,21 @@ void cSCENE::SetSortEnabled(bool enabled) { aSort = enabled; }
 
 bool cSCENE::SortEnabled() const { return aSort; }
 
+void cSCENE::UpdateDepthBuffer(const float *depth, uint32_t width, uint32_t height) {
+    if(depth == nullptr || width == 0 || height == 0) return;
+    aHiz.Build(depth, width, height);
+    aDepthW = width;
+    aDepthH = height;
+}
+
+void cSCENE::SetOcclusionCulling(bool enabled) { aOcclusionCull = enabled; }
+
+bool cSCENE::OcclusionCullingEnabled() const { return aOcclusionCull; }
+
 uint32_t cSCENE::LastCulledCount() const { return aCulled; }
 
 uint32_t cSCENE::LastRejectedCount() const { return aRejected; }
+
+uint32_t cSCENE::LastOccludedCount() const { return aOccluded; }
 
 } // namespace GN3d

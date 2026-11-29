@@ -552,3 +552,106 @@ TEST_CASE(entityAnimMachineStartRequiresInitial) {
     CHECK_EQ(machine.StateCount(), 0u);
     CHECK(!machine.AddTransition(0, 1, eP_SPEED, eANIM_CMP_GT, 0.0f));
 }
+
+// ── P0.4: CUBICSPLINE 动画插值 ──────────────────────────────
+#include "GN_3Danim.h"
+
+// CUBICSPLINE 平移：已知解析解的三次曲线
+TEST_CASE(animCubicSplineTranslationMatchesHermite) {
+    using namespace GN3d;
+    sANIM_CHANNEL ch;
+    ch.aNode = 0;
+    ch.aPath = eANIM_TRANSLATION;
+    ch.aInterp = eANIM_CUBICSPLINE;
+    ch.aTimes = {0.0f, 1.0f};
+    // p0=(0,0,0), p1=(1,0,0), outTan0=(1,0,0), inTan1=(1,0,0)
+    // Hermite: p(t) = (2t³-3t²+1)*0 + (t³-2t²+t)*1*1 + (-2t³+3t²)*1 + (t³-t²)*1*1
+    //        = t³-2t²+t + -2t³+3t² + t³-t² = 0*t³ + 0*t² + t = t（线性！因为切线恰好等于弦）
+    ch.aVecValues = {{0,0,0}, {1,0,0}};
+    ch.aVecOutTangents = {{1,0,0}};
+    ch.aVecInTangents = {{0,0,0}, {1,0,0}};
+
+    sANIM_CLIP clip;
+    clip.aChannels.push_back(ch);
+    clip.updateDuration();
+
+    sANIM_TRANSFORM out;
+    // t=0.5 时应为 (0.5, 0, 0)
+    CHECK(clip.sample(0, 0.5f, out));
+    CHECK(std::abs(out.aTranslation.x - 0.5f) < 1e-5f);
+    CHECK(std::abs(out.aTranslation.y) < 1e-5f);
+    // t=0.25
+    CHECK(clip.sample(0, 0.25f, out));
+    CHECK(std::abs(out.aTranslation.x - 0.25f) < 1e-5f);
+}
+
+// CUBICSPLINE 平移：非平凡切线产生曲线
+TEST_CASE(animCubicSplineTranslationCurved) {
+    using namespace GN3d;
+    sANIM_CHANNEL ch;
+    ch.aNode = 0;
+    ch.aPath = eANIM_TRANSLATION;
+    ch.aInterp = eANIM_CUBICSPLINE;
+    ch.aTimes = {0.0f, 1.0f};
+    // p0=(0,0,0), p1=(1,0,0), outTan0=(0,0,0), inTan1=(0,0,0)
+    // Hermite: p(t) = (-2t³+3t²)*1 = 3t²-2t³（smoothstep）
+    ch.aVecValues = {{0,0,0}, {1,0,0}};
+    ch.aVecOutTangents = {{0,0,0}};
+    ch.aVecInTangents = {{0,0,0}, {0,0,0}};
+
+    sANIM_CLIP clip;
+    clip.aChannels.push_back(ch);
+    clip.updateDuration();
+
+    sANIM_TRANSFORM out;
+    // t=0.5: 3*0.25 - 2*0.125 = 0.75 - 0.25 = 0.5
+    CHECK(clip.sample(0, 0.5f, out));
+    CHECK(std::abs(out.aTranslation.x - 0.5f) < 1e-5f);
+    // t=0.25: 3*0.0625 - 2*0.015625 = 0.1875 - 0.03125 = 0.15625
+    CHECK(clip.sample(0, 0.25f, out));
+    CHECK(std::abs(out.aTranslation.x - 0.15625f) < 1e-4f);
+}
+
+// CUBICSPLINE 缺切线时退回 LINEAR（保守）
+TEST_CASE(animCubicSplineFallsBackToLinearWithoutTangents) {
+    using namespace GN3d;
+    sANIM_CHANNEL ch;
+    ch.aNode = 0;
+    ch.aPath = eANIM_TRANSLATION;
+    ch.aInterp = eANIM_CUBICSPLINE;
+    ch.aTimes = {0.0f, 1.0f};
+    ch.aVecValues = {{0,0,0}, {2,0,0}};
+    // 不设切线
+
+    sANIM_CLIP clip;
+    clip.aChannels.push_back(ch);
+    clip.updateDuration();
+
+    sANIM_TRANSFORM out;
+    CHECK(clip.sample(0, 0.5f, out));
+    CHECK(std::abs(out.aTranslation.x - 1.0f) < 1e-5f); // LINEAR: 0 + (2-0)*0.5 = 1
+}
+
+// STEP 和 LINEAR 不受 CUBICSPLINE 改动影响
+TEST_CASE(animStepAndLinearUnchanged) {
+    using namespace GN3d;
+    sANIM_CHANNEL ch;
+    ch.aNode = 0;
+    ch.aPath = eANIM_TRANSLATION;
+    ch.aTimes = {0.0f, 1.0f};
+    ch.aVecValues = {{0,0,0}, {4,0,0}};
+
+    sANIM_CLIP clip;
+    sANIM_TRANSFORM out;
+
+    ch.aInterp = eANIM_STEP;
+    clip.aChannels = {ch};
+    clip.updateDuration();
+    CHECK(clip.sample(0, 0.9f, out));
+    CHECK(std::abs(out.aTranslation.x) < 1e-5f); // STEP: 取前一帧 = 0
+
+    ch.aInterp = eANIM_LINEAR;
+    clip.aChannels = {ch};
+    CHECK(clip.sample(0, 0.5f, out));
+    CHECK(std::abs(out.aTranslation.x - 2.0f) < 1e-5f); // LINEAR: 0 + 4*0.5 = 2
+}
