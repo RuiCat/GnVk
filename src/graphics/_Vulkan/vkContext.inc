@@ -339,11 +339,12 @@ struct GN_VkContext {
         bool ssgiHasPrev = false;
         int ssgiParity = 0;
         bool ssgiTemporalEnabled = false;
-        // Phase B：引擎 PBR 默认路径走 canonical（GN_VkLayerDrawPBRImg）；false=legacy GN_VkDraw3DPBR。
-        bool useCanonicalPbr = false;
-        // Phase C：蒙皮分流走 canonical（GN_VkDraw3DSkinnedCanonical，SSBO 无 128 上限）；
-        // false=legacy UBO/SSBO 分流。
-        bool useCanonicalSkin = false;
+        // Phase B/D2：引擎 PBR 默认路径走 canonical（GN_VkLayerDrawPBRImg）；D2 起默认 true，
+        // 保留 flag 一个版本周期作回退（false=legacy GN_VkDraw3DPBR）。
+        bool useCanonicalPbr = true;
+        // Phase C/D2：蒙皮分流走 canonical（GN_VkDraw3DSkinnedCanonical，SSBO 无 128 上限）；
+        // D2 起默认 true，保留 flag 作回退（false=legacy UBO/SSBO 分流）。
+        bool useCanonicalSkin = true;
         VkImage probeImages[9];
         VkDeviceMemory probeMemories[9];
         VkImageView probeViews[9];
