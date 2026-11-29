@@ -7,8 +7,7 @@
 //   2. **不穿地**：无论初始位置多高、多少步，最低点都不能掉到板面下。
 //   3. **斜坡上不会无限下滑**：有摩擦时盒子最终会停住（v1 的接触只有三角平面法线，
 //      所以斜坡是靠摩擦停住的，这一条同时验证了摩擦真的接上了）。
-//   4. **文档化的边界**：三角形尖刺扎进盒内的情形**不**产生接触 —— 与其假装支持，
-//      不如用用例把这个边界钉住，将来能力提升时它会失败并提醒改文档。
+//   4. **尖刺/边-边（P1.8）**：三角形顶点扎进盒内、盒棱搁三角棱现在都产生接触。
 #include "testFramework.h"
 
 #include <GN.h>
@@ -234,22 +233,47 @@ TEST_CASE(boxMeshQueryRejectsDegenerateTriangle) {
     CHECK_EQ(queryBoxTriangle(box, a, b, c, manifold), false);
 }
 
-TEST_CASE(boxMeshSpikeInsideBoxIsNotDetected) {
-    // **文档化的边界**：三角形尖刺扎进盒体内部时，
-    // 因为没有任何"盒角穿透三角形正面"，本实现不产生接触。
-    // 这条用例存在的意义：一旦将来补上了这个能力，它会失败并提醒同步文档，
-    // 而不是让文档继续写着"不支持"却其实已经支持了。
+TEST_CASE(boxMeshSpikeInsideBoxIsDetected) {
+    // P1.8：三角形顶点扎进盒内（尖刺）现在产生接触。
+    // 顶点 c(0,0,0.1) 在半高 0.5 的盒内；最近面是 +Z 面（距 0.4），
+    // 推出方向 -Z，穿透深度 0.4。
     const GNg::sVEC3 a{-0.1f, -5.0f, 0.0f};
     const GNg::sVEC3 b{0.1f, 5.0f, 0.0f};
     const GNg::sVEC3 c{0.0f, 0.0f, 0.1f};
-    // 一根竖直的细长三角，穿过位于原点的盒子（半高 0.5）
     sRIGID_BODY box = MakeBoxBody(eBODY_DYNAMIC, GNg::sVEC3{0.0f, 0.0f, 0.0f},
                                   GNg::sVEC3{0.5f, 0.5f, 0.5f}, 1.0f);
     BodyUpdateWorldState(box);
     sCONTACT_MANIFOLD manifold;
-    // 盒角都在三角形平面两侧之外（三角形法线朝 -Z 或 +Z，盒角 z=±0.5）
-    const bool hit = queryBoxTriangle(box, a, b, c, manifold);
-    CHECK_EQ(hit, false); // 当前实现的能力边界（见文件头）
+    CHECK(queryBoxTriangle(box, a, b, c, manifold));
+    CHECK(manifold.aCount > 0u);
+    CHECK_NEAR(manifold.aNormal.z, -1.0f, 1e-3f); // 推出方向 -Z
+    CHECK_NEAR(manifold.aPoints[0].aPenetration, 0.4f, 0.02f);
+}
+
+TEST_CASE(boxMeshSpikePushesBoxOut) {
+    // 动力学验收：尖刺三角网卡在盒内时，盒子被推出而不是静止穿透。
+    cPHYSICS_WORLD world;
+    {
+        sMESH spike;
+        spike.aVertexCount = 3;
+        spike.aVertices = new float[3 * 11];
+        setVertex(spike.aVertices, 0, -0.1f, -5.0f, 0.0f);
+        setVertex(spike.aVertices, 1, 0.1f, 5.0f, 0.0f);
+        setVertex(spike.aVertices, 2, 0.0f, 0.0f, 0.1f);
+        spike.aIndexCount = 3;
+        spike.aIndices = new uint32_t[3];
+        spike.aIndices[0] = 0; spike.aIndices[1] = 1; spike.aIndices[2] = 2;
+        world.AddStaticMesh(spike);
+    }
+    const uint32_t handle = world.AddBody(MakeBoxBody(eBODY_DYNAMIC, GNg::sVEC3{0.0f, 0.0f, 0.0f},
+                                                      GNg::sVEC3{0.5f, 0.5f, 0.5f}, 1.0f));
+    for(int i = 0; i < 120; ++i) world.Step(kDt);
+    const sRIGID_BODY *body = world.GetBody(handle);
+    CHECK(body != 0);
+    if(body == 0) return;
+    CHECK(allFinite(body->aPos));
+    // 盒子沿 -Z 被推出：z 应明显小于 0（不再卡在尖刺里）。
+    CHECK(body->aPos.z < -0.05f);
 }
 
 // ═══════════════════════════════════════════════════════════

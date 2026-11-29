@@ -4,11 +4,9 @@
 //   * 输入网格按 VkVertex3D 布局（每顶点 11 floats），只取前 3 个 float 作为位置；网格必须已是世界坐标。
 //   * 三角形用 BVH（`cBVH`）按包围盒宽相筛选，再逐个做窄相。
 //   * 球：球心到三角形最近点；胶囊：线段上到三角形最近点（距离函数沿线段凸，三分法求全局最小）。
-//   * 盒：**只处理"盒角穿透三角形正面"这一类接触**（落地/贴墙/上坡），
-//     这是盒对地形最常用的形态。不处理"三角形尖刺扎进盒内"（三角网顶点陷入盒体），
-//     那种情况一个三角形顶点在盒内、没有任何盒角在三角形下方，本实现会漏掉。
-//     也不处理边-边接触（盒棱搁在三角形棱上）—— 那种姿态交给相邻三角形各自的
-//     角接触来支撑，通常够用；确实需要精确时可以调小网格三角形尺寸。
+//   * 盒：主路径是"盒角穿透三角形正面"（落地/贴墙/上坡）。P1.8 补了两类兜底：
+//     ① 尖刺——三角形顶点扎进盒内时按顶点到盒最近面推出；② 边-边——盒棱搁在
+//     三角棱上时取两棱最近点对、法线为棱方向叉积。两者仅在盒角路径无接触时触发。
 //   * 三角网接触不参与 warm start（每次冷启动求解）。
 //   * 接触的 A 端是一个不在 aBodies 里的静态代理刚体（invMass/invInertia 全 0），因此求解器无需改。
 #include <GN.h>
@@ -187,6 +185,81 @@ bool projectionInsideTriangle(const GNg::sVEC3 &point, const GNg::sVEC3 &a, cons
     return lengthSqVec(subVec(projected, closest)) <= kFootprintToleranceSq;
 }
 
+// P1.8：三角形顶点扎进盒内（尖刺）。求顶点到盒最近面的推出方向与深度。
+// 法线方向 = 把盒推离顶点的方向（与"三角网指向盒"约定一致）。
+bool spikeVertexContact(const sRIGID_BODY &box, const GNg::sVEC3 &v, sCONTACT_MANIFOLD &out) {
+    GNg::sQUAT invRot;
+    GNg::QuatInverse(&invRot, &box.aRot);
+    GNg::sVEC3 rel = subVec(v, box.aPos);
+    GNg::sVEC3 lp;
+    GNg::QuatRotateVec3(&lp, &rel, &invRot); // 盒局部坐标
+    const float half[3] = {box.aHalfExtent.x, box.aHalfExtent.y, box.aHalfExtent.z};
+    const float l[3] = {lp.x, lp.y, lp.z};
+    // 在盒内才处理；留 kMeshSlop 容差。
+    for(int k = 0; k < 3; ++k)
+        if(l[k] > half[k] + kMeshSlop || l[k] < -half[k] - kMeshSlop) return false;
+    // 最近面 = half[k]-|l[k]| 最小的轴。
+    int axis = 0;
+    float best = half[0] - fabsf(l[0]);
+    for(int k = 1; k < 3; ++k) {
+        const float d = half[k] - fabsf(l[k]);
+        if(d < best) { best = d; axis = k; }
+    }
+    float penetration = best;
+    if(penetration < 0.0f) penetration = 0.0f;
+    // 推出方向（局部）：把盒移向 -sign(l[axis]) 使顶点从最近面脱出。
+    GNg::sVEC3 localN = makeVec3(0.0f, 0.0f, 0.0f);
+    const float s = (l[axis] >= 0.0f) ? -1.0f : 1.0f;
+    if(axis == 0) localN.x = s;
+    else if(axis == 1) localN.y = s;
+    else localN.z = s;
+    GNg::sVEC3 worldN;
+    GNg::QuatRotateVec3(&worldN, &localN, &box.aRot);
+    out.aNormal = worldN;
+    out.aCount = 1;
+    out.aPoints[0].aPoint = v;
+    out.aPoints[0].aPenetration = penetration;
+    return true;
+}
+
+// P1.8：线段-线段最近距离（Ericson, Real-Time Collision Detection）。
+// 返回最近点对 pA（在 p0→p1 上）/pB（在 q0→q1 上）与距离平方。
+float segmentSegmentDistanceSq(const GNg::sVEC3 &p0, const GNg::sVEC3 &p1,
+                               const GNg::sVEC3 &q0, const GNg::sVEC3 &q1,
+                               GNg::sVEC3 &pA, GNg::sVEC3 &pB) {
+    const GNg::sVEC3 d1 = subVec(p1, p0);
+    const GNg::sVEC3 d2 = subVec(q1, q0);
+    const GNg::sVEC3 r = subVec(p0, q0);
+    const float a = dotVec(d1, d1);
+    const float e = dotVec(d2, d2);
+    const float f = dotVec(d2, r);
+    float s = 0.0f, t = 0.0f;
+    if(a <= 1e-12f && e <= 1e-12f) { pA = p0; pB = q0; return lengthSqVec(r); }
+    if(a <= 1e-12f) {
+        s = 0.0f;
+        t = f / e; if(t < 0.0f) t = 0.0f; if(t > 1.0f) t = 1.0f;
+    } else {
+        const float c = dotVec(d1, r);
+        if(e <= 1e-12f) {
+            t = 0.0f;
+            s = -c / a; if(s < 0.0f) s = 0.0f; if(s > 1.0f) s = 1.0f;
+        } else {
+            const float b = dotVec(d1, d2);
+            const float denom = a * e - b * b;
+            if(denom > 1e-12f) {
+                s = (b * f - c * e) / denom;
+                if(s < 0.0f) s = 0.0f; if(s > 1.0f) s = 1.0f;
+            } else s = 0.0f;
+            t = (b * s + f) / e;
+            if(t < 0.0f) { t = 0.0f; s = -c / a; if(s < 0.0f) s = 0.0f; if(s > 1.0f) s = 1.0f; }
+            else if(t > 1.0f) { t = 1.0f; s = (b - c) / a; if(s < 0.0f) s = 0.0f; if(s > 1.0f) s = 1.0f; }
+        }
+    }
+    pA = addVec(p0, scaleVec(d1, s));
+    pB = addVec(q0, scaleVec(d2, t));
+    return lengthSqVec(subVec(pA, pB));
+}
+
 // 盒（有朝向）与三角形接触：法线取**三角形平面法线**，方向由"三角网指向盒"决定。
 // 只收集"盒角穿透三角形正面且投影落在三角形内"的接触，最多 4 个。
 //
@@ -216,7 +289,52 @@ bool boxTriangleContact(const sRIGID_BODY &box, const GNg::sVEC3 &a, const GNg::
         out.aPoints[out.aCount].aPenetration = penetration;
         ++out.aCount;
     }
-    return out.aCount > 0;
+    if(out.aCount > 0) return true;
+
+    // P1.8 尖刺：没有盒角穿透三角形时，检查三角形顶点是否扎进盒内。
+    const GNg::sVEC3 triVerts[3] = {a, b, c};
+    for(int i = 0; i < 3; ++i) {
+        if(spikeVertexContact(box, triVerts[i], out)) return true;
+    }
+
+    // P1.8 边-边：盒棱搁在三角形棱上。12 条盒棱 × 3 条三角棱，取最近一对；
+    // 距离小于容差时生成接触，法线取两棱方向叉积（指向盒心一侧）。
+    const GNg::sVEC3 triEdge[3][2] = {{a, b}, {b, c}, {c, a}};
+    float bestDistSq = 1e30f;
+    GNg::sVEC3 bestPA, bestPB, bestEdgeDir;
+    bool found = false;
+    // 盒 12 条棱（角点索引相差一个 bit）：X/Y/Z 各 4 条。
+    const int boxEdges[12][2] = {{0,1},{2,3},{4,5},{6,7},
+                                 {0,2},{1,3},{4,6},{5,7},
+                                 {0,4},{1,5},{2,6},{3,7}};
+    for(int e = 0; e < 12; ++e) {
+        const int c0 = boxEdges[e][0];
+        const int c1 = boxEdges[e][1];
+        const GNg::sVEC3 edgeDir = subVec(corners[c1], corners[c0]);
+        for(int te = 0; te < 3; ++te) {
+            GNg::sVEC3 pA, pB;
+            const float dSq = segmentSegmentDistanceSq(corners[c0], corners[c1],
+                                                       triEdge[te][0], triEdge[te][1], pA, pB);
+            if(dSq < bestDistSq) {
+                bestDistSq = dSq; bestPA = pA; bestPB = pB;
+                bestEdgeDir = edgeDir; found = true;
+            }
+        }
+    }
+    const float edgeTol = 1e-3f;
+    if(found && bestDistSq < edgeTol * edgeTol) {
+        GNg::sVEC3 triDir = subVec(triEdge[0][1], triEdge[0][0]);
+        GNg::sVEC3 n = crossVec(bestEdgeDir, triDir);
+        if(!normalizeVec(n, n)) return false;
+        // 指向盒心一侧。
+        if(dotVec(subVec(box.aPos, bestPA), n) < 0.0f) n = scaleVec(n, -1.0f);
+        out.aNormal = n;
+        out.aCount = 1;
+        out.aPoints[0].aPoint = scaleVec(addVec(bestPA, bestPB), 0.5f);
+        out.aPoints[0].aPenetration = edgeTol - sqrtf(bestDistSq);
+        return true;
+    }
+    return false;
 }
 
 // 静态代理刚体：不在 aBodies 中，只作为三角网接触的 A 端（无限质量）。

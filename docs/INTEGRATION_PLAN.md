@@ -86,7 +86,7 @@
 | P1.5 ✅ | glTF BLEND 透明排序 | B3 | 按 AABB 中心到相机距离排序 BLEND 材质；双 pass（先不透明再透明）或 OIT | 单测：排序顺序正确；gpuCheck：透明物体不穿模 | `GN_3Dmodel.h:136`（已有 `DrawPBRSorted`） | 中 |
 | P1.6 | 布料自碰撞 | B4 | 空间哈希网格 + 点对点互推 | 单测：叠布不互穿；确定性 | `REMAINING_GAPS.md` C5 | ≥1 天 |
 | P1.7 | 布娃娃关节角限制 | B5 | 带角限制的球窝关节求解器替代 distance 关节 | 单测：膝盖不反向弯 | `REMAINING_GAPS.md` C6 | ≥1 天 |
-| P1.8 | 物理三角网尖刺/边-边 | B6 | 三角形顶点在盒内的检测 + 边-边最近距离 | 单测：尖刺场景不漏 | `REMAINING_GAPS.md` C7 | ≥1 天 |
+| P1.8 ✅ | 物理三角网尖刺/边-边 | B6 | 三角形顶点在盒内的检测 + 边-边最近距离 | 单测：尖刺场景不漏 | `REMAINING_GAPS.md` C7 | ≥1 天 |
 | P1.9 | 布料 GPU 上传与绘制 | B9 | `vkClothDraw.cpp` 接入布料顶点缓冲；compute 结果上传 + 绘制管线 | gpuCheck：布料可见且形变正确 | `GN_3Dcloth.cpp` P8/P9 | 中 |
 | P1.10 | PMX SoftBody 物理 | B8 | 解析数据接入 XPBD 布料或独立软体求解器 | 单测：软体顶点受力后位移正确 | `pmxSoftBody.cpp` | 中 |
 
