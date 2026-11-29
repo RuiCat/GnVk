@@ -1,0 +1,115 @@
+# 双轨清理规划（legacy / canonical 收敛）
+
+> **状态**：🚧 规划 — 2026-11-29。多层管线 canonical 路径已全功能落地并容器验收（gpuCheck 151），但**引擎默认渲染仍走 legacy**，canonical 目前只被 gpuCheck 调用。本文规划如何把引擎默认安全收敛到 canonical、再移除 legacy 双轨。
+
+> 设计依据：`MULTILAYER_RENDER_PIPELINE_PLAN.md`（canonical 契约）、`MIXED_DEFERRED_FORWARD_DESIGN.md`（混排）。缺口账本 `REMAINING_GAPS.md` B8「双轨清理待做」。本文是 B8 的执行规划。
+
+---
+
+## 0. 现状：双轨不是「两套都在用」，而是「canonical 还没接引擎」
+
+必须先说清这个事实，否则清理会被误判成「删掉重复代码」：
+
+| 轨 | 前向 | 蒙皮 | 绑定布局 | 调用方 |
+|---|---|---|---|---|
+| **legacy（引擎默认）** | `GN_VkDraw3D` / `GN_VkDraw3DPBR`（`vk3dForward.cpp`） | `GN_VkDrawSkinnedAuto`（`vkSkinnedDispatch`）→ UBO `GN_VkDraw3DSkinned` / SSBO `GN_VkDraw3DSkinnedSsbo` | 各模块自建（`vkSkinSsbo` set0 binding0+1 等） | `GN_3Dmodel.cpp`、`imoScene`、大量 gpuCheck |
+| **canonical（仅测试）** | `vkRenderQueue` `GN_VkFlushLayer`/`FlushMixedLayer` + `vkLayerDraw` | `GN_VkDraw3DSkinnedCanonical`（set2 骨 SSBO） | `vkBindingLayoutGpu`（统一表） | **只有 gpuCheck**（`gpuCheckBinding`/`gpuCheckShader`/`gpuCheckSkinCanonical`） |
+
+**关键结论**：
+1. canonical 执行器**没有接入引擎默认帧编排**——`GN_3Dmodel::Draw` 仍直接调 `GN_VkDraw3DPBR`，不进 `sRENDER_QUEUE`。
+2. canonical 着色器**功能不全**：`gn3d_layer.frag` 无光照、不采样纹理；而引擎默认 `GN_VkDraw3DPBR` 支持 albedo/normal 纹理 + PBR + alphaCutoff + blend。
+3. canonical 契约**已预留纹理槽**：`sMATERIAL_INSTANCE.aTextures[7]`（set1 binding1..7），但 shader 与执行器尚未写/采样这些槽。
+
+所以「双轨清理」= **先把 canonical 补到功能对等并接引擎默认 → 验证逐像素一致 → 再删 legacy**，不是直接删除。
+
+---
+
+## 1. 目标与非目标
+
+**目标**
+- G1：引擎默认 3D 绘制走 canonical 层队列（`GN_3Dmodel::Draw` → `submitRenderItem` → `GN_VkFlushLayer`）。
+- G2：canonical 前向支持纹理 PBR（albedo/normal + roughness/metallic/ao + alphaCutoff + blend），与 legacy `GN_VkDraw3DPBR` 功能对等。
+- G3：蒙皮分流 `GN_VkDrawSkinnedAuto` 收敛到 canonical（set2），UBO/SSBO 两路径统一。
+- G4：移除 legacy 前向/蒙皮绘制入口、自建描述符布局、重复着色器；单一绑定表来源。
+- G5：全程可回退（feature flag），收敛后 gpuCheck/单测/示例无回归。
+
+**非目标（本轮不做）**
+- 不改 canonical 契约本身（set0/1/2 布局已定）。
+- 不动延迟 G-Buffer / 阴影 / 混排的 legacy 机制（它们与 canonical 执行器已协作，非双轨）。
+- 不做性能优化（批处理/间接绘制）；先求功能对等与正确性。
+
+---
+
+## 2. 收敛前提（canonical 功能补齐）
+
+清理前 canonical 必须补到与引擎默认对等，否则迁移即回归：
+
+| 前提 | 现状 | 需补 |
+|---|---|---|
+| P1 纹理 PBR 着色器 | `gn3d_layer.frag` 无光照无纹理 | 新增 `gn3d_pbr_canonical.frag`：set1 binding1 albedo、binding2 normal 采样 + Blinn-Phong/PBR + alphaCutoff |
+| P2 执行器纹理绑定 | `vkRenderQueue` 只写 set1 binding0 UBO | 写 set1 binding1..7（`aTextures`）描述符；材质集需含纹理槽 |
+| P3 引擎接入点 | `GN_3Dmodel::Draw` 直调 legacy | 改为填 `sRENDER_ITEM` 入队；帧编排末尾 `GN_VkFlushLayer` |
+| P4 蒙皮 canonical 纹理 | `gn3d_skinned_canonical.vert` 仅位置/法线 | 蒙皮 canonical frag 复用 P1 纹理 PBR |
+| P5 feature flag | 无 | `GN_Vk.useCanonicalPath`（默认 legacy），切换两套绘制 |
+
+---
+
+## 3. 分阶段
+
+### Phase A — canonical 功能对等（不接引擎，纯补齐 + gpuCheck）
+- A1：`gn3d_pbr_canonical.frag`（纹理 PBR），`gn3d_pbr_canonical.vert`（完整 VkVertex3D：pos/normal/tangent/uv）。
+- A2：`vkRenderQueue` 材质集扩纹理槽（set1 binding1..7），`uploadItem` 已支持 stride 44。
+- A3：gpuCheck `layer.texturedPbr`：带 albedo/normal 纹理的四边形，与 legacy `GN_VkDraw3DPBR` 同输入逐像素 parity。
+- **验收**：gpuCheck 纹理 PBR parity maxDiff≤2；单测无回归。
+
+### Phase B — 引擎默认接入 canonical（feature flag，双轨并存可切换）
+- B1：`GN_Vk.useCanonicalPath` flag；`GN_3Dmodel::Draw` 按 flag 选 legacy 直绘 or 入队。
+- B2：帧编排（`GN_VkBegin3DPass`/`End3DPass` 之间）收集队列，`End3DPass` 前 `GN_VkFlushLayer(FORWARD_OPAQUE/ALPHA)`。
+- B3：gpuCheck/示例双轨 parity：同一场景 flag=0/1 整帧逐像素一致（`path.engineCanonical.parity`）。
+- **验收**：引擎默认场景（imoScene 或 gpuCheck 3D）两轨整帧 maxDiff≤2；flag=0 行为逐位不变。
+
+### Phase C — 蒙皮分流收敛
+- C1：`GN_VkDrawSkinnedAuto` 增 canonical 分支（set2），UBO/SSBO 统一走 `GN_VkDraw3DSkinnedCanonical`（骨 SSBO 已无 128 上限，UBO 路径可废）。
+- C2：gpuCheck `skin.autoCanonical`：关节数 1/128/200/4096 分流正确 + 与 legacy parity。
+- **验收**：蒙皮动画帧两轨逐位一致；`skin.ssbo.*` 无回归。
+
+### Phase D — 移除 legacy（canonical 成为唯一默认后）
+- D1：默认 flag 翻转为 canonical；保留 flag 一个版本周期作回退。
+- D2：删 `GN_VkDraw3D`/`GN_VkDraw3DPBR`/`GN_VkDraw3DSkinned`/`GN_VkDraw3DSkinnedSsbo` 入口 + `vk3dForward`/`vkSkinDraw`/`vkSkinSsbo` 实现 + 自建布局。
+- D3：删重复着色器 `gn3d.vert/frag`、`gn3d_pbr.vert/frag`、`gn3d_skinned.vert/frag`、`gn3d_skinned_ssbo.vert/frag`（保留 canonical）。
+- D4：`GN_VkDrawSkinnedAuto` 去 legacy 分支；`vkSkinnedDispatch` 仅 canonical。
+- **验收**：gpuCheck/单测/示例全绿；`make spv-check`/`doc-check` 通过；无 legacy 符号残留。
+
+---
+
+## 4. 风险与回退
+
+| 风险 | 缓解 |
+|---|---|
+| 纹理 PBR 光照模型与 legacy 不一致 → parity 失败 | A3 先逐像素对齐光照公式（复用 legacy `gn3d_pbr.frag` 的 BRDF），再迁移 |
+| 帧编排接入破坏现有 pass 顺序（阴影/G-Buffer/混排） | B 阶段 flag 隔离；canonical 前向趟只在 legacy 前向趟的位置执行 |
+| 蒙皮 UBO 路径废除影响 ≤128 关节场景 | C 阶段 canonical SSBO 对小调色板同样正确（已验 joint200），UBO 废前 parity |
+| 删 legacy 后某示例/测试仍引用 | D 阶段先全量 grep 调用方迁移，再删；保留 flag 回退一个周期 |
+| lavapipe 与真机 MSAA/纹理滤波差异 | parity 用 maxDiff≤2 容差；视觉验收留 Phase 2 真机 |
+
+**回退总原则**：每个 Phase 独立提交、独立验收；flag 保证任何阶段可切回 legacy；D 阶段删除前 canonical 已默认且全绿。
+
+---
+
+## 5. 验收汇总
+
+- Phase A：gpuCheck `layer.texturedPbr` parity。
+- Phase B：gpuCheck `path.engineCanonical.parity`（引擎场景双轨整帧一致）。
+- Phase C：gpuCheck `skin.autoCanonical`（分流 + parity）。
+- Phase D：gpuCheck/单测/示例全绿 + 无 legacy 残留 + spv-check/doc-check。
+- 全程：单测基线 1011、gpuCheck 基线 151 不回归。
+
+---
+
+## 6. 工作量与优先级
+
+- Phase A（纹理 PBR 补齐）是**最大砖**：着色器 + 执行器纹理绑定 + parity，约与蒙皮 canonical 迁移相当。
+- Phase B/C 中等（接入点 + 分流）。
+- Phase D 小（删除 + 清理），但须最后做。
+- 建议顺序 A→B→C→D；A 完成即可独立验收，不阻塞其他工作。
+- **容器可验**：A/B/C 的 parity 均可 lavapipe 自动验；D 的视觉验收部分需真机（并入 Phase 2）。
