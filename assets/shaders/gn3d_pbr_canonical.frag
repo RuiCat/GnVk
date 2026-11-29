@@ -34,7 +34,15 @@ layout(binding = 2, set = 0) uniform LightUBO {
     vec4 ambientLight;
     float lightCount;
     float _pad0, _pad1, _pad2;
+    mat4 shadowLightVP[4];
+    vec4 shadowParams;      // x=分辨率 y=级数
+    vec4 cascadeSplits;
+    vec4 shadowTexelWorld;
+    vec4 cubeShadowRange[MAX_LIGHTS];
 } lightData;
+
+// CSM 阴影（与 legacy 一致）：set0 binding4 = 阴影 2D 数组（0..3 级）。
+layout(binding = 4, set = 0) uniform sampler2DArray shadowSampler;
 
 // skybox IBL（与 legacy gn3d_pbr.frag GI=0 分支一致）：set0 binding5 = 烘焙天空 cubemap。
 layout(binding = 5, set = 0) uniform samplerCube skyboxCubemap;
@@ -91,6 +99,77 @@ vec3 evalSH9(vec3 n) {
     return max(irr, vec3(0.0));
 }
 
+// ── CSM PCSS 软阴影（与 legacy gn3d_pbr.frag 逐式一致）──
+#define PCSS_BLOCKER_SAMPLES 12
+#define PCSS_PCF_SAMPLES 8
+const float PCSS_SEARCH_TEXELS = 12.0;
+const float PCSS_DEPTH_TO_TEXELS = 400.0;
+const float PCSS_MIN_TEXELS = 1.0;
+const float PCSS_MAX_TEXELS = 24.0;
+const float SHADOW_NORMAL_OFFSET_TEXELS = 2.0;
+const vec2 poissonDisk[16] = vec2[](
+    vec2(-0.94201624, -0.39906216), vec2(0.94558609, -0.76890725),
+    vec2(-0.094184101, -0.92938870), vec2(0.34495938, 0.29387760),
+    vec2(-0.91588581, 0.45771432), vec2(-0.81544232, -0.87912464),
+    vec2(-0.38277543, 0.27676845), vec2(0.97484398, 0.75648379),
+    vec2(0.44323325, -0.97511554), vec2(0.53742981, -0.47373420),
+    vec2(-0.26496911, -0.41893023), vec2(0.79197514, 0.19090188),
+    vec2(-0.24188840, 0.99706507), vec2(-0.81409955, 0.91437590),
+    vec2(0.19984126, 0.78641367), vec2(0.14383161, -0.14100790));
+
+int selectCascade(vec3 worldPos) {
+    int cascadeCount = int(clamp(lightData.shadowParams.y, 1.0, 4.0));
+    for (int i = 0; i < cascadeCount; ++i) {
+        vec4 clip = lightData.shadowLightVP[i] * vec4(worldPos, 1.0);
+        if (clip.w <= 0.0) continue;
+        vec3 ndc = clip.xyz / clip.w;
+        if (ndc.x >= -1.0 && ndc.x <= 1.0 && ndc.y >= -1.0 && ndc.y <= 1.0 &&
+            ndc.z >= 0.0 && ndc.z <= 1.0)
+            return i;
+    }
+    return -1;
+}
+float shadowCompare(vec2 uv, float layer, float receiver) {
+    float occluder = textureLod(shadowSampler, vec3(uv, layer), 0.0).r;
+    return receiver <= occluder ? 1.0 : 0.0;
+}
+float ShadowCalculation(vec4 fragPosLightSpace, float layer, vec3 N, vec3 L) {
+    vec3 ndc = fragPosLightSpace.xyz / max(fragPosLightSpace.w, 0.0001);
+    vec2 uv = ndc.xy * 0.5 + 0.5;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ndc.z < 0.0 || ndc.z > 1.0)
+        return 1.0;
+    float bias = max(0.002 * (1.0 - dot(N, L)), 0.0005);
+    float smSize = max(lightData.shadowParams.x, 1.0);
+    float texel = 1.0 / smSize;
+    float receiver = ndc.z - bias;
+    float angle = fract(sin(dot(fragWorldPos.xy, vec2(12.9898, 78.233))) * 43758.5453) * 2.0 * PI;
+    float cosA = cos(angle);
+    float sinA = sin(angle);
+    float blockerSum = 0.0;
+    float blockerCount = 0.0;
+    for (int i = 0; i < PCSS_BLOCKER_SAMPLES; i++) {
+        vec2 diskOffset = vec2(poissonDisk[i].x * cosA - poissonDisk[i].y * sinA,
+                               poissonDisk[i].x * sinA + poissonDisk[i].y * cosA);
+        float occluder = textureLod(shadowSampler,
+                                    vec3(uv + diskOffset * texel * PCSS_SEARCH_TEXELS, layer), 0.0).r;
+        if (occluder < receiver) {
+            blockerSum += occluder;
+            blockerCount += 1.0;
+        }
+    }
+    if (blockerCount < 0.5) return 1.0;
+    float blocker = blockerSum / blockerCount;
+    float filterSize = clamp((receiver - blocker) * PCSS_DEPTH_TO_TEXELS, PCSS_MIN_TEXELS,
+                             PCSS_MAX_TEXELS);
+    float shadow = 0.0;
+    for (int i = 0; i < PCSS_PCF_SAMPLES; i++) {
+        vec2 diskOffset = vec2(poissonDisk[i].x * cosA - poissonDisk[i].y * sinA,
+                               poissonDisk[i].x * sinA + poissonDisk[i].y * cosA);
+        shadow += shadowCompare(uv + diskOffset * texel * filterSize, layer, receiver);
+    }
+    return shadow / float(PCSS_PCF_SAMPLES);
+}
+
 vec3 CalcPBRLight(Light L, vec3 N, vec3 V, vec3 albedo, float roughness, float metallic, vec3 F0) {
     vec3 lightColor = L.color.rgb * L.color.a;
     vec3 Ldir;
@@ -115,8 +194,20 @@ vec3 CalcPBRLight(Light L, vec3 N, vec3 V, vec3 albedo, float roughness, float m
     }
     float NdotL = max(dot(N, Ldir), 0.0);
     if (NdotL <= 0.0) return vec3(0.0);
+    // CSM 阴影（shadowType==1）：选级 + 法线偏移 + PCSS（与 legacy 一致；cube shadow 留后续）。
+    float shadow = 1.0;
+    float shadowType = L.direction.w;
+    if (shadowType > 0.5 && shadowType < 1.5) {
+        int cascade = selectCascade(fragWorldPos);
+        if (cascade >= 0) {
+            float texelWorld = lightData.shadowTexelWorld[cascade];
+            vec3 shadowWorldPos = fragWorldPos + N * (texelWorld * SHADOW_NORMAL_OFFSET_TEXELS);
+            vec4 fragPosLight = lightData.shadowLightVP[cascade] * vec4(shadowWorldPos, 1.0);
+            shadow = ShadowCalculation(fragPosLight, float(cascade), N, Ldir);
+        }
+    }
     vec3 H = normalize(V + Ldir);
-    vec3 radiance = lightColor * attenuation;
+    vec3 radiance = lightColor * attenuation * shadow;
     float NDF = DistributionGGX(N, H, roughness);
     float G = GeometrySmith(N, V, Ldir, roughness);
     vec3 F = FresnelSchlick(max(dot(H, V), 0.0), F0);

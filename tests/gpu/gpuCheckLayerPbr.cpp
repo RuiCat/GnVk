@@ -352,6 +352,98 @@ void reportParityGi() {
     GNg::GN_VkDestroyTexture(flatNormal);
 }
 
+// A2 CSM 阴影 parity：遮挡器 z=0.3 投影到阴影图，接收器 z=0.7 中心被遮挡（shadow≈0）。
+// lightVP=identity、shadowType=1、单级；legacy 与 canonical 同阴影图 + PCSS ⇒ 线性 HDR 应接近。
+void reportParityShadow() {
+    GN3d::sTEXTURE_SAMPLER sampler;
+    GNg::sTEXTURE_GPU whiteTex, flatNormal;
+    const auto white = solidPixels(8, 8, 255, 255, 255);
+    const auto flat = solidPixels(8, 8, 188, 188, 255);
+    if(!GNg::GN_VkCreateTextureRGBA8(white.data(), 8, 8, sampler, whiteTex) ||
+       !GNg::GN_VkCreateTextureRGBA8(flat.data(), 8, 8, sampler, flatNormal)) {
+        ReportFail("layer.pbr.parityShadow", "texture create failed");
+        return;
+    }
+    GNg::VkVertex3D quad[4];
+    makeQuad(quad);
+    for(int i = 0; i < 4; ++i) quad[i].pz = 0.0f; // 用 model 平移控制深度
+    const uint32_t indicesBA[6] = {0, 2, 1, 0, 3, 2};
+    const uint32_t indicesAB[6] = {0, 1, 2, 0, 2, 3};
+    GNg::sMAT44 identity, occluderModel, receiverModel;
+    GNg::Mat44Identity(&identity);
+    GNg::Mat44Identity(&occluderModel);
+    occluderModel.m[14] = 0.3f;
+    GNg::Mat44Identity(&receiverModel);
+    receiverModel.m[14] = 0.7f;
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+
+    GN3d::sLIGHT_UBO light = makeDirLight();
+    light.lights[0].direction[3] = 1.0f; // shadowType=1（CSM）
+    GNg::Mat44Identity((GNg::sMAT44 *)light.shadowLightVP[0]);
+    light.shadowParams[0] = 2048.0f;
+    light.shadowParams[1] = 1.0f; // 单级
+    light.shadowTexelWorld[0] = 0.001f;
+    GN3d::sMATERIAL_UBO mat = makeMaterial();
+    mat.aPbr[0] = 0.9f;
+    const int width = (int)Extent().width, height = (int)Extent().height;
+    auto readHdrCenter = [&](sFLOAT_PIXEL &out) -> bool {
+        std::vector<uint8_t> hdr;
+        if(!ReadColorImage(Hooks().hdrImage, VK_FORMAT_R16G16B16A16_SFLOAT,
+                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, width, height, hdr))
+            return false;
+        const size_t off = ((size_t)(height / 2) * width + width / 2) * 8u;
+        uint16_t rh[4];
+        std::memcpy(rh, &hdr[off], 8);
+        out.r = HalfToFloat(rh[0]);
+        out.g = HalfToFloat(rh[1]);
+        out.b = HalfToFloat(rh[2]);
+        return true;
+    };
+    auto shadowPass = [&]() {
+        GNg::GN_VkShadowPassBegin(&identity, 0);
+        GNg::GN_VkShadowDraw(quad, 4, indicesAB, 6, &occluderModel);
+        GNg::GN_VkShadowPassEnd();
+    };
+
+    // legacy
+    sFLOAT_PIXEL legacyCenter{};
+    bool okL = false;
+    if(GNg::GN_VkBeginFrame()) {
+        shadowPass();
+        GNg::GN_VkBegin3DPassPBR(&identity, &eye, &light, sizeof(light));
+        GNg::GN_VkDraw3DPBR(quad, 4, indicesBA, 6, &receiverModel, 1.0f, 1.0f, 1.0f, 0.9f, 0.0f, 1.0f);
+        GNg::GN_VkEnd3DPass();
+        GNg::GN_VkEndFrame();
+        vkQueueWaitIdle(Queue());
+        okL = readHdrCenter(legacyCenter);
+    }
+    // canonical
+    sFLOAT_PIXEL canonCenter{};
+    bool okC = false;
+    if(GNg::GN_VkBeginFrame()) {
+        shadowPass();
+        GNg::GN_VkBegin3DPass(&identity, &eye, 0, 0);
+        GNg::GN_VkLayerDrawPBR(identity, receiverModel, eye, light.ambientLight, &light,
+                               sizeof(light), mat, &whiteTex, &flatNormal, quad, 4, indicesBA, 6);
+        GNg::GN_VkEnd3DPass();
+        GNg::GN_VkEndFrame();
+        vkQueueWaitIdle(Queue());
+        okC = readHdrCenter(canonCenter);
+    }
+    const float diff = std::fabs(legacyCenter.r - canonCenter.r) +
+                       std::fabs(legacyCenter.g - canonCenter.g) +
+                       std::fabs(legacyCenter.b - canonCenter.b);
+    char detail[224];
+    std::snprintf(detail, sizeof(detail),
+                  "legacyHDR=%.3f,%.3f,%.3f canonHDR=%.3f,%.3f,%.3f diff=%.4f (exp<=0.1)",
+                  legacyCenter.r, legacyCenter.g, legacyCenter.b, canonCenter.r, canonCenter.g,
+                  canonCenter.b, diff);
+    if(okL && okC && diff <= 0.1f) ReportPass("layer.pbr.parityShadow", detail);
+    else ReportFail("layer.pbr.parityShadow", detail);
+    GNg::GN_VkDestroyTexture(whiteTex);
+    GNg::GN_VkDestroyTexture(flatNormal);
+}
+
 void reportInvalid() {
     GN3d::sTEXTURE_SAMPLER sampler;
     GNg::sTEXTURE_GPU tex;
@@ -398,6 +490,7 @@ void RunLayerPbrChecks() {
     reportIbl();
     reportParityHdr();
     reportParityGi();
+    reportParityShadow();
     reportInvalid();
     GNg::GN_VkLayerPbrShutdown();
 }

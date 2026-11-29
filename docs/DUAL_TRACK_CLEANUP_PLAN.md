@@ -72,8 +72,9 @@
   - **关键坑**：法线贴图须线性 (0.5,0.5,1.0)；`GN_VkCreateTextureRGBA8` 是 sRGB，平面法线要用 **188**（0.5 线性→sRGB≈0.735→188），用 128 会解码为 0.216 线性 ⇒ 法线偏斜、parity 失败。
   - **composite 饱和**：swapchain 直接对比因色调映射在 HDR>1 处饱和（legacy (1,1,1)）放大微差，故 parity 须读线性 hdrImage。
 - ✅ **split-sum IBL（GI>0，2026-11-29）**：canonical frag 补 set0 binding7 GIUBO（引擎 `giUBOBuffer`）+ binding8 预滤波 cubemap + binding9 BRDF LUT + `evalSH9`；GI>0 分支逐式对齐 legacy（diffuseIBL=kD·albedo·evalSH9·(1/π)·indirect.x·ao；specularIBL=prefiltered·(F0·ab.x+ab.y)·indirect.y）。`ensurePbrReady` 必要时 `GN_VkRebakeEnvironment`。gpuCheck `layer.pbr.parityGi`：GI>0 线性 HDR **diff=0.0005**（legacy 0.648/0.756/0.924 vs canon 0.648/0.756/0.925）。
-- 待补：PCSS/CSM 阴影、cube 阴影、雾/大气透视；执行器接引擎所需完整 set0 绑定（shadowSampler/FogUBO/transmittance/skyView/cubeShadow）。
-- 后续 parity 站点：逐项开启阴影/雾，受控场景与 legacy 线性 HDR maxDiff≤0.1。
+- ✅ **CSM 方向光阴影（2026-11-29）**：canonical frag 补 set0 binding4 shadowSampler（2D 数组，引擎 `shadowView`）+ LightUBO 全字段（shadowLightVP[4]/shadowParams/cascadeSplits/shadowTexelWorld/cubeShadowRange[8]）+ `selectCascade`/`shadowCompare`/PCSS `ShadowCalculation`（poissonDisk[16]，12 blocker+8 PCF，逐式对齐 legacy）；CalcPBRLight shadowType==1 分支选级+法线偏移+PCSS。gpuCheck `layer.pbr.parityShadow`：遮挡器 z=0.3/接收器 z=0.7，线性 HDR **diff=0.0078**（阴影生效，值低于无阴影）。
+- 待补：cube 阴影（点光/聚光，shadowType==2）、雾/大气透视；执行器接引擎所需 set0 binding6 FogUBO + binding10/11 transmittance/skyView LUT。
+- 后续 parity 站点：cube 阴影 + 雾，受控场景与 legacy 线性 HDR maxDiff≤0.1。
 - **验收**：全功能 parity；此后方可进 Phase B 接引擎。
 
 ### Phase B — 引擎默认接入 canonical（feature flag，双轨并存可切换）
