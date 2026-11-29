@@ -80,7 +80,7 @@ GN3d::sPIPELINE_DESC makePbrPipelineDesc() {
 bool createPbrLayouts() {
     // set0：binding0 SceneUBO + binding2 LightUBO + binding5 skybox + binding7 GIUBO
     //       + binding8 预滤波 cubemap + binding9 BRDF LUT。
-    VkDescriptorSetLayoutBinding sb[7] = {};
+    VkDescriptorSetLayoutBinding sb[8] = {};
     sb[0].binding = 0;
     sb[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     sb[0].descriptorCount = 1;
@@ -109,9 +109,13 @@ bool createPbrLayouts() {
     sb[6].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     sb[6].descriptorCount = 1;
     sb[6].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    sb[7].binding = 6; // 天气雾 UBO
+    sb[7].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    sb[7].descriptorCount = 1;
+    sb[7].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     VkDescriptorSetLayoutCreateInfo si{};
     si.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    si.bindingCount = 7;
+    si.bindingCount = 8;
     si.pBindings = sb;
     if(vkCreateDescriptorSetLayout(GN_Vk.device, &si, nullptr, &s_sceneSetLayout) != VK_SUCCESS)
         return false;
@@ -208,7 +212,10 @@ bool createPbrSets() {
     shadowInfo.sampler = GN_Vk.shadowSampler;
     shadowInfo.imageView = GN_Vk.shadowView;
     shadowInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-    VkWriteDescriptorSet sw[7] = {};
+    VkDescriptorBufferInfo fogInfo{};
+    fogInfo.buffer = atmosphereFogBuffer();
+    fogInfo.range = atmosphereFogRange();
+    VkWriteDescriptorSet sw[8] = {};
     sw[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     sw[0].dstSet = s_sceneSet;
     sw[0].dstBinding = 0;
@@ -251,7 +258,13 @@ bool createPbrSets() {
     sw[6].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     sw[6].descriptorCount = 1;
     sw[6].pImageInfo = &shadowInfo;
-    vkUpdateDescriptorSets(GN_Vk.device, 7, sw, 0, nullptr);
+    sw[7].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    sw[7].dstSet = s_sceneSet;
+    sw[7].dstBinding = 6;
+    sw[7].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    sw[7].descriptorCount = 1;
+    sw[7].pBufferInfo = &fogInfo;
+    vkUpdateDescriptorSets(GN_Vk.device, 8, sw, 0, nullptr);
 
     VkDescriptorBufferInfo matInfo{};
     matInfo.buffer = s_materialUBO;

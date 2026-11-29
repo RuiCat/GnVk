@@ -44,6 +44,14 @@ layout(binding = 2, set = 0) uniform LightUBO {
 // CSM 阴影（与 legacy 一致）：set0 binding4 = 阴影 2D 数组（0..3 级）。
 layout(binding = 4, set = 0) uniform sampler2DArray shadowSampler;
 
+// 雾（与 legacy FogUBO 一致）：set0 binding6 = 天气雾 + 大气参数（64 B）。
+layout(binding = 6, set = 0) uniform FogUBO {
+    vec4 fogColor;
+    vec4 fogParams;    // x=density y=heightFalloff z=baseHeight w=maxOpacity
+    vec4 atmosphere;   // xyz=太阳方向 w=太阳强度
+    vec4 atmosphere2;  // x=地面半径 y=大气顶 z=相机高度 w=空气透视开关
+} fog;
+
 // skybox IBL（与 legacy gn3d_pbr.frag GI=0 分支一致）：set0 binding5 = 烘焙天空 cubemap。
 layout(binding = 5, set = 0) uniform samplerCube skyboxCubemap;
 
@@ -170,6 +178,14 @@ float ShadowCalculation(vec4 fragPosLightSpace, float layer, vec3 N, vec3 L) {
     return shadow / float(PCSS_PCF_SAMPLES);
 }
 
+// 天气雾量（与 legacy sceneLighting.glsl fogAmountAt 逐式一致；AP 空气透视留后续）。
+float fogAmountAt(vec3 worldPosition) {
+    float distanceToCamera = length(worldPosition - scene.cameraPos.xyz);
+    float heightScale = exp(-fog.fogParams.y * max(worldPosition.y - fog.fogParams.z, 0.0));
+    float amount = 1.0 - exp(-fog.fogParams.x * heightScale * distanceToCamera);
+    return clamp(amount, 0.0, fog.fogParams.w);
+}
+
 vec3 CalcPBRLight(Light L, vec3 N, vec3 V, vec3 albedo, float roughness, float metallic, vec3 F0) {
     vec3 lightColor = L.color.rgb * L.color.a;
     vec3 Ldir;
@@ -269,5 +285,8 @@ void main() {
     }
 
     vec3 color = ambient + Lo + mat.emissive.rgb * mat.emissive.a;
-    outColor = vec4(color, alpha);
+    // 天气雾（与 legacy 一致；AP 空气透视需 transmittanceLut，留后续）。
+    float fogAmount = fogAmountAt(fragWorldPos);
+    vec3 fogged = mix(fog.fogColor.rgb, color, 1.0 - fogAmount);
+    outColor = vec4(fogged, mix(alpha, 1.0, fogAmount));
 }
