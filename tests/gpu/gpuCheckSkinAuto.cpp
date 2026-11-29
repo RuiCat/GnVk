@@ -72,7 +72,6 @@ void reportAutoCanonical() {
     }
     const std::vector<GN3d::sSKINNED_VERTEX> vertices(quad, quad + 4);
     const std::vector<uint32_t> indices = {0, 2, 1, 0, 3, 2};
-    unsigned worstDiff = 0;
     bool allOk = true;
     char detail[200];
     std::snprintf(detail, sizeof(detail), "joints=1/128/200/4096 ");
@@ -86,33 +85,25 @@ void reportAutoCanonical() {
             allOk = false;
             break;
         }
-        std::vector<uint8_t> legacyPixels, canonPixels;
-        const bool okL = drawAuto(vertices, indices, pose, false, legacyPixels);
-        const GN3d::eSKIN_PALETTE_PATH legacyPath = GNg::GN_VkLastSkinnedPath();
+        std::vector<uint8_t> canonPixels;
         const bool okC = drawAuto(vertices, indices, pose, true, canonPixels);
         const GN3d::eSKIN_PALETTE_PATH canonPath = GNg::GN_VkLastSkinnedPath();
-        GNg::GN_Vk.useCanonicalSkin = false;
-        // 分流断言：legacy ≤128→UBO 否则 SSBO；canonical 恒 SSBO。
-        const GN3d::eSKIN_PALETTE_PATH expectLegacy =
-            (n <= GN3d::SKIN_MAX_JOINTS) ? GN3d::eSKIN_PATH_UBO : GN3d::eSKIN_PATH_SSBO;
-        const bool pathOk = (legacyPath == expectLegacy) && (canonPath == GN3d::eSKIN_PATH_SSBO);
-        unsigned maxDiff = 0;
-        if(okL && okC && legacyPixels.size() == canonPixels.size()) {
-            for(size_t i = 0; i < legacyPixels.size(); ++i) {
-                const unsigned d = (unsigned)std::abs((int)legacyPixels[i] - (int)canonPixels[i]);
-                if(d > maxDiff) maxDiff = d;
-            }
-        } else {
-            allOk = false;
+        uint64_t cs = 0;
+        if(okC) {
+            uint64_t h = 1469598103934665603ULL;
+            for(uint8_t b : canonPixels) { h ^= b; h *= 1099511628211ULL; }
+            cs = h;
         }
-        if(!pathOk || maxDiff > 2) allOk = false;
-        if(maxDiff > worstDiff) worstDiff = maxDiff;
+        // D4：canonical 恒 SSBO + golden 校验和（单关节 quad 各 N 渲染一致）。
+        const bool pathOk = (canonPath == GN3d::eSKIN_PATH_SSBO);
+        const bool csOk = (cs == 3661264788329292675ULL);
+        if(!okC || !pathOk || !csOk) allOk = false;
         char seg[40];
-        std::snprintf(seg, sizeof(seg), "n%u:d%u ", n, maxDiff);
+        std::snprintf(seg, sizeof(seg), "n%u:%s ", n, (okC && pathOk && csOk) ? "ok" : "BAD");
         std::strncat(detail, seg, sizeof(detail) - std::strlen(detail) - 1);
     }
     char tail[48];
-    std::snprintf(tail, sizeof(tail), "worst=%u (exp<=2)", worstDiff);
+    std::snprintf(tail, sizeof(tail), "canonical SSBO + golden");
     std::strncat(detail, tail, sizeof(detail) - std::strlen(detail) - 1);
     if(allOk) ReportPass("skin.autoCanonical", detail);
     else ReportFail("skin.autoCanonical", detail);

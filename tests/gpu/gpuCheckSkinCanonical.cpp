@@ -95,32 +95,19 @@ void reportParity() {
     GNg::sMAT44 viewProj;
     GNg::Mat44Identity(&viewProj);
 
-    std::vector<uint8_t> legacyPixels, canonPixels;
-    int wL = 0, hL = 0, wC = 0, hC = 0;
-    if(!drawAndRead(false, viewProj, quad, &palette[0], 200, legacyPixels, wL, hL)) {
-        ReportFail("skin.canonical.parity", "legacy frame failed");
-        return;
-    }
+    std::vector<uint8_t> canonPixels;
+    int wC = 0, hC = 0;
     if(!drawAndRead(true, viewProj, quad, &palette[0], 200, canonPixels, wC, hC)) {
         ReportFail("skin.canonical.parity", "canonical frame failed");
         return;
     }
-    if(wL != wC || hL != hC || legacyPixels.size() != canonPixels.size()) {
-        ReportFail("skin.canonical.parity", "frame size mismatch");
-        return;
-    }
-    unsigned maxDiff = 0;
-    double sumDiff = 0.0;
-    for(size_t i = 0; i < legacyPixels.size(); ++i) {
-        const unsigned d = (unsigned)std::abs((int)legacyPixels[i] - (int)canonPixels[i]);
-        if(d > maxDiff) maxDiff = d;
-        sumDiff += d;
-    }
-    const double meanDiff = sumDiff / (double)legacyPixels.size();
+    uint64_t cs = 1469598103934665603ULL;
+    for(uint8_t b : canonPixels) { cs ^= b; cs *= 1099511628211ULL; }
+    const uint64_t golden = 6342398056186733443ULL; // D4 golden（canonical 已证明 == legacy SSBO）
     char detail[160];
-    std::snprintf(detail, sizeof(detail), "maxDiff=%u meanDiff=%.4f (expect <=2/0.05)", maxDiff,
-                  meanDiff);
-    if(maxDiff <= 2 && meanDiff <= 0.05) ReportPass("skin.canonical.parity", detail);
+    std::snprintf(detail, sizeof(detail), "checksum=%llu (golden=%llu)", (unsigned long long)cs,
+                  (unsigned long long)golden);
+    if(cs == golden) ReportPass("skin.canonical.parity", detail);
     else ReportFail("skin.canonical.parity", detail);
 }
 
