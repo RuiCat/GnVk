@@ -12,6 +12,7 @@
 #include "cornellGeometry.h"
 #include "cornellRtAs.h"
 #include "cornellVkUtil.h"
+#include "vkRtDenoise.h"
 #include "GN_3DprobeRelocation.h"
 #include "GN_3DprobeUpdate.h"
 
@@ -118,25 +119,7 @@ struct sState {
     float aDynCur[3];
     float aDynPrev[3];
     float aDynRadius;
-    VkShaderModule aFilterShader;
-    VkDescriptorSetLayout aFilterSetLayout;
-    VkPipelineLayout aFilterPipelineLayout;
-    VkPipeline aFilterPipeline;
-    VkDescriptorPool aFilterDescriptorPool;
-    sBuffer aFilterScratch[2];
-    VkDescriptorSet aFilterSets[2][5]; // [累积色所在 history 相位][迭代]
-};
-
-// 与 gn_cornell_filter.comp 的 FilterPC（push constant，32 B）逐字段一致。
-struct sFilterPC {
-    int32_t aWidth;
-    int32_t aHeight;
-    int32_t aStep;
-    float aIsLast;
-    float aSigmaL;
-    float aSigmaZ;
-    float aVarScale;
-    float aPad;
+    GNg::sRtDenoise aDenoise; // P0 滤波委托引擎通用模块（vkRtDenoise）
 };
 
 sState s_state = {};
@@ -146,8 +129,6 @@ const char *kProbeUpdateShaderPath = "assets/shaders/gn_cornell_probe_update.com
 const char *kProbeRelocationShaderPath =
     "assets/shaders/gn_cornell_probe_relocation.comp.spv";
 const char *kRayQueryShaderPath = "assets/shaders/gn_cornell_rq.comp.spv";
-const char *kFilterShaderPath = "assets/shaders/gn_cornell_filter.comp.spv";
-const int kFilterMaxIterations = 5;
 // 累积目标：静止时达到后停止 dispatch、回放缓存；CORNELL_RT_TARGET 可覆盖。
 // 1024 样本 @ 16 spp/帧 = 64 帧，约 1–3 秒收敛，足够交互观察。
 const unsigned int kDefaultTargetSamples = 1024u;
@@ -310,129 +291,6 @@ bool createProbeRelocationPipeline() {
     cpci.layout = s_state.aPipelineLayout;
     return vkCreateComputePipelines(s_state.aCtx.aDevice, VK_NULL_HANDLE, 1, &cpci, nullptr,
                                     &s_state.aRelocPipeline) == VK_SUCCESS;
-}
-
-// P0：à-trous 滤波管线（独立 4-binding layout + 32B push constant）。懒创建。
-bool createFilterPipeline() {
-    if (s_state.aFilterPipeline != VK_NULL_HANDLE) return true;
-    std::vector<unsigned int> spv;
-    if (!loadSpv(kFilterShaderPath, &spv)) return false;
-    VkShaderModuleCreateInfo smci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    smci.codeSize = spv.size() * sizeof(unsigned int);
-    smci.pCode = spv.data();
-    if (vkCreateShaderModule(s_state.aCtx.aDevice, &smci, nullptr, &s_state.aFilterShader) !=
-        VK_SUCCESS) {
-        return false;
-    }
-    VkDescriptorSetLayoutBinding bindings[4] = {};
-    for (int i = 0; i < 4; ++i) {
-        bindings[i].binding = static_cast<uint32_t>(i);
-        bindings[i].descriptorCount = 1;
-        bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-    }
-    VkDescriptorSetLayoutCreateInfo dslci = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dslci.bindingCount = 4u;
-    dslci.pBindings = bindings;
-    if (vkCreateDescriptorSetLayout(s_state.aCtx.aDevice, &dslci, nullptr,
-                                    &s_state.aFilterSetLayout) != VK_SUCCESS) {
-        return false;
-    }
-    VkPushConstantRange pcr = {};
-    pcr.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-    pcr.offset = 0;
-    pcr.size = sizeof(sFilterPC);
-    VkPipelineLayoutCreateInfo plci = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    plci.setLayoutCount = 1;
-    plci.pSetLayouts = &s_state.aFilterSetLayout;
-    plci.pushConstantRangeCount = 1;
-    plci.pPushConstantRanges = &pcr;
-    if (vkCreatePipelineLayout(s_state.aCtx.aDevice, &plci, nullptr,
-                               &s_state.aFilterPipelineLayout) != VK_SUCCESS) {
-        return false;
-    }
-    VkComputePipelineCreateInfo cpci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-    cpci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    cpci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-    cpci.stage.module = s_state.aFilterShader;
-    cpci.stage.pName = "main";
-    cpci.layout = s_state.aFilterPipelineLayout;
-    return vkCreateComputePipelines(s_state.aCtx.aDevice, VK_NULL_HANDLE, 1, &cpci, nullptr,
-                                    &s_state.aFilterPipeline) == VK_SUCCESS;
-}
-
-// P0：滤波 scratch（2 个 ping-pong）+ 每相位×每迭代的 descriptor set。
-// aFilterSets[phase][iter]：iter0 读 historyColor[phase]，iter>0 读上一迭代 scratch；
-// 深度恒读 historyDepth[phase]；outColor 写 scratch[iter%2]；outPixels 恒指显示缓冲。
-bool createFilterResources() {
-    const VkDeviceSize colorBytes =
-        static_cast<VkDeviceSize>(s_state.aWidth) * s_state.aHeight * 16u;
-    for (int i = 0; i < 2; ++i) {
-        if (s_state.aFilterScratch[i].aBuffer != VK_NULL_HANDLE) continue;
-        if (!createVkBuffer(s_state.aCtx.aDevice, s_state.aCtx.aPhysicalDevice, colorBytes,
-                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,
-                            &s_state.aFilterScratch[i])) {
-            std::fprintf(stderr, "[cornellGpuRt] filter scratch %d 分配失败\n", i);
-            return false;
-        }
-    }
-    if (s_state.aFilterDescriptorPool == VK_NULL_HANDLE) {
-        VkDescriptorPoolSize size = {};
-        size.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        size.descriptorCount = 2u * kFilterMaxIterations * 4u;
-        VkDescriptorPoolCreateInfo dpci = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        dpci.maxSets = 2u * kFilterMaxIterations;
-        dpci.poolSizeCount = 1;
-        dpci.pPoolSizes = &size;
-        if (vkCreateDescriptorPool(s_state.aCtx.aDevice, &dpci, nullptr,
-                                   &s_state.aFilterDescriptorPool) != VK_SUCCESS) {
-            return false;
-        }
-        VkDescriptorSetLayout layouts[2 * kFilterMaxIterations];
-        for (int i = 0; i < 2 * kFilterMaxIterations; ++i) layouts[i] = s_state.aFilterSetLayout;
-        VkDescriptorSetAllocateInfo dsai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        dsai.descriptorPool = s_state.aFilterDescriptorPool;
-        dsai.descriptorSetCount = 2u * kFilterMaxIterations;
-        dsai.pSetLayouts = layouts;
-        VkDescriptorSet sets[2 * kFilterMaxIterations];
-        if (vkAllocateDescriptorSets(s_state.aCtx.aDevice, &dsai, sets) != VK_SUCCESS) {
-            return false;
-        }
-        for (int phase = 0; phase < 2; ++phase) {
-            for (int iter = 0; iter < kFilterMaxIterations; ++iter) {
-                s_state.aFilterSets[phase][iter] = sets[phase * kFilterMaxIterations + iter];
-            }
-        }
-    }
-    // 写 descriptor：inColor/inDepth/outColor/outPixels。
-    VkDescriptorBufferInfo scratchInfo[2] = {
-        {s_state.aFilterScratch[0].aBuffer, 0, VK_WHOLE_SIZE},
-        {s_state.aFilterScratch[1].aBuffer, 0, VK_WHOLE_SIZE}};
-    VkDescriptorBufferInfo outInfo = {s_state.aOutBuffer.aBuffer, 0, VK_WHOLE_SIZE};
-    for (int phase = 0; phase < 2; ++phase) {
-        VkDescriptorBufferInfo histColorInfo = {s_state.aHistoryColor[phase].aBuffer, 0,
-                                                VK_WHOLE_SIZE};
-        VkDescriptorBufferInfo histDepthInfo = {s_state.aHistoryDepth[phase].aBuffer, 0,
-                                                VK_WHOLE_SIZE};
-        for (int iter = 0; iter < kFilterMaxIterations; ++iter) {
-            const VkDescriptorBufferInfo *inColor =
-                (iter == 0) ? &histColorInfo : &scratchInfo[(iter - 1) % 2];
-            const VkDescriptorBufferInfo *outColor = &scratchInfo[iter % 2];
-            VkWriteDescriptorSet writes[4] = {};
-            const VkDescriptorBufferInfo *infos[4] = {inColor, &histDepthInfo, outColor, &outInfo};
-            for (int b = 0; b < 4; ++b) {
-                writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-                writes[b].dstSet = s_state.aFilterSets[phase][iter];
-                writes[b].dstBinding = static_cast<uint32_t>(b);
-                writes[b].descriptorCount = 1;
-                writes[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-                writes[b].pBufferInfo = infos[b];
-            }
-            vkUpdateDescriptorSets(s_state.aCtx.aDevice, 4, writes, 0, nullptr);
-        }
-    }
-    return true;
 }
 
 bool createCommandAndFence() {
@@ -702,24 +560,7 @@ void shutdownGpuRt() {
         destroyVkBuffer(device, &s_state.aProbeOffsetBuffer);
         destroyVkBuffer(device, &s_state.aProbeStateBuffer);
         destroyVkBuffer(device, &s_state.aProbeUboBuffer);
-        for (int i = 0; i < 2; ++i) {
-            destroyVkBuffer(device, &s_state.aFilterScratch[i]);
-        }
-        if (s_state.aFilterDescriptorPool != VK_NULL_HANDLE) {
-            vkDestroyDescriptorPool(device, s_state.aFilterDescriptorPool, nullptr);
-        }
-        if (s_state.aFilterPipeline != VK_NULL_HANDLE) {
-            vkDestroyPipeline(device, s_state.aFilterPipeline, nullptr);
-        }
-        if (s_state.aFilterPipelineLayout != VK_NULL_HANDLE) {
-            vkDestroyPipelineLayout(device, s_state.aFilterPipelineLayout, nullptr);
-        }
-        if (s_state.aFilterSetLayout != VK_NULL_HANDLE) {
-            vkDestroyDescriptorSetLayout(device, s_state.aFilterSetLayout, nullptr);
-        }
-        if (s_state.aFilterShader != VK_NULL_HANDLE) {
-            vkDestroyShaderModule(device, s_state.aFilterShader, nullptr);
-        }
+        GNg::rtDenoiseDestroy(&s_state.aDenoise);
         if (s_state.aDescriptorPool != VK_NULL_HANDLE) {
             vkDestroyDescriptorPool(device, s_state.aDescriptorPool, nullptr);
         }
@@ -860,6 +701,13 @@ void rememberCamera(const float eye[3], const float fwd[3], const float right[3]
 
 bool submitFrame(int width, int height, const sRtParams &params, int sampleCount) {
     std::memcpy(s_state.aParamsBuffer.aMapped, &params, sizeof(params));
+    // P0：录制前主机侧绑定滤波输入/输出（避开 VUID-03047）。累积色在 historyColor[write]。
+    if (s_state.aFilterEnabled && s_state.aDenoise.aReady) {
+        const uint32_t wphase = (s_state.aHistoryIndex + 1u) % 2u;
+        GNg::rtDenoiseSetInputs(&s_state.aDenoise, s_state.aHistoryColor[wphase].aBuffer,
+                                s_state.aHistoryDepth[wphase].aBuffer,
+                                s_state.aOutBuffer.aBuffer);
+    }
     VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (vkBeginCommandBuffer(s_state.aCommandBuffer, &bi) != VK_SUCCESS) return false;
@@ -910,40 +758,16 @@ bool submitFrame(int width, int height, const sRtParams &params, int sampleCount
     const uint32_t groupsX = (static_cast<uint32_t>(width) + 7u) / 8u;
     const uint32_t groupsY = (static_cast<uint32_t>(height) + 7u) / 8u;
     vkCmdDispatch(s_state.aCommandBuffer, groupsX, groupsY, 1);
-    // P0：à-trous 空域滤波（时域累积已在上面的 RT dispatch 完成）。
-    // 累积色刚写进 historyColor[write]；屏障后逐迭代读它/scratch，末迭代写显示像素。
-    if (s_state.aFilterEnabled && s_state.aFilterPipeline != VK_NULL_HANDLE) {
-        const uint32_t write = (s_state.aHistoryIndex + 1u) % 2u;
+    // P0：à-trous 空域滤波委托引擎通用模块（时域累积已在上面的 RT dispatch 完成）。
+    if (s_state.aFilterEnabled && s_state.aDenoise.aReady) {
         VkMemoryBarrier barrier = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
         barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
         vkCmdPipelineBarrier(s_state.aCommandBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0,
                              nullptr);
-        vkCmdBindPipeline(s_state.aCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE,
-                          s_state.aFilterPipeline);
-        const int iterations = s_state.aFilterIterations;
-        for (int iter = 0; iter < iterations; ++iter) {
-            const VkDescriptorSet set = s_state.aFilterSets[write][iter];
-            vkCmdBindDescriptorSets(s_state.aCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE,
-                                    s_state.aFilterPipelineLayout, 0, 1, &set, 0, nullptr);
-            sFilterPC pc = {};
-            pc.aWidth = width;
-            pc.aHeight = height;
-            pc.aStep = 1 << iter;
-            pc.aIsLast = (iter == iterations - 1) ? 1.0f : 0.0f;
-            pc.aSigmaL = s_state.aFilterSigmaL;
-            pc.aSigmaZ = s_state.aFilterSigmaZ;
-            pc.aVarScale = s_state.aFilterVarScale;
-            vkCmdPushConstants(s_state.aCommandBuffer, s_state.aFilterPipelineLayout,
-                               VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
-            vkCmdDispatch(s_state.aCommandBuffer, groupsX, groupsY, 1);
-            if (iter < iterations - 1) {
-                vkCmdPipelineBarrier(s_state.aCommandBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0,
-                                     nullptr, 0, nullptr);
-            }
-        }
+        GNg::rtDenoiseRecord(s_state.aCommandBuffer, &s_state.aDenoise, s_state.aFilterIterations,
+                             s_state.aFilterSigmaL, s_state.aFilterSigmaZ, s_state.aFilterVarScale);
     }
     if (vkEndCommandBuffer(s_state.aCommandBuffer) != VK_SUCCESS) return false;
 
@@ -1234,16 +1058,17 @@ bool gpuRtEnableFilter(bool enabled, int iterations, float sigmaL, float sigmaZ,
         s_state.aFilterEnabled = false;
         return true;
     }
-    if (!createFilterPipeline()) {
-        std::fprintf(stderr, "[cornellGpuRt] filter 管线创建失败\n");
-        return false;
-    }
-    if (!createFilterResources()) {
-        std::fprintf(stderr, "[cornellGpuRt] filter 资源创建失败\n");
+    if (!s_state.aDenoise.aReady &&
+        !GNg::rtDenoiseCreate(s_state.aCtx.aDevice, s_state.aCtx.aPhysicalDevice, s_state.aWidth,
+                              s_state.aHeight, &s_state.aDenoise)) {
+        std::fprintf(stderr, "[cornellGpuRt] filter 模块创建失败\n");
         return false;
     }
     s_state.aFilterIterations =
-        iterations < 1 ? 1 : (iterations > kFilterMaxIterations ? kFilterMaxIterations : iterations);
+        iterations < 1 ? 1
+                       : (iterations > GNg::RT_DENOISE_MAX_ITERATIONS
+                              ? GNg::RT_DENOISE_MAX_ITERATIONS
+                              : iterations);
     s_state.aFilterSigmaL = sigmaL > 0.0f ? sigmaL : 0.5f;
     s_state.aFilterSigmaZ = sigmaZ > 0.0f ? sigmaZ : 0.5f;
     s_state.aFilterVarScale = varScale >= 0.0f ? varScale : 2.0f;

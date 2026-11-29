@@ -1,17 +1,16 @@
-// gn_cornell_filter.comp — P0：区域时间平均的空域半（à-trous  cross-bilateral）。
+#version 450
+// gn_rt_denoise.comp — 引擎通用 à-trous 空域滤波（区域时间平均的空域半）。
 //
-// 时域累积已由 gn_cornell_rt.comp 完成（历史缓冲里是 running-mean 的线性 HDR 色）。
-// 本 shader 读累积色 + 深度，做 N 次 à-trous 小波迭代（CPU 侧 ping-pong 多次 dispatch），
-// 每次步长翻倍（1/2/4/8/16），用深度 + 亮度边缘停止保边，用局部方差自适应核宽。
-// 最后一次迭代顺带 tonemap+编码写显示像素（与 rt.comp 的 tonemapAndEncode 同式）。
+// 从 Cornell 预览的 gn_cornell_filter.comp 抽进引擎，设备无关：读累积色 + 深度，
+// 做 N 次 à-trous 小波迭代（调用方 ping-pong 多次 dispatch），步长翻倍，
+// 深度 + 亮度边缘停止保边，局部 3×3 方差自适应核宽。末迭代 tonemap+编码写显示像素。
+// 供引擎 RT-GI / SSGI / 任何路径追踪输出复用（时域累积由上游完成）。
 //
-// 布局（独立 descriptor set，4 个 storage + push constant）：
+// 布局（4 storage + push constant）：
 //   binding 0 = inColor  (vec4[]，累积线性色，.w=样本数)
 //   binding 1 = inDepth  (float[]，视空间前向距离；天空=1e30)
 //   binding 2 = outColor (vec4[]，滤波后线性色，ping-pong scratch)
 //   binding 3 = outPixels(uint[]，RGBA8 显示输出，仅 isLast 时写)
-#version 450
-
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(std430, binding = 0) readonly buffer InColor { vec4 inColor[]; };
@@ -22,17 +21,16 @@ layout(std430, binding = 3) writeonly buffer OutPixels { uint outPixels[]; };
 layout(push_constant) uniform FilterPC {
     int width;
     int height;
-    int step;       // à-trous 步长（1/2/4/8/16）
-    float isLast;   // 1 = 顺带写显示像素
-    float sigmaL;   // 亮度边缘停止 σ
-    float sigmaZ;   // 深度边缘停止 σ（×step）
-    float varScale; // 方差 → σ 放大系数
+    int step;
+    float isLast;
+    float sigmaL;
+    float sigmaZ;
+    float varScale;
     float pad;
 } pc;
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
-// 与 gn_cornell_rt.comp 的 tonemapAndEncode 逐字一致（ACES fit + gamma 2.2）。
 float tonemapAndEncode(float value) {
     value = (value * (2.51 * value + 0.03)) / (value * (2.43 * value + 0.59) + 0.14);
     value = clamp(value, 0.0, 1.0);
@@ -55,8 +53,6 @@ void main() {
     const float centerZ = inDepth[idx];
     const float centerL = luma(center);
 
-    // ── 局部方差估计（固定 3×3 @ step=1，衡量噪声水平）──
-    // 方差大 ⇒ 噪声重 ⇒ 放大亮度 σ ⇒ 更宽的模糊；方差小 ⇒ 保细节。
     float sumL = 0.0;
     float sumL2 = 0.0;
     for (int dy = -1; dy <= 1; ++dy) {
@@ -71,8 +67,6 @@ void main() {
     const float variance = max(sumL2 / 9.0 - meanL * meanL, 0.0);
     const float sigmaLEff = pc.sigmaL * (1.0 + pc.varScale * sqrt(variance));
 
-    // ── à-trous 3×3 B3-spline 核，按 step 跨步采样 ──
-    // 权重：1/16 1/8 1/16 / 1/8 1/4 1/8 / 1/16 1/8 1/16
     const float kW[9] = float[9](0.0625, 0.125, 0.0625,
                                  0.125,  0.25,  0.125,
                                  0.0625, 0.125, 0.0625);
@@ -86,9 +80,7 @@ void main() {
             const int qi = q.y * pc.width + q.x;
             const vec3 sc = inColor[qi].rgb;
             const float sz = inDepth[qi];
-            // 深度边缘停止：同表面（深度接近）才互相模糊；天空(1e30)与几何互不串。
             const float wz = exp(-abs(sz - centerZ) / max(pc.sigmaZ * float(pc.step), 1.0e-4));
-            // 亮度边缘停止：保高光/轮廓边。
             const float wl = exp(-abs(luma(sc) - centerL) / max(sigmaLEff, 1.0e-4));
             const float w = kW[k] * wz * wl;
             sum += sc * w;

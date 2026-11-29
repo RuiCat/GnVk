@@ -245,6 +245,15 @@ void GN_VkSSGIPass();
 // P3：开关 SSGI 时域累积（默认关；开启需时域管线就绪）。空域双边 + 相机重投影时域混合。
 void GN_VkSetSsgiTemporal(bool enabled);
 bool GN_VkSsgiTemporalActive();
+// 引擎通用 à-trous 空域滤波（区域时间平均的空域半，设备绑定 GN_Vk）。
+// 供通用 RT-GI post-trace 去噪：上游 trace+时域累积写 color/depth buffer，
+// 录制前 SetInputs，再 Record N 次迭代（末迭代 tonemap 写 RGBA8 显示缓冲）。
+bool GN_VkRtDenoiseCreate(int width, int height);
+void GN_VkRtDenoiseSetInputs(VkBuffer inColor, VkBuffer inDepth, VkBuffer outPixels);
+void GN_VkRtDenoiseRecord(VkCommandBuffer cb, int iterations, float sigmaL, float sigmaZ,
+                          float varScale);
+bool GN_VkRtDenoiseReady();
+void GN_VkRtDenoiseDestroy();
 
 // — 探针（G5b-2）：设置探针权重（0=关，默认；写 probe UBO.weight）。
 void GN_VkSetProbeWeight(float weight);
