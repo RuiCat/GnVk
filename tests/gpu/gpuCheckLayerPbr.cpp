@@ -280,6 +280,78 @@ void reportParityHdr() {
     GNg::GN_VkDestroyTexture(flatNormal);
 }
 
+// A2 split-sum IBL parity（GI>0）：启用 GI，legacy 与 canonical 都走 SH9+预滤波+BRDF LUT
+// 分支，读线性 hdrImage 对比。结束后关 GI 恢复默认（避免影响后续站点）。
+void reportParityGi() {
+    GN3d::sTEXTURE_SAMPLER sampler;
+    GNg::sTEXTURE_GPU whiteTex, flatNormal;
+    const auto white = solidPixels(8, 8, 255, 255, 255);
+    const auto flat = solidPixels(8, 8, 188, 188, 255);
+    if(!GNg::GN_VkCreateTextureRGBA8(white.data(), 8, 8, sampler, whiteTex) ||
+       !GNg::GN_VkCreateTextureRGBA8(flat.data(), 8, 8, sampler, flatNormal)) {
+        ReportFail("layer.pbr.parityGi", "texture create failed");
+        return;
+    }
+    GNg::VkVertex3D quad[4];
+    makeQuad(quad);
+    const uint32_t indicesBA[6] = {0, 2, 1, 0, 3, 2};
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+    const GN3d::sLIGHT_UBO light = makeDirLight();
+    GN3d::sMATERIAL_UBO mat = makeMaterial();
+    mat.aPbr[0] = 0.9f;
+    const int width = (int)Extent().width, height = (int)Extent().height;
+    auto readHdrCenter = [&](sFLOAT_PIXEL &out) -> bool {
+        std::vector<uint8_t> hdr;
+        if(!ReadColorImage(Hooks().hdrImage, VK_FORMAT_R16G16B16A16_SFLOAT,
+                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, width, height, hdr))
+            return false;
+        const size_t off = ((size_t)(height / 2) * width + width / 2) * 8u;
+        uint16_t rh[4];
+        std::memcpy(rh, &hdr[off], 8);
+        out.r = HalfToFloat(rh[0]);
+        out.g = HalfToFloat(rh[1]);
+        out.b = HalfToFloat(rh[2]);
+        return true;
+    };
+    GNg::GN_VkEnableGI(true); // 开 GI ⇒ split-sum 分支
+    sFLOAT_PIXEL legacyCenter{};
+    bool okL = false;
+    if(GNg::GN_VkBeginFrame()) {
+        GNg::GN_VkBegin3DPassPBR(&identity, &eye, &light, sizeof(light));
+        GNg::GN_VkDraw3DPBR(quad, 4, indicesBA, 6, &identity, 1.0f, 1.0f, 1.0f, 0.9f, 0.0f, 1.0f);
+        GNg::GN_VkEnd3DPass();
+        GNg::GN_VkEndFrame();
+        vkQueueWaitIdle(Queue());
+        okL = readHdrCenter(legacyCenter);
+    }
+    sFLOAT_PIXEL canonCenter{};
+    bool okC = false;
+    if(GNg::GN_VkBeginFrame()) {
+        GNg::GN_VkBegin3DPass(&identity, &eye, 0, 0);
+        GNg::GN_VkLayerDrawPBR(identity, identity, eye, light.ambientLight, &light, sizeof(light),
+                               mat, &whiteTex, &flatNormal, quad, 4, indicesBA, 6);
+        GNg::GN_VkEnd3DPass();
+        GNg::GN_VkEndFrame();
+        vkQueueWaitIdle(Queue());
+        okC = readHdrCenter(canonCenter);
+    }
+    GNg::GN_VkEnableGI(false); // 恢复默认（GI 关）
+    const float diff = std::fabs(legacyCenter.r - canonCenter.r) +
+                       std::fabs(legacyCenter.g - canonCenter.g) +
+                       std::fabs(legacyCenter.b - canonCenter.b);
+    char detail[224];
+    std::snprintf(detail, sizeof(detail),
+                  "legacyHDR=%.3f,%.3f,%.3f canonHDR=%.3f,%.3f,%.3f diff=%.4f (exp<=0.1)",
+                  legacyCenter.r, legacyCenter.g, legacyCenter.b, canonCenter.r, canonCenter.g,
+                  canonCenter.b, diff);
+    if(okL && okC && diff <= 0.1f) ReportPass("layer.pbr.parityGi", detail);
+    else ReportFail("layer.pbr.parityGi", detail);
+    GNg::GN_VkDestroyTexture(whiteTex);
+    GNg::GN_VkDestroyTexture(flatNormal);
+}
+
 void reportInvalid() {
     GN3d::sTEXTURE_SAMPLER sampler;
     GNg::sTEXTURE_GPU tex;
@@ -325,6 +397,7 @@ void RunLayerPbrChecks() {
     reportNormalMap();
     reportIbl();
     reportParityHdr();
+    reportParityGi();
     reportInvalid();
     GNg::GN_VkLayerPbrShutdown();
 }

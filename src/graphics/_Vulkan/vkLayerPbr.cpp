@@ -11,6 +11,7 @@
 #include <GN.h>
 #include "GN_Vk.h"
 #include "GN_3Dlight.h"
+#include "giParams.h"
 #include "vkInternal.h"
 #include "vkLayerPbr.h"
 
@@ -77,8 +78,9 @@ GN3d::sPIPELINE_DESC makePbrPipelineDesc() {
 }
 
 bool createPbrLayouts() {
-    // set0：binding0 SceneUBO + binding2 LightUBO + binding5 skybox cubemap。
-    VkDescriptorSetLayoutBinding sb[3] = {};
+    // set0：binding0 SceneUBO + binding2 LightUBO + binding5 skybox + binding7 GIUBO
+    //       + binding8 预滤波 cubemap + binding9 BRDF LUT。
+    VkDescriptorSetLayoutBinding sb[6] = {};
     sb[0].binding = 0;
     sb[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     sb[0].descriptorCount = 1;
@@ -91,9 +93,21 @@ bool createPbrLayouts() {
     sb[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     sb[2].descriptorCount = 1;
     sb[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    sb[3].binding = 7;
+    sb[3].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    sb[3].descriptorCount = 1;
+    sb[3].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    sb[4].binding = 8;
+    sb[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sb[4].descriptorCount = 1;
+    sb[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    sb[5].binding = 9;
+    sb[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sb[5].descriptorCount = 1;
+    sb[5].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     VkDescriptorSetLayoutCreateInfo si{};
     si.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    si.bindingCount = 3;
+    si.bindingCount = 6;
     si.pBindings = sb;
     if(vkCreateDescriptorSetLayout(GN_Vk.device, &si, nullptr, &s_sceneSetLayout) != VK_SUCCESS)
         return false;
@@ -175,7 +189,18 @@ bool createPbrSets() {
     skyInfo.sampler = GN_Vk.skyboxSampler;
     skyInfo.imageView = GN_Vk.skyboxView;
     skyInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkWriteDescriptorSet sw[3] = {};
+    VkDescriptorBufferInfo giInfo{};
+    giInfo.buffer = GN_Vk.giUBOBuffer;
+    giInfo.range = sizeof(GN3d::sGI_UBO);
+    VkDescriptorImageInfo envInfo{};
+    envInfo.sampler = GN_Vk.envPrefilteredSampler;
+    envInfo.imageView = GN_Vk.envPrefilteredView;
+    envInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkDescriptorImageInfo brdfInfo{};
+    brdfInfo.sampler = GN_Vk.brdfLutSampler;
+    brdfInfo.imageView = GN_Vk.brdfLutView;
+    brdfInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet sw[6] = {};
     sw[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     sw[0].dstSet = s_sceneSet;
     sw[0].dstBinding = 0;
@@ -194,7 +219,25 @@ bool createPbrSets() {
     sw[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     sw[2].descriptorCount = 1;
     sw[2].pImageInfo = &skyInfo;
-    vkUpdateDescriptorSets(GN_Vk.device, 3, sw, 0, nullptr);
+    sw[3].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    sw[3].dstSet = s_sceneSet;
+    sw[3].dstBinding = 7;
+    sw[3].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    sw[3].descriptorCount = 1;
+    sw[3].pBufferInfo = &giInfo;
+    sw[4].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    sw[4].dstSet = s_sceneSet;
+    sw[4].dstBinding = 8;
+    sw[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sw[4].descriptorCount = 1;
+    sw[4].pImageInfo = &envInfo;
+    sw[5].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    sw[5].dstSet = s_sceneSet;
+    sw[5].dstBinding = 9;
+    sw[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sw[5].descriptorCount = 1;
+    sw[5].pImageInfo = &brdfInfo;
+    vkUpdateDescriptorSets(GN_Vk.device, 6, sw, 0, nullptr);
 
     VkDescriptorBufferInfo matInfo{};
     matInfo.buffer = s_materialUBO;
@@ -213,6 +256,9 @@ bool createPbrSets() {
 bool ensurePbrReady() {
     if(s_ready) return true;
     if(!GN_Vk.initialized || !GN_Vk.renderPass3D || !GN_Vk.descriptorPool) return false;
+    // split-sum IBL 需预滤波 cubemap + BRDF LUT；未烘焙时先 rebake（与引擎 GI 路径一致）。
+    if(GN_Vk.envPrefilteredView == VK_NULL_HANDLE || GN_Vk.brdfLutView == VK_NULL_HANDLE)
+        GN_VkRebakeEnvironment();
     if(!createPbrLayouts()) { GN_VkLayerPbrShutdown(); return false; }
     s_vertSpv = LoadSPIRVFile("assets/shaders/gn3d_pbr_canonical.vert.spv");
     s_fragSpv = LoadSPIRVFile("assets/shaders/gn3d_pbr_canonical.frag.spv");
