@@ -231,6 +231,9 @@ void GN_VkSetSsgiStrength(float strength);
 // — G3：按当前天空参数重烘环境（6 面 → CPU 预滤波 → 上传 → 只更新 GI UBO 的 SH9）。
 // 必须在 3D pass 之外调用；未初始化/资源缺失/失败返回 false 且保留旧环境。
 bool GN_VkRebakeEnvironment();
+// 最近一次环境烘焙的 SH9 L0 亮度（线性）。供调用方做闭环自动曝光：
+// EV = log2(中灰 / L0)，避免曝光 ramp 与烘焙暮光衰减错配导致地面过曝。
+float GN_VkEnvironmentLuma();
 
 // — SSAO（G2b）：在 G-Buffer 绘制之后、GN_VkDeferredLighting 之前调用。
 // GI UBO 的 indirect.w<=0 时直接返回（默认关，观感/开销不变）。

@@ -506,7 +506,16 @@ void applySky(double jd, float lat, const GNg::sVEC3 &camPos, float camH) {
     gLight->SetDirection(gMoonSlot, {-cel.moonDir.x, -cel.moonDir.y, -cel.moonDir.z});
     gLight->SetIntensity(gMoonSlot, env.moonLightIntensity);
     gLight->SetAmbient(env.ambientColor, 1.0f);
-    GNg::GN_VkSetExposure(env.exposureEV);
+    // 曝光 = min(开环 ramp, 闭环实测)。闭环用烘焙 SH9 L0 减去夜底偏移（月晕/气辉解析底
+    // ≈0.02）反解 EV：暮光时 SH9 陈旧/偏亮会把开环 ramp 的 ×128 拉回实测水平，消除地面
+    // 过曝纯白；夜间实测≈夜基线 ⇒ 回到夜曝光，星空/夜蓝不被压黑。
+    float ev = env.exposureEV;
+    const float envLuma = GNg::GN_VkEnvironmentLuma();
+    if (envLuma > 1.0e-5f) {
+        const float closed = std::log2(0.18f / fmaxf(envLuma - 0.02f, 1.0e-5f));
+        ev = std::min(ev, std::min(7.0f, std::max(0.0f, closed)));
+    }
+    GNg::GN_VkSetExposure(ev);
     GNg::GN_VkSetBloom(0.10f, 2.0f, 0.5f);
 
     // 篝火闪烁 + 窗光（夜）——强度按夜曝光口径标定（EV+7 放大 128×）
@@ -658,7 +667,7 @@ GN_CALL void AppDisplay2D(unsigned int nTime) {
     gSnow.update(1.0f / 30.0f);
 
     // IBL 重烘挂起到 AppRun（无 render pass 活跃时才允许重烘；用上一帧天空参数）
-    if (rebakeNow || (seg == 0 && local > 0 && local % 30 == 0)) gPendingRebake = true;
+    if (rebakeNow || local % 10 == 0) gPendingRebake = true; // 闭环曝光需密重烘跟踪暮光
 
     GNg::cRENDER_FRAME frame;
     if (gShadow.aValid)

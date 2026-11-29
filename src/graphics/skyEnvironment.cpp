@@ -37,6 +37,21 @@ GNg::sVEC3 mixVec(const GNg::sVEC3 &a, const GNg::sVEC3 &b, float t) {
 
 GNg::sVEC3 scaleVec(const GNg::sVEC3 &v, float s) { return {v.x * s, v.y * s, v.z * s}; }
 
+// 黄昏场景照度经验曲线（log2 空间分段线性）：民用→航海→天文昏影每 ~6° 降 ~10×。
+// 锚点对照真实黄昏照度量级（白天 ~0.3 渲染口径 → 天文夜 ~6e-4）。环境光与曝光共用它，
+// 保证"环境光×2^EV"在任意太阳高度都≈中灰，消除暮光地面过曝。
+float twilightIlluminance(float altDeg) {
+    const float a[5] = {2.0f, -4.0f, -10.0f, -16.0f, -22.0f};
+    const float l[5] = {0.30f, 0.06f, 0.006f, 0.0008f, 0.0006f};
+    if(altDeg >= a[0]) return l[0];
+    for(int i = 0; i < 4; ++i) {
+        if(altDeg >= a[i + 1]) {
+            const float t = (altDeg - a[i + 1]) / (a[i] - a[i + 1]);
+            return std::exp2f((1.0f - t) * std::log2(l[i + 1]) + t * std::log2(l[i]));
+        }
+    }
+    return l[4];
+}
 } // namespace
 
 sSKY_ENVIRONMENT deriveSkyEnvironment(const sSKY_ENV_INPUT &input) {
@@ -47,13 +62,15 @@ sSKY_ENVIRONMENT deriveSkyEnvironment(const sSKY_ENV_INPUT &input) {
     const float moonAltDeg = cel.moonAltitude / kDegToRad;
     const float overcast = clamp01(w.cloudCoverage * 0.7f +
                                    (w.rain > w.snow ? w.rain : w.snow) * 0.6f);
+    // 黄昏照度曲线驱动环境光与曝光（见 twilightIlluminance 注释）。
+    const float twilightL = twilightIlluminance(sunAltDeg);
+    const float twilightFactor = clamp01(twilightL / 0.30f);
 
     // ── 夜空可见度：天文昏影终(-18°)→民用昏影(-6°) ──
     env.nightVis = 1.0f - smoothstep(-18.0f, -6.0f, sunAltDeg);
     const float dayFactor = smoothstep(-14.0f, -2.0f, sunAltDeg);
 
-    // ── 曝光：白天 EV0 → 天文夜 +7；阴天略补 ──
-    env.exposureEV = kNightExposureEV * (1.0f - dayFactor) + 0.7f * overcast;
+    // ── 曝光：在环境色之后按黄昏照度曲线反解（见下方），不再用高度 ramp ──
 
     // ── 太阳光：颜色 = 大气透射率（日落自然红），强度按高度淡入 ──
     {
@@ -78,14 +95,19 @@ sSKY_ENVIRONMENT deriveSkyEnvironment(const sSKY_ENV_INPUT &input) {
                                      0.20f * w.fog);
     const float moonBoost = 0.03f * clamp01(cel.moonIlluminated) *
                             smoothstep(-2.0f, 8.0f, moonAltDeg);
-    float ambient = dayAmbient * dayFactor + (0.02f + moonBoost) * (1.0f - dayFactor);
+    float ambient = dayAmbient * twilightFactor + (0.02f + moonBoost) * (1.0f - twilightFactor);
     if (ambient < kNightAmbientFloor) ambient = kNightAmbientFloor;
     env.ambientScale = ambient;
     const GNg::sVEC3 dayAmbColor = scaleVec({0.25f, 0.28f, 0.35f}, dayAmbient);
     const GNg::sVEC3 nightAmbColor = scaleVec({0.0004f, 0.0006f, 0.0012f},
                                               1.0f + 2.0f * clamp01(cel.moonIlluminated) *
                                                   smoothstep(-2.0f, 8.0f, moonAltDeg));
-    env.ambientColor = mixVec(nightAmbColor, dayAmbColor, dayFactor);
+    env.ambientColor = mixVec(nightAmbColor, dayAmbColor, twilightFactor);
+    // 曝光对准黄昏照度曲线（而非解析环境光/高度 ramp）：LUT 暮光在 -8°..-14° 仍比夜基线亮
+    // 10-100×，旧 ramp 在那里已把 EV 抬到 7 ⇒ 地面过曝纯白（用户多轮实测）。
+    // EV = log2(中灰 0.18 / 场景照度 L)，白天 L=0.3⇒EV0，天文夜 L=6e-4⇒EV≈8.2 钳 7。
+    env.exposureEV = fminf(kNightExposureEV, fmaxf(0.0f, std::log2(0.18f / twilightL))) +
+                     0.7f * overcast;
 
     // ── 雾色：天空地平线辐亮度同源（LUT 可用时物理积分，否则解析回退）──
     {

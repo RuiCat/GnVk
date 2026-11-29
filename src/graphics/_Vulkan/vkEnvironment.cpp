@@ -12,6 +12,8 @@
 #include <vector>
 
 namespace GNg {
+// 最近一次环境烘焙的 SH9 L0 亮度（线性）；闭环自动曝光读取（GN_VkEnvironmentLuma）。
+static float s_envLuma = 0.3f;
 namespace {
 
 // G1b：烘焙得到的 GI UBO 快照（SKY 预设恢复用）。
@@ -705,6 +707,7 @@ void init3DEnvironment() {
     std::vector<float> prefiltered;
     float sh[GN3d::SH9_FLOAT_COUNT] = {};
     if(!prefilterEnvironment(envFaces, prefiltered, sh)) return;
+    s_envLuma = 0.2126f * sh[0] + 0.7152f * sh[1] + 0.0722f * sh[2];
     if(!uploadPrefilteredCubemap(prefiltered)) {
         fprintf(stderr, "[GN_Vk] 警告: 预滤波 cubemap 上传失败（G1a）\n");
     }
@@ -720,6 +723,7 @@ bool bakeAndUploadEnvironment(const VkSkyParams &skyParams) {
     std::vector<float> prefiltered;
     float sh[GN3d::SH9_FLOAT_COUNT] = {};
     if(!prefilterEnvironment(envFaces, prefiltered, sh)) return false;
+    s_envLuma = 0.2126f * sh[0] + 0.7152f * sh[1] + 0.0722f * sh[2];
     VkImage newImage = VK_NULL_HANDLE;
     VkDeviceMemory newMemory = VK_NULL_HANDLE;
     VkImageView newView = VK_NULL_HANDLE;
@@ -851,4 +855,5 @@ void GN_VkSetEnvironmentLighting(GN3d::eENV_LIGHTING mode, float ambientScale) {
     if(sHasBakedGiUbo) GN_VkSetGI(sBakedGiUbo);
 }
 
+float GN_VkEnvironmentLuma() { return s_envLuma; }
 } // namespace GNg
