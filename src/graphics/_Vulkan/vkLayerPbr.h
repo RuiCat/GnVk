@@ -24,5 +24,7 @@ bool GN_VkLayerDrawPBRPass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &mater
                            const void *vertices, uint32_t vertexCount, const uint32_t *indices,
                            uint32_t indexCount);
 void GN_VkLayerPbrShutdown();
+// D0：帧首调用，重置材质槽游标（BeginFrame 已等上一帧 fence，复用安全）。
+void GN_VkLayerPbrFrameReset();
 } // namespace GNg
 #endif

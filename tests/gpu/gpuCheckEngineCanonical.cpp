@@ -181,11 +181,41 @@ void reportEngineBlendParity() {
     deleteModels(models, 2);
 }
 
+// D0：>8 draw（12 mesh）触发材质槽动态扩容 + 帧首重置，双轨整帧 parity。
+void reportEngineManyMeshParity() {
+    if(!EngineReady()) {
+        ReportSkip("path.engineCanonical.manyMesh", "engine not ready");
+        return;
+    }
+    const uint32_t kCount = 12; // > kInitialMaterialSlots(8)，强制扩容
+    GN3d::cMODEL *models[kCount];
+    for(uint32_t i = 0; i < kCount; ++i) {
+        const float t = (float)i / (float)(kCount - 1);
+        models[i] = makeCube(-0.9f + 1.8f * t, 0.2f + 0.6f * t, 0.8f - 0.5f * t, 0.3f + 0.4f * t,
+                             0.3f + 0.5f * t, (i % 3 == 0) ? 0.7f : 0.0f);
+    }
+    std::vector<float> legacyHdr, canonHdr;
+    const bool okL = renderScene(models, kCount, false, legacyHdr);
+    const bool okC = renderScene(models, kCount, true, canonHdr);
+    GNg::GN_Vk.useCanonicalPbr = false;
+    float maxDiff = 0.0f;
+    if(okL && okC && legacyHdr.size() == canonHdr.size())
+        for(size_t i = 0; i < legacyHdr.size(); ++i)
+            maxDiff = std::max(maxDiff, std::fabs(legacyHdr[i] - canonHdr[i]));
+    char detail[160];
+    std::snprintf(detail, sizeof(detail), "meshes=12(>8 slots) fullFrame maxDiff=%.4f (exp<=0.1)",
+                  maxDiff);
+    if(okL && okC && maxDiff <= 0.1f) ReportPass("path.engineCanonical.manyMesh", detail);
+    else ReportFail("path.engineCanonical.manyMesh", detail);
+    deleteModels(models, kCount);
+}
+
 } // namespace
 
 void RunEngineCanonicalChecks() {
     reportEngineParity();
     reportEngineBlendParity();
+    reportEngineManyMeshParity();
 }
 
 } // namespace GpuCheck

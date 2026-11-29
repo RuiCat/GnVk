@@ -2,6 +2,7 @@
 #include <GN.h>
 #include "GN_Vk.h"
 #include "vkInternal.h"
+#include "vkLayerPbr.h" // D0：canonical PBR 材质槽帧首重置
 #include "vkValidation.h" // 校验模式下的帧内命令缓冲分段标签
 
 #include <cstring>
@@ -103,6 +104,7 @@ bool GN_VkBeginFrame() {
     if(!GN_Vk.initialized) return false;
     // pass 内延迟纹理上传：必须在 vkWaitForFences 之后处理，否则 GPU 还在用旧帧资源。
     vkWaitForFences(GN_Vk.device, 1, &GN_Vk.inFlightFence, VK_TRUE, UINT64_MAX);
+    GN_VkLayerPbrFrameReset(); // D0：上一帧 fence 已完成，canonical 材质槽游标归零复用安全
     // 3D 动态缓冲退休表：只有在这里（上一帧 fence 已完成）释放才安全。
     // CSM 4 级在同一 command buffer 内录制，pass 内释放会命中同帧 UAF。
     releaseRetired3DBuffers();

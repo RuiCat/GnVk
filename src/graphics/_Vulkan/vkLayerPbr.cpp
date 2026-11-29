@@ -33,16 +33,17 @@ VkPipeline s_pbrPipeline = VK_NULL_HANDLE;       // OPAQUE/MASK（不混合）
 VkPipeline s_pbrPipelineBlend = VK_NULL_HANDLE;  // BLEND（srcAlpha/oneMinusSrcAlpha）
 std::vector<uint32_t> s_vertSpv, s_fragSpv;
 
-// B4：引擎一帧多 mesh，材质 UBO+纹理用环形槽（每 draw 占一槽，避免覆写冲突）。
-constexpr uint32_t kMaterialSlots = 8u;
+// B4/D0：引擎一帧多 mesh，材质 UBO+纹理用环形槽（每 draw 占一槽）。BeginFrame 已等上一帧
+// fence（单 inFlightFence），跨帧复用安全；帧首重置 cursor，帧内按需动态扩容（任意 draw 数）。
+constexpr uint32_t kInitialMaterialSlots = 8u;
 VkBuffer s_sceneUBO = VK_NULL_HANDLE, s_lightUBO = VK_NULL_HANDLE;
-VkBuffer s_materialUBO[kMaterialSlots] = {};
+std::vector<VkBuffer> s_materialUBO;
 VkDeviceMemory s_sceneMem = VK_NULL_HANDLE, s_lightMem = VK_NULL_HANDLE;
-VkDeviceMemory s_materialMem[kMaterialSlots] = {};
+std::vector<VkDeviceMemory> s_materialMem;
 VkBuffer s_vertexBuffer = VK_NULL_HANDLE, s_indexBuffer = VK_NULL_HANDLE;
 VkDeviceMemory s_vertexMem = VK_NULL_HANDLE, s_indexMem = VK_NULL_HANDLE;
 VkDescriptorSet s_sceneSet = VK_NULL_HANDLE;
-VkDescriptorSet s_materialSet[kMaterialSlots] = {};
+std::vector<VkDescriptorSet> s_materialSet;
 uint32_t s_slotCursor = 0u;
 bool s_ready = false;
 
@@ -182,10 +183,14 @@ bool createPbrBuffers() {
     CreateBuf(sizeof(GN3d::sLIGHT_UBO), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
               s_lightUBO, s_lightMem);
-    for(uint32_t i = 0; i < kMaterialSlots; ++i)
+    for(uint32_t i = 0; i < kInitialMaterialSlots; ++i) {
+        VkBuffer buf = VK_NULL_HANDLE;
+        VkDeviceMemory mem = VK_NULL_HANDLE;
         CreateBuf(256, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                  s_materialUBO[i], s_materialMem[i]);
+                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, buf, mem);
+        s_materialUBO.push_back(buf);
+        s_materialMem.push_back(mem);
+    }
     CreateBuf(kVertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
               s_vertexBuffer, s_vertexMem);
@@ -193,23 +198,23 @@ bool createPbrBuffers() {
               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
               s_indexBuffer, s_indexMem);
     bool ok = s_sceneUBO && s_lightUBO && s_vertexBuffer && s_indexBuffer;
-    for(uint32_t i = 0; i < kMaterialSlots; ++i) ok = ok && s_materialUBO[i];
+    for(uint32_t i = 0; i < s_materialUBO.size(); ++i) ok = ok && s_materialUBO[i];
     return ok;
 }
 
 bool createPbrSets() {
-    VkDescriptorSetLayout setLayouts[1 + kMaterialSlots];
+    VkDescriptorSetLayout setLayouts[1 + kInitialMaterialSlots];
     setLayouts[0] = s_sceneSetLayout;
-    for(uint32_t i = 0; i < kMaterialSlots; ++i) setLayouts[1 + i] = s_materialSetLayout;
-    VkDescriptorSet sets[1 + kMaterialSlots] = {};
+    for(uint32_t i = 0; i < kInitialMaterialSlots; ++i) setLayouts[1 + i] = s_materialSetLayout;
+    VkDescriptorSet sets[1 + kInitialMaterialSlots] = {};
     VkDescriptorSetAllocateInfo alloc{};
     alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     alloc.descriptorPool = GN_Vk.descriptorPool;
-    alloc.descriptorSetCount = 1 + kMaterialSlots;
+    alloc.descriptorSetCount = 1 + kInitialMaterialSlots;
     alloc.pSetLayouts = setLayouts;
     if(vkAllocateDescriptorSets(GN_Vk.device, &alloc, sets) != VK_SUCCESS) return false;
     s_sceneSet = sets[0];
-    for(uint32_t i = 0; i < kMaterialSlots; ++i) s_materialSet[i] = sets[1 + i];
+    for(uint32_t i = 0; i < kInitialMaterialSlots; ++i) s_materialSet.push_back(sets[1 + i]);
 
     VkDescriptorBufferInfo sceneInfo{};
     sceneInfo.buffer = s_sceneUBO;
@@ -323,9 +328,9 @@ bool createPbrSets() {
     sw[10].pImageInfo = &skyViewInfo;
     vkUpdateDescriptorSets(GN_Vk.device, 11, sw, 0, nullptr);
 
-    VkDescriptorBufferInfo matInfo[kMaterialSlots] = {};
-    VkWriteDescriptorSet mw[kMaterialSlots] = {};
-    for(uint32_t i = 0; i < kMaterialSlots; ++i) {
+    VkDescriptorBufferInfo matInfo[kInitialMaterialSlots] = {};
+    VkWriteDescriptorSet mw[kInitialMaterialSlots] = {};
+    for(uint32_t i = 0; i < kInitialMaterialSlots; ++i) {
         matInfo[i].buffer = s_materialUBO[i];
         matInfo[i].range = 256;
         mw[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -335,8 +340,44 @@ bool createPbrSets() {
         mw[i].descriptorCount = 1;
         mw[i].pBufferInfo = &matInfo[i];
     }
-    vkUpdateDescriptorSets(GN_Vk.device, kMaterialSlots, mw, 0, nullptr);
+    vkUpdateDescriptorSets(GN_Vk.device, kInitialMaterialSlots, mw, 0, nullptr);
     return true;
+}
+
+// D0：帧内 draw 数超初始槽时动态扩一槽（建 UBO + 分配 set + 写 binding0）。返回新槽下标，失败返回 UINT32_MAX。
+uint32_t growMaterialSlot() {
+    VkBuffer buf = VK_NULL_HANDLE;
+    VkDeviceMemory mem = VK_NULL_HANDLE;
+    CreateBuf(256, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, buf, mem);
+    if(!buf) return UINT32_MAX;
+    VkDescriptorSetLayout layout = s_materialSetLayout;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    VkDescriptorSetAllocateInfo alloc{};
+    alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    alloc.descriptorPool = GN_Vk.descriptorPool;
+    alloc.descriptorSetCount = 1;
+    alloc.pSetLayouts = &layout;
+    if(vkAllocateDescriptorSets(GN_Vk.device, &alloc, &set) != VK_SUCCESS) {
+        vkDestroyBuffer(GN_Vk.device, buf, nullptr);
+        vkFreeMemory(GN_Vk.device, mem, nullptr);
+        return UINT32_MAX;
+    }
+    VkDescriptorBufferInfo info{};
+    info.buffer = buf;
+    info.range = 256;
+    VkWriteDescriptorSet w{};
+    w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w.dstSet = set;
+    w.dstBinding = 0;
+    w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    w.descriptorCount = 1;
+    w.pBufferInfo = &info;
+    vkUpdateDescriptorSets(GN_Vk.device, 1, &w, 0, nullptr);
+    s_materialUBO.push_back(buf);
+    s_materialMem.push_back(mem);
+    s_materialSet.push_back(set);
+    return (uint32_t)(s_materialSet.size() - 1);
 }
 
 bool ensurePbrReady() {
@@ -371,15 +412,18 @@ void destroyPbrBuffer(VkBuffer &buf, VkDeviceMemory &mem) {
 void GN_VkLayerPbrShutdown() {
     if(GN_Vk.device && GN_Vk.descriptorPool) {
         if(s_sceneSet) vkFreeDescriptorSets(GN_Vk.device, GN_Vk.descriptorPool, 1, &s_sceneSet);
-        for(uint32_t i = 0; i < kMaterialSlots; ++i)
+        for(uint32_t i = 0; i < s_materialSet.size(); ++i)
             if(s_materialSet[i])
                 vkFreeDescriptorSets(GN_Vk.device, GN_Vk.descriptorPool, 1, &s_materialSet[i]);
     }
     s_sceneSet = VK_NULL_HANDLE;
-    for(uint32_t i = 0; i < kMaterialSlots; ++i) s_materialSet[i] = VK_NULL_HANDLE;
+    s_materialSet.clear();
     destroyPbrBuffer(s_sceneUBO, s_sceneMem);
     destroyPbrBuffer(s_lightUBO, s_lightMem);
-    for(uint32_t i = 0; i < kMaterialSlots; ++i) destroyPbrBuffer(s_materialUBO[i], s_materialMem[i]);
+    for(uint32_t i = 0; i < s_materialUBO.size(); ++i)
+        destroyPbrBuffer(s_materialUBO[i], s_materialMem[i]);
+    s_materialUBO.clear();
+    s_materialMem.clear();
     destroyPbrBuffer(s_vertexBuffer, s_vertexMem);
     destroyPbrBuffer(s_indexBuffer, s_indexMem);
     if(GN_Vk.device) {
@@ -416,8 +460,12 @@ static bool drawPbrCore(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3
     if(vtxSize > kVertexBytes || idxSize > kIndexBytes) return false;
     if(!ensurePbrReady()) return false;
 
-    const uint32_t slot = s_slotCursor;
-    s_slotCursor = (s_slotCursor + 1u) % kMaterialSlots;
+    uint32_t slot = s_slotCursor++;
+    if(slot >= s_materialSet.size()) {
+        const uint32_t grown = growMaterialSlot();
+        if(grown == UINT32_MAX) return false;
+        slot = grown;
+    }
 
     void *mapped = nullptr;
     VkSceneUBO scene{};
@@ -487,6 +535,9 @@ static bool drawPbrCore(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3
     }
     return true;
 }
+
+// D0：帧首重置材质槽游标。BeginFrame 已等上一帧 fence，复用槽安全；帧内 draw 独占槽。
+void GN_VkLayerPbrFrameReset() { s_slotCursor = 0u; }
 
 bool GN_VkLayerDrawPBR(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3 &cameraPos,
                        const float ambient[4], const void *lightUBO, uint32_t lightUBOSize,
