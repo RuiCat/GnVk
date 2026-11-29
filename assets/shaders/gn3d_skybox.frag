@@ -54,11 +54,14 @@ void main() {
     if (useAtmosphere) {
         vec3 lut = textureLod(skyViewLut, skyViewUv(dir, sunDir), 0.0).rgb
                  * max(skybox.atmosphereParams.y, 0.0);
-        // 防黑兜底：LUT 未就绪/绑定异常时采样可能为 0，此时回落到解析渐变（宁可近似也不黑屏）。
-        if (max(max(lut.r, lut.g), lut.b) < 1.0e-4) {
-            float up = clamp(dir.y, 0.0, 1.0);
-            lut = mix(skybox.horizonColor.rgb, skybox.zenithColor.rgb, pow(up, 0.55));
-        }
+        // 防黑兜底：LUT 未就绪/暮光近零时回落解析渐变。必须**平滑混合**且随太阳强度收零：
+        // 硬切换会在暮光 LUT 穿过 1e-4 的方向上产生整片解析色"楔形片"扫过天空
+        // （2026-11-29 用户实测"白色云层飞过去"的真根因，不是云）。
+        float lutMax = max(max(lut.r, lut.g), lut.b);
+        float up = clamp(dir.y, 0.0, 1.0);
+        vec3 fallback = mix(skybox.horizonColor.rgb, skybox.zenithColor.rgb, pow(up, 0.55))
+                      * clamp(sunIntensity, 0.0, 1.0);
+        lut = mix(fallback, lut, smoothstep(1.0e-5, 1.0e-3, lutMax));
         // 地平线以下不得纯黑：LUT 只覆盖上半球，回落 horizonColor（契约 §5）。
         sky = dir.y < 0.0 ? skybox.horizonColor.rgb : lut;
     } else {

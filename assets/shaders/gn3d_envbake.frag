@@ -58,10 +58,12 @@ void main() {
     if (useAtmosphere) {
         vec3 lut = textureLod(skyViewLut, skyViewUv(dir, sunDir), 0.0).rgb
                  * max(skybox.atmosphereParams.y, 0.0);
-        if (max(max(lut.r, lut.g), lut.b) < 1.0e-4) {
-            float up = clamp(dir.y, 0.0, 1.0);
-            lut = mix(skybox.horizonColor.rgb, skybox.zenithColor.rgb, pow(up, 0.55));
-        }
+        // 与主天空同契约：平滑混合兜底 + 随太阳强度收零（避免暮光解析色块进 IBL）。
+        float lutMax = max(max(lut.r, lut.g), lut.b);
+        float up = clamp(dir.y, 0.0, 1.0);
+        vec3 fallback = mix(skybox.horizonColor.rgb, skybox.zenithColor.rgb, pow(up, 0.55))
+                      * clamp(skybox.sunDirection.w, 0.0, 1.0);
+        lut = mix(fallback, lut, smoothstep(1.0e-5, 1.0e-3, lutMax));
         sky = dir.y < 0.0 ? skybox.horizonColor.rgb : lut;
     } else {
         float upAmount = clamp(dir.y, 0.0, 1.0);

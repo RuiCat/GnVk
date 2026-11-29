@@ -83,8 +83,10 @@ float cloudDensity(vec3 p) {
     const float detailScale = isDeck ? 0.0045 : 0.035;
     const float fineScale = isDeck ? 0.0140 : 0.115;
     const float lobe = valueNoise(p * lobeScale);
-    const float cloudRadius = 0.52 + 0.36 * lobe;
-    const float falloff = 1.0 - smoothstep(cloudRadius - 0.20, cloudRadius, r);
+    // 轮廓半径再被高频噪声侵蚀 + 更软的衰减边：否则侧视（edge-on）时扁平椭球轮廓
+    // 是一条光滑曲线、视线穿程长 alpha 饱和 ⇒ 一整片实心光滑"楔形片"飞过（用户实测）。
+    const float cloudRadius = 0.52 + 0.36 * lobe - 0.10 * valueNoise(p * 0.11);
+    const float falloff = 1.0 - smoothstep(cloudRadius - 0.35, cloudRadius, r);
     if(falloff <= 0.0) return 0.0;
 
     // 云团内部结构（纯世界坐标，跨盒连续）。
