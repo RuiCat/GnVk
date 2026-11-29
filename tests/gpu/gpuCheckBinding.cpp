@@ -517,6 +517,77 @@ void reportShadowCascades() {
     GNg::GN_VkRenderQueueShutdown();
 }
 
+// P4 G-Buffer 趟：物体进 GBUFFER 层经队列绘制，回读 gAlbedoMetal（sRGB 解码）≈ albedo。
+void reportGBuffer() {
+    if(!GNg::GN_VkRenderQueueInit()) {
+        ReportFail("layer.gbuffer.mrt", "GN_VkRenderQueueInit failed");
+        return;
+    }
+    const float verts[12] = {-0.5f, -0.5f, 0.0f, 0.5f, -0.5f, 0.0f,
+                             0.5f, 0.5f, 0.0f, -0.5f, 0.5f, 0.0f};
+    const uint32_t indicesBA[6] = {0, 2, 1, 0, 3, 2}; // G-Buffer CCW 正面绕序
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+    GN3d::sLIGHT_UBO light;
+    std::memset(&light, 0, sizeof(light));
+
+    GN3d::sMATERIAL_INSTANCE mat{};
+    mat.aProgram = GNg::GN_VkGBufferProgram();
+    mat.aUbo.aAlbedo[0] = 0.9f;
+    mat.aUbo.aAlbedo[1] = 0.1f;
+    mat.aUbo.aAlbedo[2] = 0.2f;
+    mat.aUbo.aAlbedo[3] = 1.0f;
+    mat.aUbo.aPbr[0] = 0.5f; // roughness
+    mat.aUbo.aPbr[1] = 0.0f; // metallic
+    mat.aUbo.aPbr[2] = 1.0f; // ao
+
+    GN3d::sRENDER_ITEM item{};
+    item.aVertices = verts;
+    item.aVertexCount = 4;
+    item.aIndices = indicesBA;
+    item.aIndexCount = 6;
+    item.aModelMatrix = identity;
+    item.aMaterial = &mat;
+    item.aLayerMask = 1u << (uint32_t)GN3d::eLAYER_GBUFFER;
+    item.aLayerProgram[GN3d::eLAYER_GBUFFER] = GNg::GN_VkGBufferProgram();
+
+    GN3d::sRENDER_QUEUE queue;
+    GN3d::resetRenderQueue(&queue);
+    char reason[128];
+    if(!GN3d::submitRenderItem(&queue, item, reason, sizeof(reason))) {
+        ReportFail("layer.gbuffer.mrt", reason);
+        return;
+    }
+    if(!GNg::GN_VkBeginFrame()) {
+        ReportFail("layer.gbuffer.mrt", "GN_VkBeginFrame failed");
+        return;
+    }
+    const uint32_t drawn = GNg::GN_VkFlushGBufferLayer(queue, identity, eye, &light, sizeof(light));
+    GNg::GN_VkEndFrame();
+    vkQueueWaitIdle(Queue());
+
+    std::vector<uint8_t> albedo;
+    const int width = (int)Extent().width, height = (int)Extent().height;
+    if(!ReadColorImage(Hooks().gAlbedoMetalImage, VK_FORMAT_R8G8B8A8_SRGB,
+                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, width, height, albedo)) {
+        ReportFail("layer.gbuffer.mrt", "albedo readback failed");
+        return;
+    }
+    const size_t offset = ((size_t)(height / 2) * width + width / 2) * 4u;
+    const float r = GN3d::srgbDecode((float)albedo[offset + 0] / 255.0f);
+    const float g = GN3d::srgbDecode((float)albedo[offset + 1] / 255.0f);
+    const float b = GN3d::srgbDecode((float)albedo[offset + 2] / 255.0f);
+    char detail[192];
+    std::snprintf(detail, sizeof(detail), "drawn=%u gbufferAlbedo=%.3f,%.3f,%.3f expected 0.9,0.1,0.2",
+                  drawn, r, g, b);
+    if(drawn == 1 && std::fabs(r - 0.9f) < 0.02f && std::fabs(g - 0.1f) < 0.02f &&
+       std::fabs(b - 0.2f) < 0.02f)
+        ReportPass("layer.gbuffer.mrt", detail);
+    else ReportFail("layer.gbuffer.mrt", detail);
+    GNg::GN_VkRenderQueueShutdown();
+}
+
 } // namespace
 
 void RunBindingChecks() {
@@ -532,6 +603,7 @@ void RunBindingChecks() {
     reportMultiPass();
     reportBlend();
     reportOutline();
+    reportGBuffer();
 }
 
 void RunShadowCascadeCheck() {

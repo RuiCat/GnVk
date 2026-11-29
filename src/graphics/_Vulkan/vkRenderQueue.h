@@ -37,10 +37,15 @@ bool GN_VkRenderQueueInit();
 // 返回绘制项数；flush 不消费队列（4 级各调一次同一队列）。lightVP 写入本级 UBO 槽。
 uint32_t GN_VkFlushShadowLayer(const GN3d::sRENDER_QUEUE &queue, const sMAT44 &lightViewProj,
                                uint32_t cascadeIndex);
+// 在 G-Buffer pass 内执行 GBUFFER 层（Begin3DPassDeferred→绘制→DeferredLighting）。
+// 渲染项索引须 G-Buffer 正面绕序（CCW/BA）；albedo/PBR 取自材质 UBO。返回绘制项数。
+uint32_t GN_VkFlushGBufferLayer(const GN3d::sRENDER_QUEUE &queue, const sMAT44 &viewProj,
+                                const sVEC3 &cameraPos, const void *lightUBO, uint32_t lightUBOSize);
 // 两个内置程序对象（aRuntime 持 VkPipeline）；供构造 sMATERIAL_INSTANCE/sRENDER_ITEM。
 const GN3d::sSHADER_PROGRAM *GN_VkLayerProgram();    // gn.layer：输出 albedo
 const GN3d::sSHADER_PROGRAM *GN_VkLayerAltProgram(); // gn.layer.alt：固定品红
 const GN3d::sSHADER_PROGRAM *GN_VkShadowProgram();   // gn.depth：SHADOW 入口（深度专用）
+const GN3d::sSHADER_PROGRAM *GN_VkGBufferProgram();  // gn.gbuffer：GBUFFER 入口（3 MRT）
 // 释放执行器自有资源（管线归 aPipelineCache）。可重复调用。
 void GN_VkRenderQueueShutdown();
 

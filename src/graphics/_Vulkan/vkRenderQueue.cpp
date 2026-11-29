@@ -43,6 +43,8 @@ VkDescriptorSet s_shadowSet[4] = {};
 GN3d::sSHADER_PROGRAM s_progLayer;
 GN3d::sSHADER_PROGRAM s_progLayerAlt;
 GN3d::sSHADER_PROGRAM s_progShadow;
+GN3d::sSHADER_PROGRAM s_progGBuffer;
+std::vector<uint32_t> s_gbufferVertSpv, s_gbufferFragSpv;
 
 VkBuffer s_sceneUBO = VK_NULL_HANDLE;
 VkDeviceMemory s_sceneMem = VK_NULL_HANDLE;
@@ -301,6 +303,25 @@ bool ensureQueueReady() {
         se.aVertSize = (uint32_t)(s_shadowVertSpv.size() * sizeof(uint32_t));
         se.aPushConstantSize = 64;
     }
+    // 内置 G-Buffer 程序：GBUFFER 入口（gn3d_gbuffer vert/frag），供层掩码解析收集。
+    s_gbufferVertSpv = LoadSPIRVFile("assets/shaders/gn3d_gbuffer.vert.spv");
+    s_gbufferFragSpv = LoadSPIRVFile("assets/shaders/gn3d_gbuffer.frag.spv");
+    if(!s_gbufferVertSpv.empty() && !s_gbufferFragSpv.empty()) {
+        std::memset(&s_progGBuffer, 0, sizeof(s_progGBuffer));
+        s_progGBuffer.aId = 3;
+        s_progGBuffer.aDesc.aName = "gn.gbuffer";
+        s_progGBuffer.aDesc.aLayerMask = 1u << (uint32_t)GN3d::eLAYER_GBUFFER;
+        s_progGBuffer.aDesc.aLayoutVersion = GN3d::kBindingLayoutVersion;
+        s_progGBuffer.aDesc.aVertexFormat = GN3d::eVF_STATIC;
+        s_progGBuffer.aDesc.aSkinData = GN3d::eSKIN_NONE;
+        GN3d::sSHADER_ENTRY &ge = s_progGBuffer.aDesc.aEntries[GN3d::eLAYER_GBUFFER];
+        ge.aBlend = ge.aDepthTest = ge.aDepthWrite = ge.aCullBack = ge.aTopology = -1;
+        ge.aVertSpv = s_gbufferVertSpv.data();
+        ge.aVertSize = (uint32_t)(s_gbufferVertSpv.size() * sizeof(uint32_t));
+        ge.aFragSpv = s_gbufferFragSpv.data();
+        ge.aFragSize = (uint32_t)(s_gbufferFragSpv.size() * sizeof(uint32_t));
+        ge.aPushConstantSize = 96;
+    }
     if(!createQueueBuffers() || !createQueueSets()) {
         GN_VkRenderQueueShutdown();
         return false;
@@ -349,6 +370,7 @@ bool GN_VkRenderQueueInit() { return ensureQueueReady(); }
 const GN3d::sSHADER_PROGRAM *GN_VkLayerProgram() { return &s_progLayer; }
 const GN3d::sSHADER_PROGRAM *GN_VkLayerAltProgram() { return &s_progLayerAlt; }
 const GN3d::sSHADER_PROGRAM *GN_VkShadowProgram() { return &s_progShadow; }
+const GN3d::sSHADER_PROGRAM *GN_VkGBufferProgram() { return &s_progGBuffer; }
 
 void GN_VkRenderQueueShutdown() {
     if(GN_Vk.device && GN_Vk.descriptorPool) {
@@ -383,6 +405,8 @@ void GN_VkRenderQueueShutdown() {
     s_altFragSpv.clear();
     s_shadowVertSpv.clear();
     s_shadowPipeline = VK_NULL_HANDLE;
+    s_gbufferVertSpv.clear();
+    s_gbufferFragSpv.clear();
     s_materialCursor = 0;
     s_ready = false;
 }
@@ -499,6 +523,85 @@ uint32_t GN_VkFlushShadowLayer(const GN3d::sRENDER_QUEUE &queue, const sMAT44 &l
         ++drawn;
     }
     GNg::GN_VkShadowPassEnd();
+    return drawn;
+}
+
+// 在 G-Buffer pass 内执行 GBUFFER 层：Begin3DPassDeferred → 收集 → 直绑 gBufferPipeline
+// 绘制（vec3 位置补法线+Z/切线+X 成 VkVertex3D）→ DeferredLighting 收尾。flush 不消费队列。
+// 渲染项索引须为 G-Buffer 正面绕序（CCW，BA）；albedo/rough/metal/ao 取自材质 UBO。
+uint32_t GN_VkFlushGBufferLayer(const GN3d::sRENDER_QUEUE &queue, const sMAT44 &viewProj,
+                                const sVEC3 &cameraPos, const void *lightUBO,
+                                uint32_t lightUBOSize) {
+    if(!GN_Vk.initialized || !GN_Vk.gBufferPipeline) return 0;
+    if(!ensureQueueReady()) return 0;
+    if(GN_Vk.in3DPass || GN_Vk.inShadowPass) return 0;
+
+    GN3d::sRENDER_ITEM items[GN3d::kMaxRenderItems];
+    uint32_t count = 0;
+    char reason[128];
+    if(!GN3d::collectRenderLayer(&queue, GN3d::eLAYER_GBUFFER, viewProj, items,
+                                 GN3d::kMaxRenderItems, &count, reason, sizeof(reason)))
+        return 0;
+    if(count == 0) return 0;
+
+    GNg::GN_VkBegin3DPassDeferred(&viewProj, &cameraPos, lightUBO, lightUBOSize);
+    if(!GN_Vk.in3DPass) return 0;
+
+    VkCommandBuffer cb = GN_Vk.commandBuffers[GN_Vk.currentFrame];
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.gBufferPipeline);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.gBufferPipelineLayout, 0, 1,
+                            &GN_Vk.gBufferDescriptorSet, 0, nullptr);
+    uint32_t drawn = 0;
+    for(uint32_t i = 0; i < count; ++i) {
+        const GN3d::sRENDER_ITEM &item = items[i];
+        const float *src = (const float *)item.aVertices;
+        std::vector<GNg::VkVertex3D> v3(item.aVertexCount);
+        for(uint32_t v = 0; v < item.aVertexCount; ++v) {
+            std::memset(&v3[v], 0, sizeof(GNg::VkVertex3D));
+            v3[v].px = src[v * 3];
+            v3[v].py = src[v * 3 + 1];
+            v3[v].pz = src[v * 3 + 2];
+            v3[v].nz = 1.0f; // 法线 +Z
+            v3[v].tx = 1.0f; // 切线 +X（避免零切线 normalize NaN）
+        }
+        const uint32_t vtxSize = item.aVertexCount * (uint32_t)sizeof(GNg::VkVertex3D);
+        const uint32_t idxSize = item.aIndexCount * 4u;
+        Ensure3DBufferCapacity(vtxSize, idxSize);
+        void *d = nullptr;
+        vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory3D, GN_Vk.vtxOfs3D, vtxSize, 0, &d);
+        std::memcpy(d, v3.data(), vtxSize);
+        vkUnmapMemory(GN_Vk.device, GN_Vk.vertexMemory3D);
+
+        GNg::VkModelPushConstPBR pc;
+        std::memset(&pc, 0, sizeof(pc));
+        std::memcpy(pc.model, item.aModelMatrix.m, 64);
+        pc.albedo[0] = item.aMaterial->aUbo.aAlbedo[0];
+        pc.albedo[1] = item.aMaterial->aUbo.aAlbedo[1];
+        pc.albedo[2] = item.aMaterial->aUbo.aAlbedo[2];
+        pc.albedo[3] = 1.0f;
+        pc.pbrParams[0] = item.aMaterial->aUbo.aPbr[0];
+        pc.pbrParams[1] = item.aMaterial->aUbo.aPbr[1];
+        pc.pbrParams[2] = item.aMaterial->aUbo.aPbr[2];
+        vkCmdPushConstants(cb, GN_Vk.gBufferPipelineLayout,
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                           sizeof(pc), &pc);
+        VkDeviceSize offs[] = {GN_Vk.vtxOfs3D};
+        vkCmdBindVertexBuffers(cb, 0, 1, &GN_Vk.vertexBuffer3D, offs);
+        GN_Vk.vtxOfs3D += vtxSize;
+        if(item.aIndexCount > 0) {
+            void *id = nullptr;
+            vkMapMemory(GN_Vk.device, GN_Vk.indexMemory3D, GN_Vk.idxOfs3D, idxSize, 0, &id);
+            std::memcpy(id, item.aIndices, idxSize);
+            vkUnmapMemory(GN_Vk.device, GN_Vk.indexMemory3D);
+            vkCmdBindIndexBuffer(cb, GN_Vk.indexBuffer3D, GN_Vk.idxOfs3D, VK_INDEX_TYPE_UINT32);
+            GN_Vk.idxOfs3D += idxSize;
+            vkCmdDrawIndexed(cb, item.aIndexCount, 1, 0, 0, 0);
+        } else {
+            vkCmdDraw(cb, item.aVertexCount, 1, 0, 0);
+        }
+        ++drawn;
+    }
+    GNg::GN_VkDeferredLighting(&viewProj, &cameraPos, lightUBO, lightUBOSize);
     return drawn;
 }
 
