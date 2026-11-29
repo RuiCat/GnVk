@@ -358,6 +358,10 @@ GN_CALL void AppInit() {
     Cornell::gSsaoOn = true;
     Cornell::gSsgiStrength = 1.0f;
     applyGiSwitches();
+    // P3：CORNELL_SSGI_TEMPORAL=1 开启 SSGI 时域累积（一次性，避免每帧重置历史）。
+    if(const char *t = std::getenv("CORNELL_SSGI_TEMPORAL")) {
+        if(t[0] == '1') GNg::GN_VkSetSsgiTemporal(true);
+    }
     // 后处理参数：不调用 GN_VkSetPost 时 POST UBO 是未初始化的（合成会读垃圾 → 品红条纹）。
     GN3d::sPOST_UBO post = GN3d::makeDefaultPostUbo();
     // 引擎合成 pass 的 FXAA：延迟路径是 1-sample G-Buffer，没有 MSAA，开 FXAA 抗锯齿。
@@ -753,15 +757,25 @@ const bool cornellHeadless = envHeadlessFrames > 0 || (headlessEnv && headlessEn
 if (cornellHeadless) {
     const int frames = envHeadlessFrames > 0 ? envHeadlessFrames : 34;
     GN_StartRunHeadless(1280, 800, frames, [](int index) {
-        if (index != 29) return; // 与 CORNELL_CAPTURE_ENGINE 的第 30 帧对齐
+        const char *videoEnv = std::getenv("CORNELL_VIDEO");
+        const bool video = videoEnv && videoEnv[0] == '1';
+        if(!video && index != 29) return; // 与 CORNELL_CAPTURE_ENGINE 的第 30 帧对齐
         int w = 0, h = 0, size = 0;
         unsigned char *rgba = GN_GrabFrame(&w, &h, &size);
-        if (!rgba) {
+        if(!rgba) {
             std::fprintf(stderr, "[cornellBox] 无窗口抓帧失败\n");
             return;
         }
         Cornell::ensureCaptureDir();
-        Cornell::writeRgbaPngFile(".local/cornellbox/headless-engine.png", rgba, w, h);
+        if(video) {
+            const char *dirEnv = std::getenv("CORNELL_VIDEO_DIR");
+            const char *dir = (dirEnv && dirEnv[0]) ? dirEnv : "video-frames";
+            char path[256];
+            std::snprintf(path, sizeof(path), ".local/cornellbox/%s/frame_%05d.png", dir, index);
+            Cornell::writeRgbaPngFile(path, rgba, w, h);
+        } else {
+            Cornell::writeRgbaPngFile(".local/cornellbox/headless-engine.png", rgba, w, h);
+        }
         GN_GrabFrameFree(rgba);
     });
 } else {
