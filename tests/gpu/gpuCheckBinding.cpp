@@ -787,6 +787,104 @@ void reportOutlineWidth() {
     GNg::GN_VkRenderQueueShutdown();
 }
 
+// P6 混排 MSAA 验收：延迟绿背景 + 前向红四边形（垂直边落在像素中心），MSAA resolve 使
+// 边缘像素呈红绿中间色（单采样会是纯红或纯绿的硬边）。左纯红 / 边缘中间 / 右绿三段判定。
+void reportDeferredMixedMsaa() {
+    if(!GNg::GN_VkRenderQueueInit()) {
+        ReportFail("path.deferred.mixed.msaa", "GN_VkRenderQueueInit failed");
+        return;
+    }
+    const int width = (int)Extent().width, height = (int)Extent().height;
+    // 前向红四边形：x∈[-1, 1/width]，垂直边 NDC 1/width 恰落在中心像素中部 → 部分覆盖。
+    const float edgeX = 1.0f / (float)width;
+    const float fwdVerts[12] = {-1.0f, -1.0f, 0.0f, edgeX, -1.0f, 0.0f,
+                                edgeX, 1.0f, 0.0f, -1.0f, 1.0f, 0.0f};
+    const float bgVerts[12] = {-1.0f, -1.0f, 0.0f, 1.0f, -1.0f, 0.0f,
+                               1.0f, 1.0f, 0.0f, -1.0f, 1.0f, 0.0f};
+    const uint32_t indicesBA[6] = {0, 2, 1, 0, 3, 2};
+    const uint32_t indicesAB[6] = {0, 1, 2, 0, 2, 3};
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+    GN3d::sLIGHT_UBO light;
+    std::memset(&light, 0, sizeof(light));
+
+    GN3d::sMATERIAL_INSTANCE greenMat{};
+    greenMat.aProgram = GNg::GN_VkGBufferProgram();
+    greenMat.aUbo.aAlbedo[1] = 1.0f;
+    greenMat.aUbo.aAlbedo[3] = 1.0f;
+    greenMat.aUbo.aPbr[2] = 1.0f;
+    GN3d::sMATERIAL_INSTANCE redMat{};
+    redMat.aProgram = GNg::GN_VkLayerProgram();
+    redMat.aUbo.aAlbedo[0] = 1.0f;
+    redMat.aUbo.aAlbedo[3] = 1.0f;
+
+    GN3d::sRENDER_ITEM deferred{};
+    deferred.aVertices = bgVerts;
+    deferred.aVertexCount = 4;
+    deferred.aIndices = indicesBA;
+    deferred.aIndexCount = 6;
+    deferred.aModelMatrix = translateZ(0.5f);
+    deferred.aMaterial = &greenMat;
+    deferred.aLayerMask = 1u << (uint32_t)GN3d::eLAYER_GBUFFER;
+    deferred.aLayerProgram[GN3d::eLAYER_GBUFFER] = GNg::GN_VkGBufferProgram();
+    GN3d::sRENDER_ITEM forward{};
+    forward.aVertices = fwdVerts;
+    forward.aVertexCount = 4;
+    forward.aIndices = indicesAB;
+    forward.aIndexCount = 6;
+    forward.aModelMatrix = identity;
+    forward.aMaterial = &redMat;
+    forward.aLayerMask = 1u << (uint32_t)GN3d::eLAYER_FORWARD_OPAQUE;
+
+    GN3d::sRENDER_QUEUE queue;
+    GN3d::resetRenderQueue(&queue);
+    char reason[128];
+    if(!GN3d::submitRenderItem(&queue, deferred, reason, sizeof(reason)) ||
+       !GN3d::submitRenderItem(&queue, forward, reason, sizeof(reason))) {
+        ReportFail("path.deferred.mixed.msaa", reason);
+        return;
+    }
+    if(!GNg::GN_VkBeginFrame()) {
+        ReportFail("path.deferred.mixed.msaa", "GN_VkBeginFrame failed");
+        return;
+    }
+    GNg::GN_VkFlushGBufferLayer(queue, identity, eye, &light, sizeof(light));
+    GNg::GN_VkFlushMixedLayer(queue, GN3d::eLAYER_FORWARD_OPAQUE, identity);
+    GNg::GN_VkEndFrame();
+    vkQueueWaitIdle(Queue());
+
+    std::vector<uint8_t> hdr;
+    if(!ReadColorImage(Hooks().hdrImage, VK_FORMAT_R16G16B16A16_SFLOAT,
+                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, width, height, hdr)) {
+        ReportFail("path.deferred.mixed.msaa", "hdr readback failed");
+        return;
+    }
+    auto sample = [&](int x) -> sFLOAT_PIXEL {
+        const size_t off = ((size_t)(height / 2) * width + (size_t)x) * 8u;
+        uint16_t rh[4];
+        std::memcpy(rh, &hdr[off], 8);
+        sFLOAT_PIXEL p;
+        p.r = HalfToFloat(rh[0]);
+        p.g = HalfToFloat(rh[1]);
+        p.b = HalfToFloat(rh[2]);
+        return p;
+    };
+    const sFLOAT_PIXEL left = sample(width / 4);     // 纯红（完全覆盖）
+    const sFLOAT_PIXEL edge = sample(width / 2);     // 边缘（部分覆盖 → 中间色）
+    const sFLOAT_PIXEL right = sample(width * 3 / 4); // 绿背景
+    char detail[256];
+    std::snprintf(detail, sizeof(detail),
+                  "left=%.2f,%.2f edge=%.2f,%.2f right=%.2f,%.2f (edge 需 0.1<r<0.9 且 g>0.05)",
+                  left.r, left.g, edge.r, edge.g, right.r, right.g);
+    const bool leftRed = left.r > 0.8f && left.g < 0.1f;
+    const bool edgeBlend = edge.r > 0.1f && edge.r < 0.9f && edge.g > 0.05f;
+    const bool rightGreen = right.g > right.r + 0.05f;
+    if(leftRed && edgeBlend && rightGreen) ReportPass("path.deferred.mixed.msaa", detail);
+    else ReportFail("path.deferred.mixed.msaa", detail);
+    GNg::GN_VkRenderQueueShutdown();
+}
+
 // P6 v1 边界消除：完整 VkVertex3D（stride 44）几何项与 vec3（stride 0）项前向渲染逐像素一致。
 // 前向 canonical 管线统一 stride 44；vec3 项上传时展开（补法线 +Z/切线 +X），完整项直接拷贝。
 void reportFullVertex() {
@@ -895,6 +993,7 @@ void RunBindingChecks() {
     reportOutlineWidth();
     reportGBuffer();
     reportDeferredMixed();
+    reportDeferredMixedMsaa();
     reportFullVertex();
 }
 

@@ -45,6 +45,15 @@ VkRenderPass s_mixedRenderPass = VK_NULL_HANDLE;
 VkFramebuffer s_mixedFramebuffer = VK_NULL_HANDLE;
 sLAYER_RUNTIME s_rtLayerMixed = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
 bool s_mixedReady = false;
+// 混排 MSAA 预载：把单采样延迟背景（hdr 色 + gDepth 深度）采样写入复用的主 MSAA 目标。
+VkRenderPass s_preloadRenderPass = VK_NULL_HANDLE;
+VkFramebuffer s_preloadFramebuffer = VK_NULL_HANDLE;
+VkPipeline s_preloadPipeline = VK_NULL_HANDLE;
+VkPipelineLayout s_preloadPipelineLayout = VK_NULL_HANDLE;
+VkDescriptorSetLayout s_preloadSetLayout = VK_NULL_HANDLE;
+VkDescriptorSet s_preloadSet = VK_NULL_HANDLE;
+std::vector<uint32_t> s_preloadVertSpv;
+std::vector<uint32_t> s_preloadFragSpv;
 
 GN3d::sSHADER_PROGRAM s_progLayer;
 GN3d::sSHADER_PROGRAM s_progLayerAlt;
@@ -435,11 +444,29 @@ void GN_VkRenderQueueShutdown() {
             vkDestroyFramebuffer(GN_Vk.device, s_mixedFramebuffer, nullptr);
         if(s_mixedRenderPass != VK_NULL_HANDLE)
             vkDestroyRenderPass(GN_Vk.device, s_mixedRenderPass, nullptr);
+        if(s_preloadSet != VK_NULL_HANDLE && GN_Vk.descriptorPool)
+            vkFreeDescriptorSets(GN_Vk.device, GN_Vk.descriptorPool, 1, &s_preloadSet);
+        if(s_preloadFramebuffer != VK_NULL_HANDLE)
+            vkDestroyFramebuffer(GN_Vk.device, s_preloadFramebuffer, nullptr);
+        if(s_preloadRenderPass != VK_NULL_HANDLE)
+            vkDestroyRenderPass(GN_Vk.device, s_preloadRenderPass, nullptr);
+        if(s_preloadPipelineLayout != VK_NULL_HANDLE)
+            vkDestroyPipelineLayout(GN_Vk.device, s_preloadPipelineLayout, nullptr);
+        if(s_preloadSetLayout != VK_NULL_HANDLE)
+            vkDestroyDescriptorSetLayout(GN_Vk.device, s_preloadSetLayout, nullptr);
     }
     s_mixedFramebuffer = VK_NULL_HANDLE;
     s_mixedRenderPass = VK_NULL_HANDLE;
     s_rtLayerMixed = sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
     s_mixedReady = false;
+    s_preloadSet = VK_NULL_HANDLE;
+    s_preloadFramebuffer = VK_NULL_HANDLE;
+    s_preloadRenderPass = VK_NULL_HANDLE;
+    s_preloadPipelineLayout = VK_NULL_HANDLE;
+    s_preloadSetLayout = VK_NULL_HANDLE;
+    s_preloadPipeline = VK_NULL_HANDLE; // 管线归 aPipelineCache 所有
+    s_preloadVertSpv.clear();
+    s_preloadFragSpv.clear();
     s_rtLayer = sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
     s_rtLayerAlt = sLAYER_RUNTIME{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
     s_progLayer.aRuntime = nullptr;
@@ -663,51 +690,205 @@ GN3d::sPIPELINE_DESC makeMixedPipelineDesc(const std::vector<uint32_t> &frag, bo
                                            VkCompareOp compare, GN3d::ePIPELINE_BLEND blend) {
     GN3d::sPIPELINE_DESC desc = makeQueuePipelineDesc(frag, depthWrite, compare, blend);
     desc.aRenderPass = s_mixedRenderPass;
-    desc.aSamples = VK_SAMPLE_COUNT_1_BIT; // hdr/gDepth 单采样
+    desc.aSamples = GN_Vk.msaaSamples; // 混排 MSAA（预载背景 + resolve 到 hdrImage）
     return desc;
 }
 
 bool ensureMixedReady() {
     if(s_mixedReady) return true;
     if(!ensureQueueReady()) return false;
-    if(GN_Vk.hdrView == VK_NULL_HANDLE || GN_Vk.gDepthView == VK_NULL_HANDLE) return false;
+    if(GN_Vk.hdrView == VK_NULL_HANDLE || GN_Vk.gDepthView == VK_NULL_HANDLE ||
+       GN_Vk.msaaColorView == VK_NULL_HANDLE || GN_Vk.depthView == VK_NULL_HANDLE)
+        return false;
 
-    // color 附件：hdrImage（RGBA16F），LOAD 保留延迟光照色。
-    VkAttachmentDescription ads[2] = {};
+    // ── 预载 pass：全屏三角形采样 hdr 色 + gDepth 深度，写入复用的主 MSAA 目标 ──
+    s_preloadVertSpv = LoadSPIRVFile("assets/shaders/gn3d_mixed_preload.vert.spv");
+    s_preloadFragSpv = LoadSPIRVFile("assets/shaders/gn3d_mixed_preload.frag.spv");
+    if(s_preloadVertSpv.empty() || s_preloadFragSpv.empty()) return false;
+    {
+        VkDescriptorSetLayoutBinding bindings[2] = {};
+        bindings[0].binding = 0;
+        bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[0].descriptorCount = 1;
+        bindings[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        bindings[1].binding = 1;
+        bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[1].descriptorCount = 1;
+        bindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        VkDescriptorSetLayoutCreateInfo li{};
+        li.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        li.bindingCount = 2;
+        li.pBindings = bindings;
+        if(vkCreateDescriptorSetLayout(GN_Vk.device, &li, nullptr, &s_preloadSetLayout) != VK_SUCCESS)
+            return false;
+        VkPipelineLayoutCreateInfo pli{};
+        pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        pli.setLayoutCount = 1;
+        pli.pSetLayouts = &s_preloadSetLayout;
+        if(vkCreatePipelineLayout(GN_Vk.device, &pli, nullptr, &s_preloadPipelineLayout) != VK_SUCCESS)
+            return false;
+    }
+    {
+        VkAttachmentDescription ads[2] = {};
+        ads[0].format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        ads[0].samples = GN_Vk.msaaSamples;
+        ads[0].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        ads[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        ads[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        ads[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        ads[1].format = GN_Vk.depthFormat;
+        ads[1].samples = GN_Vk.msaaSamples;
+        ads[1].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        ads[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        ads[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        ads[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        VkAttachmentReference cr = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+        VkAttachmentReference dr = {1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+        VkSubpassDescription sp = {};
+        sp.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        sp.colorAttachmentCount = 1;
+        sp.pColorAttachments = &cr;
+        sp.pDepthStencilAttachment = &dr;
+        VkSubpassDependency dep = {};
+        dep.srcSubpass = VK_SUBPASS_EXTERNAL;
+        dep.dstSubpass = 0;
+        dep.srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        dep.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                           VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+        dep.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        dep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        VkRenderPassCreateInfo rpi{};
+        rpi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+        rpi.attachmentCount = 2;
+        rpi.pAttachments = ads;
+        rpi.subpassCount = 1;
+        rpi.pSubpasses = &sp;
+        rpi.dependencyCount = 1;
+        rpi.pDependencies = &dep;
+        if(vkCreateRenderPass(GN_Vk.device, &rpi, nullptr, &s_preloadRenderPass) != VK_SUCCESS)
+            return false;
+        const VkImageView views[2] = {GN_Vk.msaaColorView, GN_Vk.depthView};
+        VkFramebufferCreateInfo fci{};
+        fci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+        fci.renderPass = s_preloadRenderPass;
+        fci.attachmentCount = 2;
+        fci.pAttachments = views;
+        fci.width = GN_Vk.swapchainExtent.width;
+        fci.height = GN_Vk.swapchainExtent.height;
+        fci.layers = 1;
+        if(vkCreateFramebuffer(GN_Vk.device, &fci, nullptr, &s_preloadFramebuffer) != VK_SUCCESS)
+            return false;
+    }
+    {
+        GN3d::sPIPELINE_DESC desc;
+        desc.aKind = GN3d::ePIPE_GRAPHICS;
+        desc.aVertSpv = s_preloadVertSpv.data();
+        desc.aVertSize = s_preloadVertSpv.size() * sizeof(uint32_t);
+        desc.aFragSpv = s_preloadFragSpv.data();
+        desc.aFragSize = s_preloadFragSpv.size() * sizeof(uint32_t);
+        desc.aVertexLayout.Clear();
+        desc.aVertexLayout.aStride = 0;
+        desc.aRenderPass = s_preloadRenderPass;
+        desc.aSubpass = 0;
+        desc.aLayout = s_preloadPipelineLayout;
+        desc.aDepthTest = true;
+        desc.aDepthWrite = true;
+        desc.aDepthCompare = VK_COMPARE_OP_ALWAYS; // 预载覆盖写入采样深度
+        desc.aDepthStencil = true;
+        desc.aCullBack = false;
+        desc.aFrontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        desc.aBlend = GN3d::eBLEND_NONE;
+        desc.aTopology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        desc.aSamples = GN_Vk.msaaSamples;
+        desc.aColorAttachmentCount = 1;
+        desc.aDynamicViewport = false;
+        desc.aDynamicScissor = false;
+        desc.aViewport = VkViewport{0.0f, 0.0f, (float)GN_Vk.swapchainExtent.width,
+                                    (float)GN_Vk.swapchainExtent.height, 0.0f, 1.0f};
+        desc.aScissor = VkRect2D{{0, 0}, GN_Vk.swapchainExtent};
+        desc.aCustomBlend = false;
+        s_preloadPipeline = GN_Vk.aPipelineCache.GetOrCreate(desc);
+        if(s_preloadPipeline == VK_NULL_HANDLE) return false;
+    }
+    {
+        VkDescriptorSetAllocateInfo ai{};
+        ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        ai.descriptorPool = GN_Vk.descriptorPool;
+        ai.descriptorSetCount = 1;
+        ai.pSetLayouts = &s_preloadSetLayout;
+        if(vkAllocateDescriptorSets(GN_Vk.device, &ai, &s_preloadSet) != VK_SUCCESS) return false;
+        VkDescriptorImageInfo hdrInfo = {};
+        hdrInfo.sampler = GN_Vk.hdrSampler;
+        hdrInfo.imageView = GN_Vk.hdrView;
+        hdrInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkDescriptorImageInfo depthInfo = {};
+        depthInfo.sampler = GN_Vk.ssgiNearestSampler;
+        depthInfo.imageView = GN_Vk.gDepthView;
+        depthInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+        VkWriteDescriptorSet writes[2] = {};
+        writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[0].dstSet = s_preloadSet;
+        writes[0].dstBinding = 0;
+        writes[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[0].descriptorCount = 1;
+        writes[0].pImageInfo = &hdrInfo;
+        writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[1].dstSet = s_preloadSet;
+        writes[1].dstBinding = 1;
+        writes[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[1].descriptorCount = 1;
+        writes[1].pImageInfo = &depthInfo;
+        vkUpdateDescriptorSets(GN_Vk.device, 2, writes, 0, nullptr);
+    }
+
+    // ── 混排 pass：MSAA color/depth LOAD（预载背景）+ resolve 到 hdrImage ──
+    VkAttachmentDescription ads[3] = {};
     ads[0].format = VK_FORMAT_R16G16B16A16_SFLOAT;
-    ads[0].samples = VK_SAMPLE_COUNT_1_BIT;
+    ads[0].samples = GN_Vk.msaaSamples;
     ads[0].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-    ads[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    ads[0].initialLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    ads[0].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    // depth 附件：gDepthImage（depthFormat），LOAD 保留 G-Buffer 深度。
+    ads[0].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    ads[0].initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    ads[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     ads[1].format = GN_Vk.depthFormat;
-    ads[1].samples = VK_SAMPLE_COUNT_1_BIT;
+    ads[1].samples = GN_Vk.msaaSamples;
     ads[1].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-    ads[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    ads[1].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-    ads[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    ads[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    ads[1].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    ads[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    ads[2].format = VK_FORMAT_R16G16B16A16_SFLOAT;
+    ads[2].samples = VK_SAMPLE_COUNT_1_BIT;
+    ads[2].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    ads[2].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    ads[2].initialLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    ads[2].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     VkAttachmentReference cr = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
     VkAttachmentReference dr = {1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+    VkAttachmentReference rr = {2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
     VkSubpassDescription sp = {};
     sp.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     sp.colorAttachmentCount = 1;
     sp.pColorAttachments = &cr;
+    sp.pResolveAttachments = &rr;
     sp.pDepthStencilAttachment = &dr;
     VkSubpassDependency dep = {};
     dep.srcSubpass = VK_SUBPASS_EXTERNAL;
     dep.dstSubpass = 0;
-    dep.srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-                       VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+    dep.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                       VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT |
+                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
     dep.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-                       VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-    dep.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+                       VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    dep.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
     dep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                        VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
     VkRenderPassCreateInfo rpi{};
     rpi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-    rpi.attachmentCount = 2;
+    rpi.attachmentCount = 3;
     rpi.pAttachments = ads;
     rpi.subpassCount = 1;
     rpi.pSubpasses = &sp;
@@ -716,11 +897,11 @@ bool ensureMixedReady() {
     if(vkCreateRenderPass(GN_Vk.device, &rpi, nullptr, &s_mixedRenderPass) != VK_SUCCESS)
         return false;
 
-    const VkImageView views[2] = {GN_Vk.hdrView, GN_Vk.gDepthView};
+    const VkImageView views[3] = {GN_Vk.msaaColorView, GN_Vk.depthView, GN_Vk.hdrView};
     VkFramebufferCreateInfo fci{};
     fci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
     fci.renderPass = s_mixedRenderPass;
-    fci.attachmentCount = 2;
+    fci.attachmentCount = 3;
     fci.pAttachments = views;
     fci.width = GN_Vk.swapchainExtent.width;
     fci.height = GN_Vk.swapchainExtent.height;
@@ -762,6 +943,24 @@ uint32_t GN_VkFlushMixedLayer(const GN3d::sRENDER_QUEUE &queue, GN3d::eRENDER_LA
     vkUnmapMemory(GN_Vk.device, s_sceneMem);
 
     VkCommandBuffer cb = GN_Vk.commandBuffers[GN_Vk.currentFrame];
+
+    // 预载趟：把单采样延迟背景（hdr 色 + gDepth 深度）采样写入复用的主 MSAA 目标。
+    // 1x→4x 不能 blit/copy，故用全屏三角形采样重建 MSAA 背景（含 gl_FragDepth）。
+    {
+        VkRenderPassBeginInfo pri{};
+        pri.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+        pri.renderPass = s_preloadRenderPass;
+        pri.framebuffer = s_preloadFramebuffer;
+        pri.renderArea = {{0, 0}, GN_Vk.swapchainExtent};
+        pri.clearValueCount = 0;
+        vkCmdBeginRenderPass(cb, &pri, VK_SUBPASS_CONTENTS_INLINE);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s_preloadPipeline);
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s_preloadPipelineLayout, 0, 1,
+                                &s_preloadSet, 0, nullptr);
+        vkCmdDraw(cb, 3, 1, 0, 0);
+        vkCmdEndRenderPass(cb);
+    }
+
     VkRenderPassBeginInfo rpi{};
     rpi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
     rpi.renderPass = s_mixedRenderPass;

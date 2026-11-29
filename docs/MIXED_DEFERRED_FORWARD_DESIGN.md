@@ -52,6 +52,6 @@ canonical 路径绘制（深度测试 against gDepth）→ end。flush 不消费
 
 ### 12.6 边界（登记后续）
 
-- 混排前向趟当前单采样（无 MSAA）；与现有 MSAA 前向的统一留后续。
+- ✅ 混排前向趟 MSAA（2026-11-29）：preload 全屏三角形采样 hdr 色 + gDepth 深度写入复用主 MSAA 目标（1x→4x 不能 blit，故采样重建），混排 pass MSAA LOAD + resolve 到 hdrImage；gpuCheck `path.deferred.mixed.msaa` 边缘中间色（≈50% 覆盖）验收。
 - 蒙皮 canonical 迁移（`gn.skinned.pbr` + set2）仍独立待做。
 - 精确深度值/视觉验收需真机（lavapipe 可验深度关系与颜色主导）。
