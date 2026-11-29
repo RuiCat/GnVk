@@ -1256,6 +1256,7 @@ void GN_VkInit3D() {
     if(!init3DParticleDraw()) fprintf(stderr, "[GN_Vk] 警告: GPU 粒子绘制管线不可用（P9）\n");
     // P9 剩余片：SSBO 蒙皮（>128 关节）与 GPU 布料（管线预建，缓冲在各自 Create 时分配）。
     if(!init3DSkinnedSsbo()) fprintf(stderr, "[GN_Vk] 警告: SSBO 蒙皮管线不可用（P9）\n");
+    if(!init3DSkinnedCanonical()) fprintf(stderr, "[GN_Vk] 警告: canonical 蒙皮管线不可用（P6）\n");
     if(!init3DCloth()) fprintf(stderr, "[GN_Vk] 警告: GPU 布料管线不可用（P9）\n");
     // G1b：三套描述符集与 G1a 资源均已存在，写入 GI 槽位（默认倍率 0 = 关闭，回退旧 IBL）。
     init3DGiBindings();

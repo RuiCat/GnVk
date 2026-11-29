@@ -345,6 +345,15 @@ bool GN_VkDraw3DSkinnedSsbo(const void *vertices, uint32_t vertexCount,
                             const sMAT44 *modelMatrix,
                             float r, float g, float b);
 
+// P6 蒙皮 canonical 路径：骨调色板在 canonical set2 binding0（set0 binding0=场景 UBO）。
+// 顶点格式 / 蒙皮数学 / 参数校验与 GN_VkDraw3DSkinnedSsbo 完全一致，同输入逐像素一致；
+// 仅描述符布局走 canonical 契约（gn.skinned.pbr）。供多层管线蒙皮物体使用。
+bool GN_VkDraw3DSkinnedCanonical(const void *vertices, uint32_t vertexCount,
+                                 const uint32_t *indices, uint32_t indexCount,
+                                 const sMAT44 *palette, uint32_t paletteCount,
+                                 const sMAT44 *modelMatrix,
+                                 float r, float g, float b);
+
 // ── P10：动态 LOD 诊断钩子 ────
 // 最近一次 GN_VkDraw3DPBR 提交的 indexCount（无索引绘制 / 尚未绘制时为 0）。
 // 仅供验收与诊断：选级正确性由 GN_3Dlod 的纯 CPU 单测保证。

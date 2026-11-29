@@ -114,6 +114,7 @@ void GN_VkShutdown3D() {
     destroyParticleDraw();
     // P9 剩余片：SSBO 蒙皮与 GPU 布料（管线归缓存，这里释放缓冲/描述符集/布局）。
     destroySkinnedSsbo();
+    destroySkinnedCanonical();
     destroyCloth();
     // P11-S3：雾 UBO（描述符集随池释放，这里只销毁缓冲/内存）。
     destroyAtmosphere();

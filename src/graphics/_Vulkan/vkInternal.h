@@ -222,6 +222,7 @@ GN_VK_INTERNAL bool recreateClothDrawPipeline();
 GN_VK_INTERNAL bool recreateDecalPipeline();
 GN_VK_INTERNAL bool recreatePrecipitationPipeline();
 GN_VK_INTERNAL bool recreateSkinnedSsboPipeline(); // task-27：SSBO 蒙皮（>128 关节）固定视口
+GN_VK_INTERNAL bool recreateSkinnedCanonicalPipeline(); // P6：canonical 蒙皮固定视口
 
 // ── G-Buffer 附件契约（冻结）──
 // 索引 = gn3d_gbuffer.frag 的 MRT location，也等于延迟着色器 binding - 1
@@ -285,6 +286,8 @@ GN_VK_INTERNAL bool init3DCloth();
 GN_VK_INTERNAL void destroyCloth();
 GN_VK_INTERNAL bool init3DSkinnedSsbo();
 GN_VK_INTERNAL void destroySkinnedSsbo();
+GN_VK_INTERNAL bool init3DSkinnedCanonical();
+GN_VK_INTERNAL void destroySkinnedCanonical();
 
 // 布料绘制模块（vkClothDraw.cpp）从模拟模块取当前 A 缓冲与网格参数。
 GN_VK_INTERNAL VkBuffer clothGpuVertexBuffer();

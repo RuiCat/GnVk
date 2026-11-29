@@ -17,6 +17,7 @@
 #include "gpuCheckShader.h"
 #include "gpuCheckCloth.h"
 #include "gpuCheckSkinSsbo.h"
+#include "gpuCheckSkinCanonical.h"
 #include "gpuCheckLod.h"
 #include "gpuCheckFog.h"
 #include "gpuCheckLight.h"
@@ -134,6 +135,7 @@ int main() {
     GpuCheck::RunParticleChecks();
     GpuCheck::RunClothChecks();
     GpuCheck::RunSkinSsboChecks();
+    GpuCheck::RunSkinCanonicalChecks();
     GpuCheck::RunBatchChecks();
     GpuCheck::RunLodChecks();
     GpuCheck::RunFogChecks();
