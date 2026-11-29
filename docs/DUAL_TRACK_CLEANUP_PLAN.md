@@ -120,8 +120,8 @@
 > - D1：裁决 Blinn-Phong 去留（建议保留 `GN_VkDraw3D`，仅收敛 PBR/蒙皮双轨）。✅（2026-11-29）**裁决：保留** Blinn-Phong `GN_VkDraw3D` + `gn3d.vert/frag`——它是独立轻量非 PBR 路径（sMESH::Draw/decal/fog 在用），不属于 PBR 双轨收敛范围。D5 只删 PBR/蒙皮 legacy。
 > - D2：默认 flag 翻转 canonical（保留 legacy 一个版本周期作回退）。✅（2026-11-29）`useCanonicalPbr`/`useCanonicalSkin` 默认 true；flag 与 legacy 代码保留作回退。
 > - D3：迁移直接 legacy 调用方（blob shadow/decal/fog/precip）到 canonical 或引擎路径。✅（2026-11-29）**生产 demos 已迁**：imoSceneBlobShadow（blob shadow blend）/imoSceneMain（drawGround）/mmdViewerDecal（ground）改 `GN_VkLayerDrawPBRPass`（GN_VkBegin3DPass 也写 uniformMemory3D/lightMemory3D，适用）；mmdViewer Blinn-Phong decal 保留（D1）。imoScene/mmdViewer 编译通过。**gpuCheck 内直绘 legacy 的测试站点留 D4 处理**（parity oracle + legacy 主体测试）。
-> - D4：parity 测试去 legacy oracle 化（CPU/golden 参考）。
-> - D5：删 legacy PBR/蒙皮入口 + 重复着色器 + 共享 set 写入点清理；全门禁绿 + 无符号残留。
+> - D4：parity 测试去 legacy oracle 化（CPU/golden 参考）。🚧 **阻塞（2026-11-29 实测）**：迁移 legacy 主体测试到 canonical 时暴露**绕序+剔除约定不匹配**——canonical PBR 管线双面(CW)，legacy PBR 剔背面(CCW)；`3d.pbr.cull`/`batch.draw` 依赖背面剔除。试改 canonical 为 CCW+cull 或 CW+cull 均致 `layer.pbr.*` 平面 quad 被剔（而 `path.engineCanonical.*` 闭合立方体却通过），同几何同索引下平面 quad 与立方体表现不一致，疑似 canonical 管线 cull/frontFace 传播或 pass UBO 路径差异，需最小复现+调试器专项定位。**已回退到 D3 安全态（gpuCheck 165/0/0）**，未删 legacy。
+> - D5：删 legacy PBR/蒙皮入口 + 重复着色器 + 共享 set 写入点清理。⏸ 待 D4 绕序对齐后执行。
 
 - D1：默认 flag 翻转为 canonical；保留 flag 一个版本周期作回退。
 - D2：删 `GN_VkDraw3DPBR`/`GN_VkDraw3DSkinned`/`GN_VkDraw3DSkinnedSsbo` 入口 + `vk3dForward`(PBR 段)/`vkSkinDraw`/`vkSkinSsbo` 实现 + 自建布局（**Blinn-Phong `GN_VkDraw3D` 视 D1 裁决保留**）。
