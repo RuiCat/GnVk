@@ -95,6 +95,10 @@ class cCLOTH {
 
     uint32_t vertexCount() const { return (uint32_t)aPositions.size(); }
     uint32_t triangleCount() const { return (uint32_t)aIndices.size() / 3u; }
+    // P1.9：网格维度与固定态（供 GPU 绘制桥接）。
+    int width() const { return aDesc.aNx; }
+    int height() const { return aDesc.aNy; }
+    bool pinned(uint32_t i) const { return i < aInvMass.size() && aInvMass[i] <= 0.0f; }
     const GNg::sVEC3 *positions() const { return aPositions.empty() ? 0 : &aPositions[0]; }
     const GNg::sVEC3 *normals() const { return aNormals.empty() ? 0 : &aNormals[0]; }
     const uint32_t *indices() const { return aIndices.empty() ? 0 : &aIndices[0]; }

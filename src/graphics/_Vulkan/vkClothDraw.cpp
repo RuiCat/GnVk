@@ -271,4 +271,38 @@ bool recreateClothDrawPipeline() {
     return true;
 }
 
+
+// P1.9：把 CPU 布料（cCLOTH，含自碰撞/球/胶囊/三角网碰撞体）的当前位姿上传并绘制。
+// CPU 负责物理积分，GPU 只负责画——于是 CPU 布料更丰富的碰撞能力也能上屏。
+// 首次调用（或网格尺寸变化）按 cloth 维度建 GPU 缓冲；aPrev=aPos 不做 GPU 模拟。
+bool GN_VkClothDrawCpu(const GN3d::cCLOTH &cloth, const sMAT44 &viewProj,
+                       float r, float g, float b) {
+    if(!GN_Vk.initialized || !GN_Vk.in3DPass || !cloth.isCreated()) return false;
+    const int nx = cloth.width(), ny = cloth.height();
+    if(nx < 2 || ny < 2) return false;
+    const uint32_t count = cloth.vertexCount();
+    if(count != (uint32_t)(nx * ny)) return false;
+    const GN3d::sCLOTH_GPU_DESC *cur = clothGpuDesc();
+    if(!cur || cur->aWidth != (uint32_t)nx || cur->aHeight != (uint32_t)ny) {
+        GN3d::sCLOTH_GPU_DESC desc{};
+        desc.aWidth = (uint32_t)nx;
+        desc.aHeight = (uint32_t)ny;
+        desc.aSpacing = 0.1f;
+        desc.aGravity[0] = 0.0f; desc.aGravity[1] = 0.0f; desc.aGravity[2] = 0.0f;
+        desc.aDamping = 0.0f;
+        desc.aIterations = 1;
+        if(!GN_VkClothCreate(desc)) return false;
+    }
+    std::vector<GN3d::sCLOTH_GPU_VERTEX> verts(count);
+    const GNg::sVEC3 *p = cloth.positions();
+    for(uint32_t i = 0; i < count; ++i) {
+        verts[i].aPos[0] = p[i].x; verts[i].aPos[1] = p[i].y; verts[i].aPos[2] = p[i].z;
+        verts[i].aPinned = cloth.pinned(i) ? 1.0f : 0.0f;
+        verts[i].aPrev[0] = p[i].x; verts[i].aPrev[1] = p[i].y; verts[i].aPrev[2] = p[i].z;
+        verts[i].aPad = 0.0f;
+    }
+    if(!GN_VkClothUpload(verts.data(), count)) return false;
+    return GN_VkClothDraw(viewProj, r, g, b);
+}
+
 } // namespace GNg

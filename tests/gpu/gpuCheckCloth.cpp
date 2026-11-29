@@ -239,6 +239,63 @@ void reportInvalid() {
 
 } // namespace
 
+
+// P1.9：CPU 布料（cCLOTH）→ GPU 绘制桥接。CPU 建网格并居中，桥接上传后画出来。
+void reportDrawCpu() {
+    GN3d::sCLOTH_DESC desc;
+    desc.aNx = (int)kWidth;
+    desc.aNy = (int)kHeight;
+    desc.aSpacing = kSpacing;
+    desc.aMass = 0.1f;
+    desc.aCompliance = 0.0f;
+    desc.aSubsteps = 1;
+    desc.aGravity = GNg::sVEC3{0.0f, 0.0f, 0.0f};
+    desc.aWind = GNg::sVEC3{0.0f, 0.0f, 0.0f};
+    desc.aPinMode = GN3d::eCLOTH_PIN_NONE;
+    GN3d::cCLOTH cloth;
+    if(!cloth.create(desc)) {
+        ReportFail("cloth.drawCpu", "CPU cloth create failed");
+        return;
+    }
+    // CPU 网格原点在左下角；平移到以原点为中心（与 makeGrid 一致，中心像素落在布内）。
+    cloth.place(GNg::sVEC3{-(float)(kWidth - 1) * kSpacing * 0.5f,
+                           -(float)(kHeight - 1) * kSpacing * 0.5f, 0.0f});
+    GNg::sMAT44 identity;
+    GNg::Mat44Identity(&identity);
+    const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
+    if(!GNg::GN_VkBeginFrame()) {
+        ReportFail("cloth.drawCpu", "GN_VkBeginFrame failed");
+        return;
+    }
+    GNg::GN_VkBegin3DPass(&identity, &eye, 0, 0);
+    const bool drew = GNg::GN_VkClothDrawCpu(cloth, identity, 0.2f, 0.5f, 0.8f);
+    GNg::GN_VkEnd3DPass();
+    GNg::GN_VkEndFrame();
+    vkQueueWaitIdle(Queue());
+    if(!drew) {
+        ReportFail("cloth.drawCpu", "GN_VkClothDrawCpu returned false");
+        return;
+    }
+    std::vector<uint8_t> pixels;
+    const int width = (int)Extent().width;
+    const int height = (int)Extent().height;
+    if(!ReadSwapchain(0, 0, width, height, pixels)) {
+        ReportFail("cloth.drawCpu", "swapchain readback failed");
+        return;
+    }
+    const sFLOAT_PIXEL center = SampleSwapchain(pixels, width, width / 2, height / 2);
+    char detail[192];
+    std::snprintf(detail, sizeof(detail), "CPU->GPU RGBA=%.3f,%.3f,%.3f expected 0.200,0.500,0.800",
+                  center.r, center.g, center.b);
+    if(std::fabs(center.r - 0.2f) <= kColorTolerance &&
+       std::fabs(center.g - 0.5f) <= kColorTolerance &&
+       std::fabs(center.b - 0.8f) <= kColorTolerance) {
+        ReportPass("cloth.drawCpu", detail);
+    } else {
+        ReportFail("cloth.drawCpu", detail);
+    }
+}
+
 void RunClothChecks() {
     if(!EngineReady()) {
         ReportSkip("cloth.setup", "GN_Vk not initialized");
@@ -248,6 +305,7 @@ void RunClothChecks() {
     reportCompute();
     reportCpuMatch();
     reportDraw();
+    reportDrawCpu();
     reportInvalid();
 }
 

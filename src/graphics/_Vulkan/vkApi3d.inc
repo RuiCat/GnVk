@@ -495,6 +495,8 @@ bool GN_VkClothSimulate(float dt);
 const GN3d::sCLOTH_GPU_VERTEX *GN_VkClothData(uint32_t *outCount);
 // 在 3D pass 内绘制布料网格（顶点 pulling + 网格索引；albedo = (r,g,b)）。
 bool GN_VkClothDraw(const sMAT44 &viewProj, float r, float g, float b);
+// P1.9：CPU 布料（cCLOTH）位姿 → GPU 绘制桥接（CPU 物理 + GPU 上屏）。
+bool GN_VkClothDrawCpu(const GN3d::cCLOTH &cloth, const sMAT44 &viewProj, float r, float g, float b);
 // 释放布料 SSBO/管线布局/索引缓冲；可重复调用。
 void GN_VkClothDestroy();
 

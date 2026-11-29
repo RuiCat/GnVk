@@ -37,6 +37,7 @@
 // GN3d 前向声明（放在 GNg 外层，否则会变成 GNg::GN3d）
 namespace GN3d {
 class cMODEL;
+class cCLOTH; // P1.9：CPU 布料→GPU 绘制桥接
 struct sSHADOW_CASCADE_RESULT;
 } // namespace GN3d
 
