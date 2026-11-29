@@ -15,6 +15,7 @@
 #include "gpuTestHooks.h"
 
 #include <GN.h>
+#include "gpuPbrCompat.h" // D4：canonical PBR drop-in
 #include "GN_Vk.h"
 #include "giParams.h"
 #include "postParams.h"
@@ -120,7 +121,7 @@ float RenderLuminance(const GN3d::sLIGHT_UBO &light, const GNg::sMAT44 &identity
     if (!GNg::GN_VkBeginFrame()) return -1.0f;
     GNg::GN_VkBegin3DPassPBR(&identity, &eye, &light, sizeof(light));
     // 纯白、粗糙、非金属、AO 全开：让中心像素亮度主要由光源决定。
-    GNg::GN_VkDraw3DPBR(quad.verts, 4, kQuadIndexBA, 6, &model,
+    DrawPbrCanonical(quad.verts, 4, kQuadIndexBA, 6, &model,
                         albedo, albedo, albedo, 0.9f, 0.0f, 1.0f,
                         nullptr, nullptr, 0.0f, false,
                         emR, emG, emB, emIntensity);

@@ -7,6 +7,7 @@
 //   4) precipitation.pixels：identity viewProj 下把 size=0.5、alpha=1、纯红的粒子放在相机正前方
 //      （裁剪空间中心），回读中心像素应 ≈ 纯红：r > 0.4 且比无粒子帧的 r 高 0.2 以上。
 #include <GN.h>
+#include "gpuPbrCompat.h" // D4：canonical PBR drop-in
 #include "gpuTestHooks.h"
 #include "GN_Vk.h"
 
@@ -216,7 +217,7 @@ bool submitFrameWithGeometry(const GNg::sPRECIP_DRAW_PARAMS &params, bool withQu
         buildQuadPbr(quad, 1.0f, 0.0f);
         GNg::sMAT44 identity;
         GNg::Mat44Identity(&identity);
-        GNg::GN_VkDraw3DPBR(quad, 4, kQuadIndexWorldCcw, 6, &identity, 0.1f, 0.4f, 0.6f, 0.8f,
+        DrawPbrCanonical(quad, 4, kQuadIndexWorldCcw, 6, &identity, 0.1f, 0.4f, 0.6f, 0.8f,
                             0.0f, 1.0f);
     }
     submitted = GNg::GN_VkDrawPrecipitation(params);

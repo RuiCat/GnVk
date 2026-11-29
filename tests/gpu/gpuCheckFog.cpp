@@ -6,6 +6,7 @@
 //   3) fog.forward：Blinn-Phong 路径同样被雾影响（binding 3），关闭后恢复。
 // 注：延迟光照的 binding 8 已接线并由管线创建时的描述符布局校验；G-Buffer 全链路像素验收未做。
 #include <GN.h>
+#include "gpuPbrCompat.h" // D4：canonical PBR drop-in
 #include "gpuTestHooks.h"
 #include "GN_Vk.h"
 #include "GN_3Dlight.h"
@@ -72,7 +73,7 @@ bool drawPbrQuad(const GNg::sMAT44 &identity, const float *vertices) {
     const GNg::sVEC3 eye = {0.0f, 0.0f, 1.0f};
     if(!GNg::GN_VkBeginFrame()) return false;
     GNg::GN_VkBegin3DPassPBR(&identity, &eye, 0, 0);
-    GNg::GN_VkDraw3DPBR(vertices, 4, kQuadIndexCCW, 6, &identity, 0.8f, 0.5f, 0.3f, 0.8f, 0.0f,
+    DrawPbrCanonical(vertices, 4, kQuadIndexCCW, 6, &identity, 0.8f, 0.5f, 0.3f, 0.8f, 0.0f,
                         1.0f);
     GNg::GN_VkEnd3DPass();
     GNg::GN_VkEndFrame();

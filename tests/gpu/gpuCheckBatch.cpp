@@ -5,6 +5,7 @@
 //   2) batch.switches：乱序 3 次切换 → 排序后 1 次；
 //   3) batch.draw：同一场景按乱序与排序各画一帧，两个采样点颜色一致（±0.02）。
 #include <GN.h>
+#include "gpuPbrCompat.h" // D4：canonical PBR drop-in
 #include "gpuTestHooks.h"
 #include "GN_Vk.h"
 #include "GN_3Dlight.h"
@@ -99,7 +100,7 @@ bool drawCubes(const GNg::sMAT44 &viewProj, const GN3d::sLIGHT_UBO &light,
     for(uint32_t i = 0; i < count; ++i) {
         // aModel 存的是排序后条目对应的立方体指针：提交顺序即为排序结果。
         const sCUBE *cube = (const sCUBE *)items[i].aModel;
-        GNg::GN_VkDraw3DPBR(cube->aVerts, 24, cube->aIndices, 36, &identity, cube->aColor[0],
+        DrawPbrCanonical(cube->aVerts, 24, cube->aIndices, 36, &identity, cube->aColor[0],
                             cube->aColor[1], cube->aColor[2], 0.8f, 0.0f, 1.0f);
     }
     GNg::GN_VkEnd3DPass();

@@ -6,6 +6,7 @@
 //   3) decal.draw：64 条贴花在 3D pass 内提交返回 true（覆盖 2× 顶点缓冲扩容）；
 //   4) decal.pixels：真实透视相机俯视地面，原点处的红色水渍贴花让中心像素转红。
 #include <GN.h>
+#include "gpuPbrCompat.h" // D4：canonical PBR drop-in
 #include "gpuTestHooks.h"
 #include "GN_Vk.h"
 #include "GN_3Dlight.h"
@@ -208,7 +209,7 @@ void reportGroundPlacement(bool usePbr, const char *name) {
         GNg::sMAT44 identity;
         GNg::Mat44Identity(&identity);
         if(usePbr) {
-            GNg::GN_VkDraw3DPBR(vertices, 4, indices, 6, &identity, 1.0f, 1.0f, 1.0f, 0.9f, 0.0f,
+            DrawPbrCanonical(vertices, 4, indices, 6, &identity, 1.0f, 1.0f, 1.0f, 0.9f, 0.0f,
                                 1.0f);
         } else {
             GNg::GN_VkDraw3D(vertices, 4, indices, 6, &identity, 1.0f, 1.0f, 1.0f);

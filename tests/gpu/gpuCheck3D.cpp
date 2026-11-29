@@ -3,6 +3,7 @@
 #include "gpuTestHooks.h"
 
 #include <GN.h>
+#include "gpuPbrCompat.h" // D4：canonical PBR drop-in
 #include "GN_Vk.h"
 #include "GN_3Dlight.h"
 #include "giParams.h" // G2a：srgbDecode（G-Buffer 附件 1 为 RGBA8_SRGB）
@@ -232,7 +233,7 @@ void RunPbrChecks(const GNg::sMAT44 &identity, const GNg::sMAT44 &model,
 
     if(BeginFrame()) {
         GNg::GN_VkBegin3DPassPBR(&identity, &eye, &light, sizeof(light));
-        GNg::GN_VkDraw3DPBR(quad.verts, 4, kQuadIndexBA, 6, &model, 1.0f, 0.0f, 0.0f,
+        DrawPbrCanonical(quad.verts, 4, kQuadIndexBA, 6, &model, 1.0f, 0.0f, 0.0f,
                             0.9f, 0.0f, 1.0f);
         GNg::GN_VkEnd3DPass();
         EndFrameAndWait();
@@ -244,7 +245,7 @@ void RunPbrChecks(const GNg::sMAT44 &identity, const GNg::sMAT44 &model,
 
     if(BeginFrame()) {
         GNg::GN_VkBegin3DPassPBR(&identity, &eye, &light, sizeof(light));
-        GNg::GN_VkDraw3DPBR(quad.verts, 4, kQuadIndexAB, 6, &model, 1.0f, 0.0f, 0.0f,
+        DrawPbrCanonical(quad.verts, 4, kQuadIndexAB, 6, &model, 1.0f, 0.0f, 0.0f,
                             0.9f, 0.0f, 1.0f);
         GNg::GN_VkEnd3DPass();
         EndFrameAndWait();
@@ -362,7 +363,7 @@ void RunCompositeCheck(const GNg::sMAT44 &identity, const GNg::sMAT44 &model,
         return;
     }
     GNg::GN_VkBegin3DPassPBR_HDR(&identity, &eye, &light, sizeof(light));
-    GNg::GN_VkDraw3DPBR(quad.verts, 4, kQuadIndexBA, 6, &model, 1.0f, 0.0f, 0.0f, 0.9f, 0.0f, 1.0f);
+    DrawPbrCanonical(quad.verts, 4, kQuadIndexBA, 6, &model, 1.0f, 0.0f, 0.0f, 0.9f, 0.0f, 1.0f);
     GNg::GN_VkEnd3DPass();
     GNg::GN_VkCompositeToSwapchain();
     EndFrameAndWait();

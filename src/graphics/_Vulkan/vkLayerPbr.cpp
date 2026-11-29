@@ -45,6 +45,8 @@ VkDeviceMemory s_vertexMem = VK_NULL_HANDLE, s_indexMem = VK_NULL_HANDLE;
 VkDescriptorSet s_sceneSet = VK_NULL_HANDLE;
 std::vector<VkDescriptorSet> s_materialSet;
 uint32_t s_slotCursor = 0u;
+// D4：顶点/索引缓冲帧内单调追加偏移（每 draw 独占区段，避免多 draw 覆写 offset 0）；帧首归零。
+VkDeviceSize s_vtxOfs = 0, s_idxOfs = 0;
 bool s_ready = false;
 
 const VkDeviceSize kVertexBytes = sizeof(VkVertex3D) * 4096u;
@@ -457,8 +459,12 @@ static bool drawPbrCore(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3
     if(!albedoView || !albedoSamp || !normalView || !normalSamp) return false;
     const VkDeviceSize vtxSize = (VkDeviceSize)vertexCount * sizeof(VkVertex3D);
     const VkDeviceSize idxSize = (indices && indexCount > 0) ? (VkDeviceSize)indexCount * 4u : 0u;
-    if(vtxSize > kVertexBytes || idxSize > kIndexBytes) return false;
+    if(s_vtxOfs + vtxSize > kVertexBytes || s_idxOfs + idxSize > kIndexBytes) return false;
     if(!ensurePbrReady()) return false;
+    const VkDeviceSize vtxOfs = s_vtxOfs;
+    const VkDeviceSize idxOfs = s_idxOfs;
+    s_vtxOfs += vtxSize;
+    s_idxOfs += idxSize;
 
     uint32_t slot = s_slotCursor++;
     if(slot >= s_materialSet.size()) {
@@ -485,11 +491,12 @@ static bool drawPbrCore(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3
     if(vkMapMemory(GN_Vk.device, s_materialMem[slot], 0, 256, 0, &mapped) != VK_SUCCESS) return false;
     std::memcpy(mapped, &material, sizeof(material));
     vkUnmapMemory(GN_Vk.device, s_materialMem[slot]);
-    if(vkMapMemory(GN_Vk.device, s_vertexMem, 0, vtxSize, 0, &mapped) != VK_SUCCESS) return false;
+    if(vkMapMemory(GN_Vk.device, s_vertexMem, vtxOfs, vtxSize, 0, &mapped) != VK_SUCCESS) return false;
     std::memcpy(mapped, vertices, (size_t)vtxSize);
     vkUnmapMemory(GN_Vk.device, s_vertexMem);
     if(idxSize > 0) {
-        if(vkMapMemory(GN_Vk.device, s_indexMem, 0, idxSize, 0, &mapped) != VK_SUCCESS) return false;
+        if(vkMapMemory(GN_Vk.device, s_indexMem, idxOfs, idxSize, 0, &mapped) != VK_SUCCESS)
+            return false;
         std::memcpy(mapped, indices, (size_t)idxSize);
         vkUnmapMemory(GN_Vk.device, s_indexMem);
     }
@@ -525,10 +532,10 @@ static bool drawPbrCore(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s_pbrPipelineLayout, 0, 2, sets, 0,
                             nullptr);
     vkCmdPushConstants(cb, s_pbrPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
-    VkDeviceSize offset = 0;
+    VkDeviceSize offset = vtxOfs;
     vkCmdBindVertexBuffers(cb, 0, 1, &s_vertexBuffer, &offset);
     if(idxSize > 0) {
-        vkCmdBindIndexBuffer(cb, s_indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        vkCmdBindIndexBuffer(cb, s_indexBuffer, idxOfs, VK_INDEX_TYPE_UINT32);
         vkCmdDrawIndexed(cb, indexCount, 1, 0, 0, 0);
     } else {
         vkCmdDraw(cb, vertexCount, 1, 0, 0);
@@ -537,7 +544,11 @@ static bool drawPbrCore(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3
 }
 
 // D0：帧首重置材质槽游标。BeginFrame 已等上一帧 fence，复用槽安全；帧内 draw 独占槽。
-void GN_VkLayerPbrFrameReset() { s_slotCursor = 0u; }
+void GN_VkLayerPbrFrameReset() {
+    s_slotCursor = 0u;
+    s_vtxOfs = 0;
+    s_idxOfs = 0;
+}
 
 bool GN_VkLayerDrawPBR(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3 &cameraPos,
                        const float ambient[4], const void *lightUBO, uint32_t lightUBOSize,
