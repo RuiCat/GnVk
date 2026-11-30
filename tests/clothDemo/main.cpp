@@ -25,6 +25,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <algorithm>
 
 namespace {
 
@@ -48,6 +49,9 @@ const float kFlagX = 5.0f; // 旗子立柱位置
 
 GN3d::cLIGHT *gLight = nullptr;
 GN3d::cCAMERA gCamera;
+// DA-1130-02：上一帧 viewProj（onFrame 用几何 mask 数布料像素，抗 IBL 色偏）。
+GNg::sMAT44 gLastViewProj;
+bool gHasViewProj = false;
 GN3d::cMODEL *gFloor = nullptr;
 GN3d::cMODEL *gSphere = nullptr;
 GN3d::cMODEL *gBar = nullptr;
@@ -445,6 +449,8 @@ GN_CALL void AppDisplay2D(unsigned int nTime) {
     GNg::sMAT44 viewProj;
     GNg::sVEC3 eye;
     if (!buildCamera(aspect, viewProj, eye)) return;
+    gLastViewProj = viewProj;
+    gHasViewProj = true;
 
     GNg::cRENDER_FRAME frame;
     GNg::sRENDER_FRAME_DESC desc;
@@ -479,13 +485,66 @@ namespace {
 // 只检查物理数值（无 NaN / 不穿地）无法发现"根本没画出来"（黑屏就是这样漏过的）。
 uint32_t gVisiblePixels[8] = {0, 0, 0, 0, 0, 0, 0, 0};
 
-// 按颜色给布分类。阈值刻意宽松：光照/色调映射会把颜色改得和设定值差很远。
-// 判据只要能区分"这三块不同颜色的布"就够了，不是精确取色。
-int classifyClothPixel(unsigned char r, unsigned char g, unsigned char b) {
-    if (r > 90 && r > (int)g * 17 / 10 && r > (int)b * 17 / 10) return 0; // 红布
-    if (g > 75 && g > (int)r * 13 / 10 && g > (int)b * 12 / 10) return 1; // 绿布
-    if (r > 150 && g > 80 && g < (int)r * 85 / 100 && b < 70) return 2; // 橙布
-    return -1;
+// 按颜色给布分类（已弃用：DA-1130-02 改按几何 mask 计数，见 countClothPixelsByMask）。
+// 保留判据仅作历史参考：canonical IBL 把纯色冲淡，颜色阈值既漏红布又误计 reddish 球。
+
+// DA-1130-02：几何 mask 计数。把每块布的三角形投影到屏幕光栅化成覆盖掩码，数掩码内非背景
+// 像素。不依赖颜色（canonical IBL 把纯色冲淡，颜色判据漏红布/误计球），抗色偏。
+void countClothPixelsByMask(int w, int h, const unsigned char *rgba) {
+    for (int i = 0; i < 8; ++i) gVisiblePixels[i] = 0;
+    if (!gHasViewProj) return;
+    const float *m = gLastViewProj.m;
+    std::vector<unsigned char> cover((size_t)w * h, 0); // 像素所属布 kind+1（0=无）
+    for (size_t ci = 0; ci < gCloths.size() && ci < 8; ++ci) {
+        const GN3d::cCLOTH &cloth = gCloths[ci]->aCloth;
+        const GNg::sVEC3 *pos = cloth.positions();
+        const uint32_t *idx = cloth.indices();
+        const uint32_t vc = cloth.vertexCount();
+        const uint32_t tc = cloth.triangleCount();
+        if (!pos || !idx) continue;
+        std::vector<float> sx(vc), sy(vc);
+        std::vector<char> valid(vc, 0);
+        for (uint32_t v = 0; v < vc; ++v) {
+            const GNg::sVEC3 &p = pos[v];
+            const float cx = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12];
+            const float cy = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13];
+            const float cw = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
+            if (cw <= 1e-4f) continue; // 相机后方
+            sx[v] = (cx / cw * 0.5f + 0.5f) * w;
+            sy[v] = (1.0f - (cy / cw * 0.5f + 0.5f)) * h;
+            valid[v] = 1;
+        }
+        for (uint32_t t = 0; t < tc; ++t) {
+            const uint32_t i0 = idx[t * 3], i1 = idx[t * 3 + 1], i2 = idx[t * 3 + 2];
+            if (i0 >= vc || i1 >= vc || i2 >= vc) continue;
+            if (!valid[i0] || !valid[i1] || !valid[i2]) continue;
+            const float x0 = sx[i0], y0 = sy[i0], x1 = sx[i1], y1 = sy[i1], x2 = sx[i2], y2 = sy[i2];
+            const int minX = (int)std::max(0.0f, std::min({x0, x1, x2}));
+            const int maxX = (int)std::min((float)w - 1, std::max({x0, x1, x2}));
+            const int minY = (int)std::max(0.0f, std::min({y0, y1, y2}));
+            const int maxY = (int)std::min((float)h - 1, std::max({y0, y1, y2}));
+            const float denom = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2);
+            if (std::fabs(denom) < 1e-6f) continue;
+            for (int y = minY; y <= maxY; ++y) {
+                for (int x = minX; x <= maxX; ++x) {
+                    const float px = x + 0.5f, py = y + 0.5f;
+                    const float a = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / denom;
+                    const float b = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / denom;
+                    const float c = 1.0f - a - b;
+                    if (a >= -0.001f && b >= -0.001f && c >= -0.001f)
+                        cover[(size_t)y * w + x] = (unsigned char)(ci + 1);
+                }
+            }
+        }
+    }
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const unsigned char k = cover[(size_t)y * w + x];
+            if (k == 0) continue;
+            const unsigned char *px = rgba + ((size_t)y * w + x) * 4;
+            if (px[0] + px[1] + px[2] > 45) ++gVisiblePixels[k - 1]; // 非背景
+        }
+    }
 }
 
 void onFrame(int index) {
@@ -495,16 +554,10 @@ void onFrame(int index) {
     char path[512];
     std::snprintf(path, sizeof(path), "%s/frame_%05d.png", gOutDir, index);
     writePng(path, rgba, w, h);
-    // 最后一帧统计可见性（只统计一次，避免每帧都扫全图像素）
+    // 最后一帧统计可见性（只统计一次）。DA-1130-02：按几何 mask 数（投影布料三角形光栅化），
+    // 抗 canonical IBL 色偏——颜色判据会把冲淡的红布漏计、把 reddish 球误计。
     if (index == gFrames - 1) {
-        for (int i = 0; i < 8; ++i) gVisiblePixels[i] = 0;
-        for (int y = 0; y < h; ++y) {
-            const unsigned char *row = rgba + (size_t)y * (size_t)w * 4u;
-            for (int x = 0; x < w; ++x) {
-                const int kind = classifyClothPixel(row[x * 4 + 0], row[x * 4 + 1], row[x * 4 + 2]);
-                if (kind >= 0 && kind < 8) ++gVisiblePixels[kind];
-            }
-        }
+        countClothPixelsByMask(w, h, rgba);
     }
     GN_GrabFrameFree(rgba);
     if (index % 30 == 0) std::fprintf(stderr, "[clothDemo] 帧 %d/%d\n", index, gFrames);

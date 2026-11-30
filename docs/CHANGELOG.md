@@ -2,6 +2,20 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — DA-1130-02/03 修复（clothDemo 可见性 mask 计数 + CORNELL_HEADLESS 别名）
+
+- **DA-1130-02**（clothDemo 颜色分类对 canonical IBL 偏严）：可见性统计改按**几何 mask** 计数
+  （`countClothPixelsByMask`：投影布料三角形光栅化覆盖掩码 + 数非背景像素），不依赖颜色阈值。
+  canonical IBL 把红布冲淡（r/g 低至 1.3），旧 `r>g×1.7` 判据漏红布、误计 reddish 球。
+  修复后红布 **1570 px**（≥1500）/绿 2450/橙 7860，clothDemo rc **4→0**。颜色判据函数移除。
+- **DA-1130-03**（CORNELL_HEADLESS=1 触发口径与 README 不一致）：cornellBox 加
+  `__attribute__((constructor))` 在 main 前把 `CORNELL_HEADLESS=1` 转 `GN_HEADLESS_FRAMES=34`，
+  平台层 glfwInit 跳过 ⇒ CORNELL_HEADLESS=1 单独可用（与 README 一致），cornell 逻辑不污染平台层。
+  复算 rc=0，写 headless-engine.png（44 KB）。
+
+**验收**：gpuCheck **164/0/0**、单测 **1019/0**、doc-check/spv-check 绿。DEFECT_ANALYSIS
+DA-1130-02/03 标已修复（DA-1130-04 仍阻塞：lavapipe 绕序怪癖待真机复核）。
+
 ## 2026-11-30 — B10 canonical PBR arena 动态增长（修 DA-1130-01 静默丢几何）
 
 全场景图像抓取测试发现的 High 缺陷：canonical PBR 每帧索引 arena 固定 16384（顶点 4096），

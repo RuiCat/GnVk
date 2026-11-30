@@ -755,6 +755,15 @@ GN_CALL void AppRun(unsigned int nTime) {
 
 } // extern "C"
 
+// DA-1130-03：CORNELL_HEADLESS=1 是 README  documented 的无窗口别名，但平台层 GN_Main 的
+// glfwInit 只认 GN_HEADLESS_FRAMES。用 constructor 在 main 之前把别名转成通用开关，
+// 使 CORNELL_HEADLESS=1 单独可用（与 README 一致），cornell 专属逻辑留在本 demo。
+__attribute__((constructor)) static void cornellHeadlessAlias() {
+    const char *h = std::getenv("CORNELL_HEADLESS");
+    if (h && h[0] == '1' && !std::getenv("GN_HEADLESS_FRAMES"))
+        setenv("GN_HEADLESS_FRAMES", "34", 1);
+}
+
 GN_MAIN;
 GN_InitLoadCallBackFunc(AppInit, AppUnInit);
 GN_InitLoopCallBackFunc(AppDisplay2D, AppDisplay3D, AppRun);

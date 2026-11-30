@@ -170,15 +170,22 @@ rg -n '^[A-Za-z_][A-Za-z0-9_:<>]*[ \*]+(GT_|z)[A-Za-z0-9_]+(\[[^]]*\])?\s*(=|;)'
 
 #### DA-1130-02 clothDemo 颜色分类阈值对 canonical IBL 偏严（次要，demo 侧）
 
-- **判定：仍成立**　**锚点**：`tests/clothDemo/main.cpp:485-488`（`classifyClothPixel`，红判据 `r>g×1.7`）
+- **判定：已修复（2026-11-30）**　**锚点**：`tests/clothDemo/main.cpp`（`countClothPixelsByMask`）
+  - **修复**：可见性统计改按**几何 mask** 计数（`countClothPixelsByMask`：投影每块布三角形到屏幕
+    光栅化成覆盖掩码，数掩码内非背景像素），不再依赖颜色阈值——canonical IBL 把纯色冲淡，
+    旧 `classifyClothPixel` 红判据 `r>g×1.7` 既漏红布（r/g 低至 1.3）又误计 reddish 球。
+    修复后红布 1570 px（≥1500）/绿 2450/橙 7860，clothDemo rc 4→0。颜色判据函数已移除。
 - canonical IBL 把纯色冲淡（红布渲染约 (202,113,123)），阈值判不出 → 即使画出红布也不计入；
   统计到的 1455「红」像素其实是球 (160,80,64)。修 DA-1130-01 后此条仍会让红布验收偏严，
   需放宽阈值或改按布料 mask 计数。复算：修 01 后跑 clothDemo 看红布可见像素。
 
 #### DA-1130-03 CORNELL_HEADLESS=1 触发口径与 README 不一致
 
-- **判定：仍成立**　**锚点**：`src/platform/_Main/GN_Main.cpp:243-252`（`GT_AppArgsSet` 只认
-  `GN_HEADLESS_FRAMES`，否则 `glfwInit` 失败 `exit(1)`）、`tests/cornellBox/main.cpp:764-766`、`tests/README.md`
+- **判定：已修复（2026-11-30）**　**锚点**：`tests/cornellBox/main.cpp`（`cornellHeadlessAlias` constructor）
+  - **修复**：cornellBox 加 `__attribute__((constructor))` 在 main 之前把 `CORNELL_HEADLESS=1`
+    转成 `GN_HEADLESS_FRAMES=34`（若后者未设），使平台层 glfwInit 跳过——CORNELL_HEADLESS=1
+    单独可用（与 README 一致），cornell 专属逻辑留在本 demo 不污染平台层。
+    复算：`CORNELL_HEADLESS=1 ./build-cmake/cornellBox` → rc=0，写 headless-engine.png（44 KB）。
 - 无显示容器里 `CORNELL_HEADLESS=1` 单独使用 → 先被 glfwInit 失败退出，到不了 cornellBox 的 headless 分支；
   须 `GN_HEADLESS_FRAMES=34`（跳过 glfwInit 且触发同一分支的抓帧回调）。
 - 复算：`CORNELL_HEADLESS=1 ./build-cmake/cornellBox` → "GLFW init failed"；
