@@ -1188,7 +1188,7 @@ sed -n 25,75p    src/graphics/GN_Material.h
 >
 > **相关独立任务**：DDGI 异步探针更新 / probe relocation / 法线偏置已登记在
 > [`docs/PROBE_BAKE_PLAN.md`](PROBE_BAKE_PLAN.md) §10（Stage 2d–2f），与本文的多层材质管线无直接依赖。
-> 全仓未完成项与批次进度统一记在 [`docs/BACKLOG.md`](BACKLOG.md)；P0 已在该台账标 done。
+> 全仓未完成项与批次进度统一记在 [`docs/BACKLOG.md`](../history/BACKLOG.md)；P0 已在该台账标 done。
 
 1. 确认 §6.2 的 Q1–Q6（推荐项已给；Q5 已统一为 12×vec4）。
 2. 确认 P0 的契约草案（§7）是否按当前形态冻结（含 `sSHADER_PROGRAM`、`aFlags`、128 B push constant、set0 13 槽）。

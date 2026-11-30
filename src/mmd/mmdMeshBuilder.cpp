@@ -128,7 +128,7 @@ bool buildModel(const std::vector<MeshSpec> &specs, const std::vector<int32_t> &
 
         bool ok = true;
         // 保持文件原始绕序（PMX 为 CW）。世界绕序统一为 CCW 的迁移见
-        // docs/AXIS_UNIFICATION_PLAN.md U5：手性镜像后自然变 CCW，不要在这里单独反绕序。
+        // docs/archive/plans/AXIS_UNIFICATION_PLAN.md U5：手性镜像后自然变 CCW，不要在这里单独反绕序。
         auto emitVertex = [&](int32_t vertexIndex) -> bool {
             if (vertexIndex < 0 || static_cast<size_t>(vertexIndex) >= vertexCount) {
                 ok = false;

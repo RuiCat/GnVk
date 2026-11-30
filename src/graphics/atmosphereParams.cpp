@@ -1,5 +1,5 @@
 // atmosphereParams.cpp — L4a 大气 CPU 基座：Hillaire 2020 参数、光学深度积分、透射率 LUT。
-// 公式与 docs/LIGHTING_PLAN.md §4.6 配套；GPU 接线前先用本层单测锁数值行为。
+// 公式与 docs/archive/plans/LIGHTING_PLAN.md §4.6 配套；GPU 接线前先用本层单测锁数值行为。
 #include "atmosphereParams.h"
 
 #include <algorithm>

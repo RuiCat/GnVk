@@ -9,9 +9,9 @@
 // SSAO 16 点半球核（Halton + 随机切向）、SH9 环境积分与求值、BRDF LUT 生成、
 // G-Buffer 打包/解包（albedo sRGB、AO/材质位域、octahedral 法线、alpha cutoff）。
 // 本层不碰 Vulkan、不分配 GPU 资源、不依赖引擎数学类型；输入输出都用 float 数组，
-// 布局与 docs/GI_PLAN.md §4.3/§5.2/§5.4 的 shader 契约逐字段一致。
+// 布局与 docs/archive/plans/GI_PLAN.md §4.3/§5.2/§5.4 的 shader 契约逐字段一致。
 //
-// 类型名 sGI_UBO 沿用 docs/GI_PLAN.md §4.3 的冻结契约名（UBO 布局是跨 CPU/GLSL
+// 类型名 sGI_UBO 沿用 docs/archive/plans/GI_PLAN.md §4.3 的冻结契约名（UBO 布局是跨 CPU/GLSL
 // 的外部契约）；其余标识符遵循 camelCase / PascalCase / UPPER_SNAKE。
 #include <cstddef>
 #include <cstdint>
@@ -55,7 +55,7 @@ bool validateGiUbo(const sGI_UBO& ubo, sGI_UBO* corrected = nullptr);
 // 把 256 B 的 sGI_UBO 原样打包到调用方缓冲（用于 staging buffer 上传）；空指针返回 false。
 bool packGiUbo(const sGI_UBO& ubo, void* outBytes);
 
-// ── G2b：SSAO UBO 冻结契约（400 B；docs/GI_PLAN.md §4.2.1）────────────────
+// ── G2b：SSAO UBO 冻结契约（400 B；docs/archive/plans/GI_PLAN.md §4.2.1）────────────────
 // 偏移：viewProj@0(64) / invViewProj@64(64) / samples[16]@128(256) / params@384(16)。
 // 位置与法线均为世界空间；invViewProj 由调用方用 Mat44Inverse 求逆后写入。
 struct sSSAO_UBO {
@@ -78,7 +78,7 @@ sSSAO_UBO makeDefaultSsaoUbo();
 // 把 400 B 的 sSSAO_UBO 原样打包到调用方缓冲；空指针返回 false。
 bool packSsaoUbo(const sSSAO_UBO& ubo, void* outBytes);
 
-// ── G4：SSGI UBO 冻结契约（160 B；docs/GI_PLAN.md §6）──────────────────
+// ── G4：SSGI UBO 冻结契约（160 B；docs/archive/plans/GI_PLAN.md §6）──────────────────
 // 偏移：viewProj@0(64) / invViewProj@64(64) / params@128(16) / screen@144(16)。
 // params：x=强度(0=关) y=步数 z=厚度 w=最大距离；screen：x=1/宽 y=1/高 z=半宽 w=半高。
 struct sSSGI_UBO {
@@ -101,7 +101,7 @@ sSSGI_UBO makeDefaultSsgiUbo();
 // 把 160 B 的 sSSGI_UBO 原样打包到调用方缓冲；空指针返回 false。
 bool packSsgiUbo(const sSSGI_UBO& ubo, void* outBytes);
 
-// ── G5b：探针 UBO 冻结契约（48 B；docs/GI_PLAN.md §7.1）─────────────────
+// ── G5b：探针 UBO 冻结契约（48 B；docs/archive/plans/GI_PLAN.md §7.1）─────────────────
 // 偏移：origin xyz+pad @0(16) / spacing+counts xyz @16(16) / weight+reserved @32(16)。
 // spacingCounts：x=spacing, y=countX, z=countY, w=countZ；weight[0]=0 表示关闭。
 struct sPROBE_UBO {

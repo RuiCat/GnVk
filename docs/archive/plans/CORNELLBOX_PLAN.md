@@ -3,9 +3,9 @@
 > **状态**：📋 已完成 — 独立 Cornell Box 测试程序（`tests/cornellBox`），含 CPU/GPU 两路光追与对拍。
 
 > 性质：**规划文档**，本轮不写源码。基线 `HEAD = aaf73ef`；本机 `make unit` = 396 cases / 0 failed。
-> 关联：[GI_RT_TYNDALL_PLAN.md](GI_RT_TYNDALL_PLAN.md) §3.7（验证基准）/§5（路线图）、
+> 关联：[GI_RT_TYNDALL_PLAN.md](../../GI_RT_TYNDALL_PLAN.md) §3.7（验证基准）/§5（路线图）、
 > [GI_PLAN.md](GI_PLAN.md)（G-Buffer/SSAO/SSGI/探针契约）、[CAMERA_PLAN.md](CAMERA_PLAN.md)（cCAMERA C0–C5）、
-> [AXIS_CONVENTIONS.md](AXIS_CONVENTIONS.md)（坐标约定）。
+> [AXIS_CONVENTIONS.md](../../AXIS_CONVENTIONS.md)（坐标约定）。
 > 本机无 GPU：程序可编译，但运行/截图/误差验收**只能在桌面机执行**，文中标「未验证」。
 
 ---
@@ -64,7 +64,7 @@
 
 ### 2.1 几何与材质（程序内生成）
 
-坐标/朝向按 [AXIS_CONVENTIONS.md](AXIS_CONVENTIONS.md)；本文不另立约定。建议房间 5.5 × 5.5 × 5.5 m，
+坐标/朝向按 [AXIS_CONVENTIONS.md](../../AXIS_CONVENTIONS.md)；本文不另立约定。建议房间 5.5 × 5.5 × 5.5 m，
 前面开口，相机在开口外看向盒内。
 
 | 物体 | 几何 | 材质（albedo / roughness / metallic） | 说明 |

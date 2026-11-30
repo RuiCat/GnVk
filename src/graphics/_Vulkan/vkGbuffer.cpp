@@ -9,7 +9,7 @@
 namespace GNg {
 
 // 三个颜色附件的格式（与 gn3d_gbuffer.frag 的 MRT 输出一一对应）；深度用设备选定格式。
-// G2a：G-Buffer 打包 24→16 B/px（保守方案，docs/GI_PLAN.md §5.2）。
+// G2a：G-Buffer 打包 24→16 B/px（保守方案，docs/archive/plans/GI_PLAN.md §5.2）。
 // 附件 0 保持 RGBA16F（法线精度关键）；附件 1/2 改 RGBA8（各 4 B/px），深度不变。
 static const VkFormat sGBufferColorFormats[3] = {
     VK_FORMAT_R16G16B16A16_SFLOAT, // 附件 0：Normal(RGB) + Roughness(A)（8 B/px）

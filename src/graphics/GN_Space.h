@@ -6,7 +6,7 @@
 // ║  世界 +Y 上 / -Z 相机前向 / +Z 资产正面 / CCW 正面        ║
 // ╚══════════════════════════════════════════════════════════╝
 //
-// 契约（docs/AXIS_UNIFICATION_PLAN.md v2）：
+// 契约（docs/archive/plans/AXIS_UNIFICATION_PLAN.md v2）：
 //   * 3D 世界：右手系；+X 右、+Y 上、-Z 相机前向、+Z 资产正面；世界正面 = CCW（从外侧看）。
 //   * 正高度视口 + 投影 Y 翻转 ⇒ 世界内容按正常朝向成像，CCW 内容在帧缓冲里仍是 CCW，
 //     故含 Y 翻转的 3D pass 用 frontFace=CCW；不含 Y 翻转（identity / 未翻转正交）把内容

@@ -47,7 +47,7 @@ GPU/真机相关验收（`gpuCheck`、视觉 A/B）需 Vulkan 设备；无设备
 - **单功能文件 < 500 有效行，多功能文件 < 1000**（`wc -l` 有效行口径；存量超限另行登记，不顺手扩）。
 - 模块依赖**单向**，层级 L0 platform → L1 core/file → L2 graphics 资源 → L3 `_Vulkan` →
   L4 仿真 → L5 ui/input/audio/network/media/mmd。越级包含须进 `tests/lint/layers.sh` 白名单并写明原因。
-- 全局/static 状态收敛进子系统上下文，再由 `sEngineContext` 门面持有（见 `docs/B7_STATIC_LEDGER.md`）；
+- 全局/static 状态收敛进子系统上下文，再由 `sEngineContext` 门面持有（见 `docs/archive/plans/B7_STATIC_LEDGER.md`）；
   新字段进对应匿名 struct 组（`context_groups.sh` 守卫），不往顶层平铺。
 
 ## 4. 字符串与告警
@@ -70,7 +70,7 @@ GPU/真机相关验收（`gpuCheck`、视觉 A/B）需 Vulkan 设备；无设备
   scope 用批次号或模块（如 `b9-3`、`b7-6`、`abi`）。
 - **一批一提交**，停在绿构建（`make ci` 过）再提交；大批次拆子批，每子批独立可回滚。
 - 提交信息写清「做了什么 + 实测数字 + 已知边界」；文档统计数字由 `make stats` 生成，不手改。
-- 缺陷修复登记 `docs/DEFECT_ANALYSIS.md`（带「文件:行」锚点 + 可复算命令）；待办进 `docs/BACKLOG.md`。
+- 缺陷修复登记 `docs/DEFECT_ANALYSIS.md`（带「文件:行」锚点 + 可复算命令）；待办进 `docs/archive/history/BACKLOG.md`。
 
 ## 7. 平台口径
 

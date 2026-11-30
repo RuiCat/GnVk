@@ -2,7 +2,7 @@
 #define _GN_RENDER_PIPELINE_H_
 // GN_RenderPipeline.h — 多层渲染的 CPU 侧契约：层枚举、着色器程序、材质实例、
 // 渲染项、层掩码解析、程序合法性校验与层内排序。纯 CPU，不 include Vulkan。
-// 契约冻结见 docs/MULTILAYER_RENDER_PIPELINE_PLAN.md §7。
+// 契约冻结见 docs/archive/plans/MULTILAYER_RENDER_PIPELINE_PLAN.md §7。
 
 #include "GN_3Dmath.h"
 
@@ -15,7 +15,7 @@ struct sIMAGE; // 前向声明；Vulkan 句柄只在 _Vulkan 侧解释
 
 namespace GN3d {
 
-// 层顺序固定（docs/MULTILAYER_RENDER_PIPELINE_PLAN.md §3.2）。
+// 层顺序固定（docs/archive/plans/MULTILAYER_RENDER_PIPELINE_PLAN.md §3.2）。
 enum eRENDER_LAYER {
     eLAYER_SHADOW = 0,
     eLAYER_GBUFFER,

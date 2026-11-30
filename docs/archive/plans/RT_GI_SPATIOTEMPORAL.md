@@ -1,6 +1,6 @@
 # 引擎区域时间平均光追 GI（时空复用）实现记录
 
-> **状态**：📋 已完成 — 2026-11-29 落地。空域 à-trous + 时域累积两半各自引擎化，组装成消费任意网格 TLAS 的通用 RT-GI 链路，lavapipe 端到端验证通过。取代 [ENGINE_RT_GI_PLAN.md](ENGINE_RT_GI_PLAN.md) 的屏幕空间升级设想（实际架构有出入，见 §6）。
+> **状态**：📋 已完成 — 2026-11-29 落地。空域 à-trous + 时域累积两半各自引擎化，组装成消费任意网格 TLAS 的通用 RT-GI 链路，lavapipe 端到端验证通过。取代 [ENGINE_RT_GI_PLAN.md](../history/ENGINE_RT_GI_PLAN.md) 的屏幕空间升级设想（实际架构有出入，见 §6）。
 
 本文记录"使用区域时间平均算法的光线追踪"从可行性分析到引擎落地的完整结果。
 所有数字来自 lavapipe 软件渲染实测（`GN_HEADLESS=1` + `VK_ICD_FILENAMES=…/lvp_icd.json`）。
@@ -89,7 +89,7 @@ denoise 写 `history[cur]`，`vkCmdCopyImage` 到**固定** `ssgiDenoised`（延
 
 ## 6. 与 ENGINE_RT_GI_PLAN 的架构差异
 
-原计划（[ENGINE_RT_GI_PLAN.md](ENGINE_RT_GI_PLAN.md)，已转历史）设想把 SSGI **fragment shader**
+原计划（[ENGINE_RT_GI_PLAN.md](../history/ENGINE_RT_GI_PLAN.md)，已转历史）设想把 SSGI **fragment shader**
 升级为 ray query（binding 6 = TLAS，屏幕空间起点）。实际落地走了**独立 compute 链路**：
 
 | 维度 | 原计划 | 实际 |

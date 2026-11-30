@@ -26,7 +26,7 @@ void initProbeUpdateScheduler(sPROBE_UPDATE_SCHEDULER *scheduler, uint32_t probe
 sPROBE_UPDATE_RANGE nextProbeUpdateRange(sPROBE_UPDATE_SCHEDULER *scheduler);
 
 // 96 B probe UBO（std140：6×vec4）。前 48 B 与静态渲染路径逐字段一致，
-// 后三个 vec4 只被 probe update compute 读取（见 docs/PROBE_BAKE_PLAN.md §10.2.1）。
+// 后三个 vec4 只被 probe update compute 读取（见 docs/archive/plans/PROBE_BAKE_PLAN.md §10.2.1）。
 struct sPROBE_UPDATE_UBO {
     float aOrigin[4];        // xyz = 网格原点，w = 保留
     float aSpacingCounts[4]; // x = spacing，yzw = counts

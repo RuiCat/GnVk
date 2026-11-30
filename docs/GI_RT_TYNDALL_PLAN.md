@@ -5,8 +5,8 @@
 > 性质：**源码实现分析 + 落地方案**。本轮只新增本文档（并在 `LIGHTING_PLAN.md` §0.3 加一行引用），**不改任何源码**。
 > 基线：`HEAD = aaf73ef`（2026-11-01）；本机实测 `make unit` = **396 cases / 0 failed**。
 > 本机（沙箱）无 `/dev/dri`：`make gpuCheck` 与一切视觉/性能结论**未执行**，文中运行时判断均标「未验证」。
-> 关联：[GI_PLAN.md](GI_PLAN.md)（G0–G5 冻结契约）、[LIGHTING_PLAN.md](LIGHTING_PLAN.md)（L0–L8 路线图）、
-> [papers/README.md](papers/README.md)（论文库与校验口径）、[L5_CLOUD_CONTRACT.md](L5_CLOUD_CONTRACT.md)（云块契约）。
+> 关联：[GI_PLAN.md](archive/plans/GI_PLAN.md)（G0–G5 冻结契约）、[LIGHTING_PLAN.md](archive/plans/LIGHTING_PLAN.md)（L0–L8 路线图）、
+> [papers/README.md](papers/README.md)（论文库与校验口径）、[L5_CLOUD_CONTRACT.md](archive/history/L5_CLOUD_CONTRACT.md)（云块契约）。
 
 ---
 
@@ -206,7 +206,7 @@ furnace test 误差 < 1%；与离线参考帧的相对误差比当前下降（�
 
 ### 3.7 S5：验证基准（这一步决定「真实」是否可证）
 
-> 载体规划见 [CORNELLBOX_PLAN.md](CORNELLBOX_PLAN.md)：独立 `make cornellBox`，双模式（engine 实时 / PT 参考），
+> 载体规划见 [CORNELLBOX_PLAN.md](archive/plans/CORNELLBOX_PLAN.md)：独立 `make cornellBox`，双模式（engine 实时 / PT 参考），
 > 自由相机 + GI 开关 + 固定 canonical 位姿 + headless 断言；本文只定义「要验什么」，该文定义「怎么搭」。
 
 1. **Furnace test（CPU/GPU 均可）**：均匀环境 + 白 Lambert 闭合几何，出射辐亮度应等于环境辐亮度；

@@ -11,7 +11,7 @@
 > 原则：**复用不重写**——L4 大气 LUT、云块、降水、雾 UBO、天气状态机全部保留；
 > 本规划在其上补「天文时钟 + 夜空层 + 统一环境快照」，把散落在查看器里的接线收敛成一条管线。
 > 前序文档：[SKY_WEATHER_PLAN.md](SKY_WEATHER_PLAN.md)（S1/S2a 天气地基）、
-> [LIGHTING_PLAN.md](LIGHTING_PLAN.md) §4.6（L4 大气）、[L4_L3_CONTRACT.md](L4_L3_CONTRACT.md)（冻结契约）。
+> [LIGHTING_PLAN.md](LIGHTING_PLAN.md) §4.6（L4 大气）、[L4_L3_CONTRACT.md](../../L4_L3_CONTRACT.md)（冻结契约）。
 
 ---
 
@@ -147,7 +147,7 @@ sCELESTIAL_STATE computeCelestialState(const sSKY_CLOCK_INPUT& in);
 - 月亮：简化轨道（黄白交角 5.14°、恒星月 27.32 d、近地点进动忽略）；
   月相由日-月黄经差（距角）解析得出，**不是贴图旋转**。
 - 恒星时：GMST 简化公式 + 经度修正；星空按此角绕天极旋转（北半球绕 +y 附近天极）。
-- 坐标约定遵守 [AXIS_CONVENTIONS.md](AXIS_CONVENTIONS.md)：世界 y-up，
+- 坐标约定遵守 [AXIS_CONVENTIONS.md](../../AXIS_CONVENTIONS.md)：世界 y-up，
   天球方向 = 地平坐标 → 世界方向的固定变换（北 = +z 或按现有约定，实现时钉死并写注释）。
 - `WeatherSystem` 扩展：`setCelestial(const sCELESTIAL_STATE&)` 或 output 接受时钟快照；
   **未设置时沿用 `SUN_DIRECTION` 常量，行为逐位不变**。
@@ -302,7 +302,7 @@ sCELESTIAL_STATE computeCelestialState(const sSKY_CLOCK_INPUT& in);
 ## 13. 参考
 
 - Hillaire 2020, *A Scalable and Production Ready Sky and Atmosphere Rendering Technique*
-  （库内 [papers](papers/README.md) #5）——L4 基座，本规划不改其模型。
+  （库内 [papers](../../papers/README.md) #5）——L4 基座，本规划不改其模型。
 - Bruneton 2017, *A Qualitative and Quantitative Evaluation of 8 Clear Sky Models*（库内 #6）
   ——晴空模型选型依据（不选 Preetham：低太阳角偏差大，昼夜循环恰好全程低太阳角）。
 - Meeus, *Astronomical Algorithms*（低精度章）——太阳/月亮/恒星时简化公式。

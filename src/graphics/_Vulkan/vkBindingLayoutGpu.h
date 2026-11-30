@@ -9,7 +9,7 @@
 //   set0 场景（13 槽）/ set1 材质（8 槽）/ set2 蒙皮（UBO/SSBO 两变体）/ 阴影例外（仅 binding12）。
 // 这是多层管线 GPU 执行的基础设施砖，**增量**：不接入现有绘制路径，由调用方显式
 // 创建/销毁；现有前向/PBR/G-Buffer 布局不受影响。契约见
-// docs/MULTILAYER_RENDER_PIPELINE_PLAN.md §3.4。
+// docs/archive/plans/MULTILAYER_RENDER_PIPELINE_PLAN.md §3.4。
 #include <vulkan/vulkan.h>
 
 #include <cstdint>

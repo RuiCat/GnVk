@@ -2,6 +2,19 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — 文档目录重组（历史记录移入 docs/archive/）
+
+- **结构**：docs/ 顶层只留 ✅现行口径 + 🚧进行中规划（13 份）；📋已完成工作记录（16）/
+  📦历史（10）/📊审计快照（8）共 34 份移入 `docs/archive/{plans,history,snapshots}/`（git mv 保留历史）。
+- **索引**：docs/README.md 重写——按「顶层现行 / 归档」分层，状态图例加位置列，两份 🚧 进行中
+  （REFACTOR_PLAN/GI_RT_TYNDALL_PLAN）从已完成表归位到现行区；维护规则补归档约定。
+- **链接**：统一重写全部 .md 交叉链接（105 条 0 断链）；源码注释/CONTRIBUTING/tests README 中
+  27 处 `docs/X.md` 指针同步到归档新路径（仅注释，不改行为）。
+- **门禁**：check_docs_index.py 只扫顶层（归档经索引链接校验存在性），无需改逻辑；
+  version_check.sh 架构文档路径改 `docs/archive/history/ENGINE_ARCHITECTURE.md`。
+- **验收**：make ci 全绿（单测 1019/0、smoke 13/0、gpuCheck 164/0、lint-strict 越级 0、
+  warnings 216<500、doc-check 索引 47/顶层 13、头注释 157、版本单一来源）。
+
 ## 2026-11-30 — lint-strict 门禁修复（canonical PBR 接缝白名单登记）
 
 - `tests/lint/layers.sh`：`GN_3Dmodel.cpp → vkLayerPbr.h` 被 lint-strict 判白名单外越级
@@ -83,7 +96,7 @@ REMAINING_GAPS C6「twist 绕轴限制仍开放」补齐。锥限关节 `eJOINT_
 
 ## 2026-11-30 — 双轨清理收官（canonical 唯一 PBR/蒙皮）+ 天空视频回归修复
 
-**双轨清理 A/B/C/D 全部完成**（详见 [DUAL_TRACK_CLEANUP_PLAN.md](DUAL_TRACK_CLEANUP_PLAN.md)）：
+**双轨清理 A/B/C/D 全部完成**（详见 [DUAL_TRACK_CLEANUP_PLAN.md](archive/plans/DUAL_TRACK_CLEANUP_PLAN.md)）：
 - **A 功能对等**：canonical PBR 逐式 parity（直光 Cook-Torrance + skybox/split-sum IBL + CSM/cube
   阴影 + 天气雾 + AP 空气透视），线性 HDR diff≤0.008。
 - **B 接引擎**：`sMESH::DrawPBRLevel` 叶绘制走 `GN_VkLayerDrawPBRPass`；多 mesh 整帧逐像素 parity。
@@ -118,7 +131,7 @@ REMAINING_GAPS C6「twist 绕轴限制仍开放」补齐。锥限关节 `eJOINT_
 ## 2026-11-29 — 区域时间平均光追 GI：时空去噪引擎化 + 通用 RT-GI 链路组装
 
 把"区域时间平均"光追从 Cornell 预览上升为引擎能力，分四批落地（详见
-[RT_GI_SPATIOTEMPORAL.md](RT_GI_SPATIOTEMPORAL.md)）：
+[RT_GI_SPATIOTEMPORAL.md](archive/plans/RT_GI_SPATIOTEMPORAL.md)）：
 
 - **空域 à-trous**（`vkRtDenoise` + `gn_rt_denoise.comp`）：从 Cornell 抽进引擎，设备参数化，
   Cornell 预览委托单一实现。方差自适应核宽 + 深度/亮度边缘停止。Cornell 噪声 5.51→0.06（**85.87×**）。

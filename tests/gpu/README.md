@@ -1,6 +1,6 @@
 # tests/gpu — GPU 管线/渲染验收
 
-对应 `docs/3D_FEATURE_PLAN.md`：P1b（11 条既有管线走 `GN3d::cPIPELINE_CACHE`）、P1c GPU 材质实例、
+对应 `docs/archive/history/3D_FEATURE_PLAN.md`：P1b（11 条既有管线走 `GN3d::cPIPELINE_CACHE`）、P1c GPU 材质实例、
 P2 GPU 蒙皮、P8 渲染接入（视锥剔除绘制 + 调试线框）都在本机真实 GPU 上做运行时验收。
 旧的 `samples/` + `run.sh` 已移除，这里是重新设计的入口。
 

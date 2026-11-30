@@ -1,4 +1,4 @@
-// testCamera.cpp — 3D 摄像机（C0–C4）纯 CPU 单测：逐条覆盖 docs/CAMERA_PLAN.md §5.2 的 22 条用例。
+// testCamera.cpp — 3D 摄像机（C0–C4）纯 CPU 单测：逐条覆盖 docs/archive/plans/CAMERA_PLAN.md §5.2 的 22 条用例。
 #include "testFramework.h"
 
 #include <GN.h>

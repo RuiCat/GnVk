@@ -1,5 +1,5 @@
 // giParams.cpp — GI CPU 基座：UBO 契约、SSAO 核、SH9、BRDF LUT、G-Buffer 打包。
-// 纯 CPU 实现，不依赖 Vulkan/引擎数学类型；契约与 docs/GI_PLAN.md §4.3/§5.2/§5.4 对齐。
+// 纯 CPU 实现，不依赖 Vulkan/引擎数学类型；契约与 docs/archive/plans/GI_PLAN.md §4.3/§5.2/§5.4 对齐。
 #include "giParams.h"
 
 #include <cmath>

@@ -8,7 +8,7 @@
 // 职责：L1 后处理链的 CPU 侧契约与参考实现——POST UBO 的默认值/校验/打包，
 // 以及曝光倍率、Reinhard/ACES 色调映射的 CPU 版本（与 gn3d_composite.frag 逐公式一致，
 // 单测用 CPU 版本锁公式，shader 只做同式求值）。
-// 本层不碰 Vulkan、不分配资源；布局见 docs/LIGHTING_PLAN.md §4.3。
+// 本层不碰 Vulkan、不分配资源；布局见 docs/archive/plans/LIGHTING_PLAN.md §4.3。
 //
 // 类型名 sPOST_UBO 是跨 CPU/GLSL 的 UBO 契约名；其余标识符遵循
 // camelCase / PascalCase / UPPER_SNAKE。

@@ -42,7 +42,7 @@ struct SkyParams {
     float timeSeconds = 0.0f;
 };
 
-// 雾参数：距离 × 高度指数雾（具体公式见 docs/SKY_WEATHER_PLAN.md）。
+// 雾参数：距离 × 高度指数雾（具体公式见 docs/archive/plans/SKY_WEATHER_PLAN.md）。
 struct FogParams {
     GNg::sVEC3 color;
     float density = 0.0f; // 基准密度（1/m）

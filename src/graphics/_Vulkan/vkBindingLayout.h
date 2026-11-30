@@ -1,6 +1,6 @@
 // vkBindingLayout.h — canonical 描述符绑定表（set0 场景 / set1 材质 / set2 蒙皮）与阴影层例外的纯 CPU 描述。
 // 不引用 Vulkan 类型：数值镜像 VkDescriptorType / VkShaderStageFlags；P2b 创建 VkDescriptorSetLayout 时按本表映射。
-// 契约见 docs/MULTILAYER_RENDER_PIPELINE_PLAN.md §3.4。
+// 契约见 docs/archive/plans/MULTILAYER_RENDER_PIPELINE_PLAN.md §3.4。
 #ifndef _GN_VK_BINDING_LAYOUT_H_
 #define _GN_VK_BINDING_LAYOUT_H_
 

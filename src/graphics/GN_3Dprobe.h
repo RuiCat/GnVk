@@ -19,7 +19,7 @@ struct sPROBE_GRID_DESC {
     uint32_t aCountZ = 8;
 };
 
-// 探针总上限（与 docs/GI_PLAN.md §7 的轻量方案一致）与 SH9 浮点数（9×vec4）。
+// 探针总上限（与 docs/archive/plans/GI_PLAN.md §7 的轻量方案一致）与 SH9 浮点数（9×vec4）。
 constexpr uint32_t PROBE_GRID_MAX_PROBES = 1024;
 constexpr int PROBE_SH9_FLOAT_COUNT = 36;
 

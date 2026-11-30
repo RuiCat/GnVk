@@ -13,7 +13,7 @@
 //   * 无状态函数 + 显式 `prevLevel` 输入：调用方跨帧持有上一帧级别，便于单测与多 pass 复用。
 //   * `aLodCount == 0`（或 `aLods == 0`）退化为单级：选级恒为 0，绘制与旧路径一致。
 //
-// 与 §3.4 草案的差异（已登记到 docs/3D_FEATURE_PLAN.md）：草案签名未带世界 AABB，但公式需要它，
+// 与 §3.4 草案的差异（已登记到 docs/archive/history/3D_FEATURE_PLAN.md）：草案签名未带世界 AABB，但公式需要它，
 // 因此显式传入 `worldAabb`（通常取 `cMODEL::aWorldAABB`），避免隐式假设模型在原点。
 #include "GN_3Dmath.h"
 #include "GN_3Dmodel.h"

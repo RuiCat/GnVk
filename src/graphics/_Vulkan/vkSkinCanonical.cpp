@@ -1,7 +1,7 @@
 // vkSkinCanonical.cpp — P6 蒙皮 canonical 路径：骨调色板迁到 canonical set2 binding0。
 //
 // 与 vkSkinSsbo.cpp（legacy：set0 binding0=场景 UBO + binding1=骨 SSBO）等价，仅描述符
-// 布局改为 canonical 契约（docs/MULTILAYER_RENDER_PIPELINE_PLAN.md §3.4 / gn.skinned.pbr）：
+// 布局改为 canonical 契约（docs/archive/plans/MULTILAYER_RENDER_PIPELINE_PLAN.md §3.4 / gn.skinned.pbr）：
 //   * set 0 binding 0 = 场景 UBO（GN_Vk.uniformBuffer3D，首字段 viewProj）；
 //   * set 2 binding 0 = SSBO `mat4 joints[]`（eSKIN_SSBO，capacity 4096，索引钳 4095）；
 //   * set 1 空（本程序不采样材质）。

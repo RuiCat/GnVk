@@ -33,7 +33,7 @@ else
 fi
 
 # 架构文档须引用 GN.h 作版本来源
-if grep -q 'GN.h' docs/ENGINE_ARCHITECTURE.md && grep -qE 'GN_VERSION|GN_INTERFACE_VERSION' docs/ENGINE_ARCHITECTURE.md; then
+if grep -q 'GN.h' docs/archive/history/ENGINE_ARCHITECTURE.md && grep -qE 'GN_VERSION|GN_INTERFACE_VERSION' docs/archive/history/ENGINE_ARCHITECTURE.md; then
     echo "  [PASS] 架构文档版本引用 GN.h（单一来源）"
 else
     echo "  [FAIL] 架构文档版本未引用 GN.h"; fail=1

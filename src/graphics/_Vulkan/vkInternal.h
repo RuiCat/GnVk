@@ -223,7 +223,7 @@ GN_VK_INTERNAL bool recreateSkinnedCanonicalPipeline(); // P6：canonical 蒙皮
 
 // ── G-Buffer 附件契约（冻结）──
 // 索引 = gn3d_gbuffer.frag 的 MRT location，也等于延迟着色器 binding - 1
-// （binding 1=NormalRough、2=AlbedoMetal、3=AO、4=Depth）。见 docs/GI_PLAN.md §5.4。
+// （binding 1=NormalRough、2=AlbedoMetal、3=AO、4=Depth）。见 docs/archive/plans/GI_PLAN.md §5.4。
 enum eGBUFFER_ATTACHMENT {
     eGBUFFER_NORMAL_ROUGH = 0, // Normal(RGB, N*0.5+0.5) + Roughness(A)
     eGBUFFER_ALBEDO_METAL = 1, // Albedo(RGB) + Metallic(A)

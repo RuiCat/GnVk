@@ -7,7 +7,7 @@
 //
 // 职责：大气模型的 CPU 侧契约与参考实现——Rayleigh/Mie/Ozone 系数与尺度高度、
 // 单次散射光学深度积分、透射率 LUT（RGBA16F 上传用的 float 布局）与双线性采样。
-// 本层不碰 Vulkan、不分配 GPU 资源；与 docs/LIGHTING_PLAN.md §4.6（L4）配套。
+// 本层不碰 Vulkan、不分配 GPU 资源；与 docs/archive/plans/LIGHTING_PLAN.md §4.6（L4）配套。
 //
 // 参数取自 Hillaire 2020 "A Scalable and Production Ready Sky and Atmosphere Rendering
 // Technique"（库内 docs/papers/pdf/hillaire2020-sky-atmosphere.pdf）；LUT 参数化先用

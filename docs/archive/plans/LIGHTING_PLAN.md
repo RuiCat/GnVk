@@ -4,11 +4,11 @@
 
 > 性质：**规划文档**。本轮只落这份文档，不改任何源码；实现按阶段另起任务。
 > 基线：`git HEAD = 8c77d7d` + 工作区未提交改动（P12 GI G0–G5 代码级）。文档记录
-> `make unit` = 369 cases / 0 failed（[3D_FEATURE_PLAN.md](3D_FEATURE_PLAN.md) §0）。
+> `make unit` = 369 cases / 0 failed（[3D_FEATURE_PLAN.md](../history/3D_FEATURE_PLAN.md) §0）。
 > 本机（2026-10-31 实测）无 `/dev/dri`：`make gpuCheck` 与一切视觉验收**只能在桌面机**执行。
 > 关联：[GI_PLAN.md](GI_PLAN.md)（GI 实现细节与冻结契约，本文只引用不复制）、
-> [papers/README.md](papers/README.md)（论文库与校验口径）、[SKY_WEATHER_PLAN.md](SKY_WEATHER_PLAN.md)（P11 天空天气）、
-> [3D_FEATURE_PLAN.md](3D_FEATURE_PLAN.md) §3.6/§3.7（P11/P12）。
+> [papers/README.md](../../papers/README.md)（论文库与校验口径）、[SKY_WEATHER_PLAN.md](SKY_WEATHER_PLAN.md)（P11 天空天气）、
+> [3D_FEATURE_PLAN.md](../history/3D_FEATURE_PLAN.md) §3.6/§3.7（P11/P12）。
 
 **结论先行**：引擎现在「零件齐、成片缺」。
 
@@ -50,9 +50,9 @@
 |---|---|---|
 | [GI_PLAN.md](GI_PLAN.md) | G0–G5 的实现细节、G-Buffer 契约、槽位表 | 本文**只引用**；L0 负责把它的成果接到画面上 |
 | [SKY_WEATHER_PLAN.md](SKY_WEATHER_PLAN.md) | S1–S6 天空/云/雾/降水与天气状态机 | L4/L5 **取代其中的天空与云**，需先解决 §5 决策 3 的冲突 |
-| [3D_FEATURE_PLAN.md](3D_FEATURE_PLAN.md) §3.6/§3.7 | P11/P12 阶段与验收 | 本文是 P12 之后的「光照与效果」总入口 |
-| [papers/README.md](papers/README.md) | 12 篇论文、校验与摄取口径 | 新文献按同一约定补采（L0e），不散落 `docs/` 根目录 |
-| [GI_RT_TYNDALL_PLAN.md](GI_RT_TYNDALL_PLAN.md) | 真实 GI/RT 现状分析、软件光线路线与丁达尔（云隙光）规划 | 本文只引用其结论；GI 深化与丁达尔实施以该文 §3/§4 为准（2026-11-02 补充） |
+| [3D_FEATURE_PLAN.md](../history/3D_FEATURE_PLAN.md) §3.6/§3.7 | P11/P12 阶段与验收 | 本文是 P12 之后的「光照与效果」总入口 |
+| [papers/README.md](../../papers/README.md) | 12 篇论文、校验与摄取口径 | 新文献按同一约定补采（L0e），不散落 `docs/` 根目录 |
+| [GI_RT_TYNDALL_PLAN.md](../../GI_RT_TYNDALL_PLAN.md) | 真实 GI/RT 现状分析、软件光线路线与丁达尔（云隙光）规划 | 本文只引用其结论；GI 深化与丁达尔实施以该文 §3/§4 为准（2026-11-02 补充） |
 | [CORNELLBOX_PLAN.md](CORNELLBOX_PLAN.md) | 独立 Cornell Box 测试程序（自由相机 + 引擎 GI / PT 参考） | GI 验证载体；C0/C1 先让延迟 GI 可见，C2 提供 ground truth（2026-11-02 补充） |
 
 ## 1. 现状（源码证据）
