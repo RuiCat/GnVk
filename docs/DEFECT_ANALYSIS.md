@@ -245,6 +245,13 @@ rg -n '^[A-Za-z_][A-Za-z0-9_:<>]*[ \*]+(GT_|z)[A-Za-z0-9_]+(\[[^]]*\])?\s*(=|;)'
   `ImageDraw` 对 img=null + 方向标记用 `ImageDraw4P` 逐顶点 alpha 渐变（方向指透明起始边）。
 - **复算**：`gpuCheck` → `2d.alphaGradient.left/right`（左 alpha≈0、右≈1，颜色恒定）、`2d.ditherBlur`（公共抖动模糊渲染守卫）。
 
+#### DA-1130-09 UI 排版 256 行/列栈缓冲溢出（UI 分析发现，未修）
+
+- **判定：仍成立（🟠 High）**　**锚点**：`src/ui/GN_Layout.cpp:140,182`（`jnums1[256]`/`jnums2[256]` 栈数组）、
+  `:145,151,156,391,399,451`（`jnums1[++jnum]`/`jnums2[jnum++]` 无守卫）、`:131`（`uint8 jnum`）。
+- **机制**：`ComputeArrangeRangeData` 文本超 256 行/单行 256 字 → `++jnum` 越界写栈数组 + uint8 回绕（栈破坏）。
+  与 DA-1130-05 批表上限同构。修复规划见 `UI_FIX_PLAN.md` UI-A（短期 bounds-guard + ASan 单测，中期动态化）。
+
 ## 6. 相关台账
 
 - `docs/DEFECT_AUDIT_2026-11-21.md` — B5e 逐条复核（判定、锚点、17 条差集、越界发现）。

@@ -44,6 +44,8 @@
 | B11 | ~~2D 批表 255 上限丢几何 + 顶点缓冲扩容 UAF（DA-1130-05/06）~~ | ✅ 2026-11-30 修复：批表改动态 vector + 逐批重绑管线（混合模式逐批正确），五处 flush 收口 `FlushVertexBatch`；顶点缓冲扩容入退休表帧首释放 + 失败返回 false。gpuCheck `2d.batchMany.normal/bright`、`2d.vbufGrow`（164→167/0） | — | 已完成 |
 | B12 | 2D 混合模式补全（DA-1130-07） | ✅ 2026-11-30 补 DST_ALPHA_MASK(14)/BLACK_MASK(5) 两管线 + 修混合逐批正确性（BatchSwitchPipeline + lastBlendMode 帧首重置）；gpuCheck `2d.blend.*` | 余 9 种 Photoshop 类（柔光/反差/强光等）原始公式不可考，需规格或着色器数学，暂 fallback NORMAL | [部分完成] |
 | B13 | 2D 方向性 alpha 渐变（DA-1130-08） | ✅ 2026-11-30 修 Draw2DAlphaDirection（纯色绘制方向 alpha 渐变，UI 透明条/淡入）；gpuCheck `2d.alphaGradient.*`。纠正：公共 ImageDrawDitherBlur 早已实现并被 UI 使用（原报告误判空壳） | vkDraw2d 内 ImageDrawDitherBlur(int)/TextDraw 为无调用者死 stub（保留，ABI） | [已完成] |
+| B14 | UI 排版 256 行/列栈缓冲溢出（DA-1130-09） | `GN_Layout.cpp` jnums1[256]/jnums2[256] 栈数组 + uint8 jnum 无守卫，>256 行文本越界写栈 + 回绕 | 长文本排版栈破坏；短期 bounds-guard，中期动态化。见 `UI_FIX_PLAN.md` UI-A | [可做] |
+| B15 | UI 文件浏览器图标 Vulkan 适配（DA-M3） | `GN_UiFBrowser.cpp:593` 跳过纹理合并（避免 heap corruption）→ texture[] 未填充，图标渲染缺失 | 代码路径可容器内修+单测；视觉需 fileicon 资产+真机。见 `UI_FIX_PLAN.md` UI-B | [部分阻塞] |
 
 ## C. 场景 / 物理 / 角色
 
