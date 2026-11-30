@@ -92,7 +92,8 @@ target_compile_definitions(GN_mini PUBLIC
     GN_NET_USING_SOURCE_CODE GNm_USING_SOURCE_CODE
     ${GN_FEATURE_DEFS})
 # parity：-O3 来自 CMAKE_CXX_FLAGS_RELEASE；其余与 CXXFLAGS_BASE+EXTRA 一致
-target_compile_options(GN_mini PRIVATE -Wall -Wextra -msse2 -include cctype)
+# -Wno-unused-parameter：接口桩/虚函数空实现的未用形参过多（约 1.1 万条），降噪但保留其余警告
+target_compile_options(GN_mini PRIVATE -Wall -Wextra -Wno-unused-parameter -msse2 -include cctype)
 target_link_libraries(GN_mini PUBLIC glfw vulkan png openal z ${GN_FEATURE_LIBS})
 
 # ── 测试与示例（-O2；B9-1 起无 -fpermissive）───

@@ -433,37 +433,7 @@ static void GT_UnInitAll() {
     GT_SystemInited -= 1 << 31;
 #endif
 }
-static void GT_InitAllAndRun(const int *window, short view_w, short view_h, short color_bit, short back_src_left, short back_src_top, short back_src_right, short back_src_bottom, bool full_screen, bool window_zoom, bool dp_buf, uint8 ms_buf) {
-    dp_buf = 0;
-    ms_buf = 0; //2D不使用深度和多重采样缓冲
-#ifdef _GN_MAIN_H_
-#ifdef _GN_SYS_H_
-    GN_InitSys(); //初始化系统其它设备接口
-#endif
-    GN_SetAppKey(0x77777777);
-    GN_InitWords();
-    GN_InitGraphics((void *)window, view_w, view_h, color_bit, back_src_left, back_src_top, back_src_right, back_src_bottom, full_screen, window_zoom, dp_buf, ms_buf);
-    GN_InitInput();
 
-#ifdef _GN_NET_H_
-#ifdef _GN_NETTRANS_H_
-    GN_InitNetwork(); //初始化网络资源接口
-#else
-    GT_InitNetwork();
-#endif
-#endif
-
-#ifdef _GN_SOUND_H_
-#ifdef _GN_AUDIO_H_
-    GN_InitSound(); //初始化声音设备资源
-#else
-    GT_InitSound();
-#endif
-#endif
-    GT_SystemInited |= 1 << 31;
-    GN_GameLoop(true); // >>> 进入循环
-#endif
-}
 #ifdef GT_USING_GLUT
 extern GN_MAIN_API bool GT_InitArgDpBuf;
 extern GN_MAIN_API uint8 GT_InitArgMsBuf;

@@ -177,9 +177,13 @@ struct GT_sReverseIterator1 : public ITER //逆向搜索迭代器
 #define GT_ITER_PTR_OFS 8
 #endif
 #ifdef _LINUX_
-#define GT_ReListIterator(list_type, alloc_type, list_, p_tg)         \
-    unsigned char *pdr = ((unsigned char *)(p_tg)) - GT_ITER_PTR_OFS; \
-    return *((std::_List_iterator<list_type> *)&pdr);
+// 用迭代器自身的 _M_node 成员类型回填节点指针，避免把 unsigned char* 强转成
+// 迭代器指针再解引用（-Wstrict-aliasing 的未定义行为）；偏移语义与原实现一致。
+#define GT_ReListIterator(list_type, alloc_type, list_, p_tg)                       \
+    std::_List_iterator<list_type> itor_;                                           \
+    itor_._M_node = reinterpret_cast<decltype(itor_._M_node)>(                      \
+        reinterpret_cast<unsigned char *>(p_tg) - GT_ITER_PTR_OFS);                 \
+    return itor_;
 #else
 #define GT_ReListIterator(list_type, alloc_type, list_, p_tg)         \
     unsigned char *pdr = ((unsigned char *)(p_tg)) - GT_ITER_PTR_OFS; \
