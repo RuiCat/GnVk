@@ -39,6 +39,7 @@ void ImageDraw(sIMAGE *img, int x, int y, int w, int h, unsigned int color, unsi
         }
         vkCmdBindPipeline(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
         GN_Vk.lastBlendMode = blendmode;
+        GN_Vk.lastPipeline = pipe; // DA-1130-05：批 flush 按批重绑此管线
     }
     float u0 = (u1 == 0 && v1 == 0 && u2 == 0 && v2 == 0) ? 0.0f : u1, v0 = (u1 == 0 && v1 == 0 && u2 == 0 && v2 == 0) ? 0.0f : v1;
     float ue = (u1 == 0 && v1 == 0 && u2 == 0 && v2 == 0) ? (img ? img->uRange : 1.0f) : u2, ve = (u1 == 0 && v1 == 0 && u2 == 0 && v2 == 0) ? (img ? img->vRange : 1.0f) : v2;
@@ -78,7 +79,7 @@ void ImageDraw(sIMAGE *img, int x, int y, int w, int h, unsigned int color, unsi
     float r = ((color >> 16) & 0xff) / 255.0f, g = ((color >> 8) & 0xff) / 255.0f, b = (color & 0xff) / 255.0f, a = ((color >> 24) & 0xff) / 255.0f;
     float x2 = x + dw, y2 = y + dh;
     VkVertex vv[6] = {{(float)x, (float)y, u0, v0, r, g, b, a}, {x2, (float)y, ue, v0, r, g, b, a}, {x2, y2, ue, ve, r, g, b, a}, {(float)x, (float)y, u0, v0, r, g, b, a}, {x2, y2, ue, ve, r, g, b, a}, {(float)x, y2, u0, ve, r, g, b, a}};
-    GrowVBufIfNeeded(6);
+    if(!GrowVBufIfNeeded(6)) return;
     memcpy(GN_Vk.vbuf + GN_Vk.vcnt, vv, sizeof(vv));
     GN_Vk.vcnt += 6;
 }
@@ -126,7 +127,7 @@ void ImageDraw4P(sIMAGE *img, int x, int y, int w, int h,
         {(float)x, (float)y, u0, v0, fr(c0), fg(c0), fb(c0), fc(c0)},
         {(float)x2, (float)y2, ue, ve, fr(c2), fg(c2), fb(c2), fc(c2)},
         {(float)x, (float)y2, u0, ve, fr(c3), fg(c3), fb(c3), fc(c3)}};
-    GrowVBufIfNeeded(6);
+    if(!GrowVBufIfNeeded(6)) return;
     memcpy(GN_Vk.vbuf + GN_Vk.vcnt, vv, sizeof(vv));
     GN_Vk.vcnt += 6;
 }
@@ -153,7 +154,7 @@ void ImageDraw4P(sIMAGE *img, float *vt, unsigned int color, unsigned short texI
     float r = ((color >> 16) & 0xff) / 255.0f, g = ((color >> 8) & 0xff) / 255.0f, b = (color & 0xff) / 255.0f, a = ((color >> 24) & 0xff) / 255.0f;
     VkVertex vv[6] = {
         {vt[0], vt[1], u1, v1, r, g, b, a}, {vt[2], vt[3], u2, v1, r, g, b, a}, {vt[4], vt[5], u2, v2, r, g, b, a}, {vt[0], vt[1], u1, v1, r, g, b, a}, {vt[4], vt[5], u2, v2, r, g, b, a}, {vt[6], vt[7], u1, v2, r, g, b, a}};
-    GrowVBufIfNeeded(6);
+    if(!GrowVBufIfNeeded(6)) return;
     memcpy(GN_Vk.vbuf + GN_Vk.vcnt, vv, sizeof(vv));
     GN_Vk.vcnt += 6;
 }
@@ -183,22 +184,14 @@ void ImageDrawRot(sIMAGE *img, int x, int y, int w, int h,
         GN_Vk.vmax = 65536;
         GN_Vk.vbuf = new VkVertex[GN_Vk.vmax];
     }
-    if(img && img->vkDescriptorSet) {
-        // using shared GN_Vk.lastDS
-        if(img->vkDescriptorSet != GN_Vk.lastDS && GN_Vk.vcnt > 0) {
-            void *d;
-            vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory, 0, GN_Vk.vcnt * sizeof(VkVertex), 0, &d);
-            memcpy(d, GN_Vk.vbuf, GN_Vk.vcnt * sizeof(VkVertex));
-            vkUnmapMemory(GN_Vk.device, GN_Vk.vertexMemory);
-            VkDeviceSize o[] = {0};
-            vkCmdBindVertexBuffers(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1, &GN_Vk.vertexBuffer, o);
-            vkCmdDraw(GN_Vk.commandBuffers[GN_Vk.currentFrame], GN_Vk.vcnt, 1, 0, 0);
-            GN_Vk.vcnt = 0;
-        }
-        GN_Vk.lastDS = img->vkDescriptorSet;
-        vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &img->vkDescriptorSet, 0, 0);
+    // DA-1130-05：统一走批表（BatchSwitch + 帧末 flush），不再自行立即 flush，
+    // 避免绕过批边界表导致与 scissor/混合状态错位。
+    VkDescriptorSet ds = (img && img->vkDescriptorSet) ? img->vkDescriptorSet : GN_Vk.defaultDS;
+    if(ds != VK_NULL_HANDLE) {
+        BatchSwitch(ds);
+        vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &ds, 0, 0);
     }
-    GrowVBufIfNeeded(6);
+    if(!GrowVBufIfNeeded(6)) return;
     memcpy(GN_Vk.vbuf + GN_Vk.vcnt, vv, sizeof(vv));
     GN_Vk.vcnt += 6;
 }

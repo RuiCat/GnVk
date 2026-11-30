@@ -27,26 +27,7 @@ void GN_VkShadowPassBegin(const sMAT44 *lightViewProj, uint32_t cascadeIndex) {
     // 偏移由 GN_VkBeginFrame 每帧归零，退休缓冲只在该处 fence 之后释放。
 
     // 刷新 2D 批次并结束当前渲染通道
-    if(GN_Vk.vcnt > 0) {
-        void *d;
-        vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory, 0, GN_Vk.vcnt * sizeof(VkVertex), 0, &d);
-        memcpy(d, GN_Vk.vbuf, GN_Vk.vcnt * sizeof(VkVertex));
-        vkUnmapMemory(GN_Vk.device, GN_Vk.vertexMemory);
-        uint32_t prevEnd = 0;
-        for(uint32_t i = 0; i < GN_Vk.batchCount; i++) {
-            uint32_t count = GN_Vk.batchEnd[i] - prevEnd;
-            if(count > 0) {
-                vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &GN_Vk.batchDS[i], 0, 0);
-                VkDeviceSize offs[] = {prevEnd * sizeof(VkVertex)};
-                vkCmdBindVertexBuffers(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1, &GN_Vk.vertexBuffer, offs);
-                vkCmdDraw(GN_Vk.commandBuffers[GN_Vk.currentFrame], count, 1, 0, 0);
-            }
-            prevEnd = GN_Vk.batchEnd[i];
-        }
-        GN_Vk.vcnt = 0;
-        GN_Vk.batchCount = 0;
-        GN_Vk.lastDS = VK_NULL_HANDLE;
-    }
+    FlushVertexBatch();
     if(GN_Vk.inRenderPass) {
         vkCmdEndRenderPass(GN_Vk.commandBuffers[GN_Vk.currentFrame]);
         GN_Vk.inRenderPass = false;
@@ -116,29 +97,7 @@ bool GN_VkCubeShadowBeginForLight(uint32_t lightIndex, const sVEC3 &lightPos, fl
 
     // 与 CSM 的 ShadowPassBegin 同理：先把挂起的 2D 批次刷掉、结束当前 render pass，
     // 否则在 render pass 内再 BeginRenderPass 是非法的。
-    if(GN_Vk.vcnt > 0) {
-        void *d;
-        vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory, 0, GN_Vk.vcnt * sizeof(VkVertex), 0, &d);
-        memcpy(d, GN_Vk.vbuf, GN_Vk.vcnt * sizeof(VkVertex));
-        vkUnmapMemory(GN_Vk.device, GN_Vk.vertexMemory);
-        uint32_t prevEnd = 0;
-        for(uint32_t i = 0; i < GN_Vk.batchCount; i++) {
-            uint32_t count = GN_Vk.batchEnd[i] - prevEnd;
-            if(count > 0) {
-                vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame],
-                                        VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0,
-                                        1, &GN_Vk.batchDS[i], 0, 0);
-                VkDeviceSize offs[] = {prevEnd * sizeof(VkVertex)};
-                vkCmdBindVertexBuffers(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1,
-                                       &GN_Vk.vertexBuffer, offs);
-                vkCmdDraw(GN_Vk.commandBuffers[GN_Vk.currentFrame], count, 1, 0, 0);
-            }
-            prevEnd = GN_Vk.batchEnd[i];
-        }
-        GN_Vk.vcnt = 0;
-        GN_Vk.batchCount = 0;
-        GN_Vk.lastDS = VK_NULL_HANDLE;
-    }
+    FlushVertexBatch();
     if(GN_Vk.inRenderPass) {
         vkCmdEndRenderPass(GN_Vk.commandBuffers[GN_Vk.currentFrame]);
         GN_Vk.inRenderPass = false;
@@ -372,26 +331,7 @@ void GN_VkBegin3DPassPBR(const sMAT44 *viewProj, const sVEC3 *cameraPos,
     // 偏移不按 pass 归零：同一帧可能先录 4 级 shadow pass，归零会覆盖其顶点数据
     // （已录制命令在提交时才读取缓冲）。帧首由 GN_VkBeginFrame 归零。
     // 刷新 2D 批次 (与 GN_VkBegin3DPass 相同逻辑)
-    if(GN_Vk.vcnt > 0) {
-        void *d;
-        vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory, 0, GN_Vk.vcnt * sizeof(VkVertex), 0, &d);
-        memcpy(d, GN_Vk.vbuf, GN_Vk.vcnt * sizeof(VkVertex));
-        vkUnmapMemory(GN_Vk.device, GN_Vk.vertexMemory);
-        uint32_t prevEnd = 0;
-        for(uint32_t i = 0; i < GN_Vk.batchCount; i++) {
-            uint32_t count = GN_Vk.batchEnd[i] - prevEnd;
-            if(count > 0) {
-                vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &GN_Vk.batchDS[i], 0, 0);
-                VkDeviceSize offs[] = {prevEnd * sizeof(VkVertex)};
-                vkCmdBindVertexBuffers(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1, &GN_Vk.vertexBuffer, offs);
-                vkCmdDraw(GN_Vk.commandBuffers[GN_Vk.currentFrame], count, 1, 0, 0);
-            }
-            prevEnd = GN_Vk.batchEnd[i];
-        }
-        GN_Vk.vcnt = 0;
-        GN_Vk.batchCount = 0;
-        GN_Vk.lastDS = VK_NULL_HANDLE;
-    }
+    FlushVertexBatch();
     // 结束当前渲染通道 (2D 或 空 — 阴影 Pass 后可能已无活跃通道)
     if(GN_Vk.inRenderPass) {
         vkCmdEndRenderPass(GN_Vk.commandBuffers[GN_Vk.currentFrame]);
@@ -469,21 +409,7 @@ void GN_VkBegin3DPassDeferred(const sMAT44 *viewProj, const sVEC3 *cameraPos,
     GN_Vk.hasDeferredViewProj = true;
     // 同 PBR 路径：偏移按帧单调追加，帧首归零（避免覆盖同帧阴影 pass 的顶点数据）。
     // 刷新 2D 批次
-    if(GN_Vk.vcnt > 0) {
-        void *d;
-        vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory, 0, GN_Vk.vcnt * sizeof(VkVertex), 0, &d);
-        memcpy(d, GN_Vk.vbuf, GN_Vk.vcnt * sizeof(VkVertex));
-        vkUnmapMemory(GN_Vk.device, GN_Vk.vertexMemory);
-        uint32_t prevEnd = 0;
-        for(uint32_t i = 0; i < GN_Vk.batchCount; i++) {
-            uint32_t count = GN_Vk.batchEnd[i] - prevEnd;
-            if(count > 0) { vkCmdDraw(GN_Vk.commandBuffers[GN_Vk.currentFrame], count, 1, 0, 0); }
-            prevEnd = GN_Vk.batchEnd[i];
-        }
-        GN_Vk.vcnt = 0;
-        GN_Vk.batchCount = 0;
-        GN_Vk.lastDS = VK_NULL_HANDLE;
-    }
+    FlushVertexBatch();
     if(GN_Vk.inRenderPass) {
         vkCmdEndRenderPass(GN_Vk.commandBuffers[GN_Vk.currentFrame]);
         GN_Vk.inRenderPass = false;

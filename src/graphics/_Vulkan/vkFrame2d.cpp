@@ -32,10 +32,10 @@ void GN_VkSetScissor(int x, int y, int w, int h, bool enable) {
 // Record batch boundary when descriptor set changes
 void BatchSwitch(VkDescriptorSet ds) {
     if(ds == GN_Vk.lastDS) return;
-    if(GN_Vk.vcnt > 0 && GN_Vk.batchCount < 255) {
-        GN_Vk.batchEnd[GN_Vk.batchCount] = GN_Vk.vcnt;
-        GN_Vk.batchDS[GN_Vk.batchCount] = GN_Vk.lastDS;
-        GN_Vk.batchCount++;
+    if(GN_Vk.vcnt > 0) {
+        GN_Vk.s2DDyn.batchEnd.push_back(GN_Vk.vcnt);
+        GN_Vk.s2DDyn.batchDS.push_back(GN_Vk.lastDS);
+        GN_Vk.s2DDyn.batchPipe.push_back(GN_Vk.lastPipeline);
     }
     GN_Vk.lastDS = ds;
 }
@@ -44,10 +44,10 @@ void BatchSwitch(VkDescriptorSet ds) {
 void FlushBatchIfScissorDirty() {
     if(!GN_Vk.scissorDirty) return;
     // Force batch boundary before scissor change
-    if(GN_Vk.vcnt > 0 && GN_Vk.batchCount < 255 && GN_Vk.lastDS != VK_NULL_HANDLE) {
-        GN_Vk.batchEnd[GN_Vk.batchCount] = GN_Vk.vcnt;
-        GN_Vk.batchDS[GN_Vk.batchCount] = GN_Vk.lastDS;
-        GN_Vk.batchCount++;
+    if(GN_Vk.vcnt > 0 && GN_Vk.lastDS != VK_NULL_HANDLE) {
+        GN_Vk.s2DDyn.batchEnd.push_back(GN_Vk.vcnt);
+        GN_Vk.s2DDyn.batchDS.push_back(GN_Vk.lastDS);
+        GN_Vk.s2DDyn.batchPipe.push_back(GN_Vk.lastPipeline);
         GN_Vk.lastDS = VK_NULL_HANDLE; // force new batch
     }
     vkCmdSetScissor(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1, &GN_Vk.scissorRect);
@@ -56,48 +56,90 @@ void FlushBatchIfScissorDirty() {
 
 void FlushVertexBatch() {
     if(GN_Vk.vcnt == 0) return;
-    if(GN_Vk.batchCount < 256 && GN_Vk.lastDS != VK_NULL_HANDLE) {
-        GN_Vk.batchEnd[GN_Vk.batchCount] = GN_Vk.vcnt;
-        GN_Vk.batchDS[GN_Vk.batchCount] = GN_Vk.lastDS;
-        GN_Vk.batchCount++;
+    if(GN_Vk.lastDS != VK_NULL_HANDLE) {
+        GN_Vk.s2DDyn.batchEnd.push_back(GN_Vk.vcnt);
+        GN_Vk.s2DDyn.batchDS.push_back(GN_Vk.lastDS);
+        GN_Vk.s2DDyn.batchPipe.push_back(GN_Vk.lastPipeline);
     }
     void *d;
     vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory, 0, GN_Vk.vcnt * sizeof(VkVertex), 0, &d);
     memcpy(d, GN_Vk.vbuf, GN_Vk.vcnt * sizeof(VkVertex));
     vkUnmapMemory(GN_Vk.device, GN_Vk.vertexMemory);
     uint32_t prevEnd = 0;
-    for(uint32_t i = 0; i < GN_Vk.batchCount; i++) {
-        uint32_t count = GN_Vk.batchEnd[i] - prevEnd;
+    for(size_t i = 0; i < GN_Vk.s2DDyn.batchEnd.size(); i++) {
+        uint32_t count = GN_Vk.s2DDyn.batchEnd[i] - prevEnd;
         if(count == 0) continue;
+        // DA-1130-05：按批重绑管线，混合模式逐批正确（旧实现整帧只用最后绑定的管线）。
+        if(GN_Vk.s2DDyn.batchPipe[i] != VK_NULL_HANDLE)
+            vkCmdBindPipeline(GN_Vk.commandBuffers[GN_Vk.currentFrame],
+                              VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.s2DDyn.batchPipe[i]);
         vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame],
-                                VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &GN_Vk.batchDS[i], 0, 0);
+                                VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &GN_Vk.s2DDyn.batchDS[i], 0, 0);
         VkDeviceSize offs[] = {prevEnd * sizeof(VkVertex)};
         vkCmdBindVertexBuffers(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1, &GN_Vk.vertexBuffer, offs);
         vkCmdDraw(GN_Vk.commandBuffers[GN_Vk.currentFrame], count, 1, 0, 0);
-        prevEnd = GN_Vk.batchEnd[i];
+        prevEnd = GN_Vk.s2DDyn.batchEnd[i];
     }
     GN_Vk.vcnt = 0;
-    GN_Vk.batchCount = 0;
+    GN_Vk.s2DDyn.batchEnd.clear();
+    GN_Vk.s2DDyn.batchDS.clear();
+    GN_Vk.s2DDyn.batchPipe.clear();
     GN_Vk.lastDS = VK_NULL_HANDLE;
 }
 
-// Ensure CPU vertex buffer can hold 'need' more vertices
-// ⚠️ 已知风险: vkDestroyBuffer/vkFreeMemory 在未等待帧完成时调用,
-//    可能导致 device lost。此处在每帧 BeginFrame 前无显式同步。
-//    CreateBuf 内部 vkCreateBuffer/vkAllocateMemory 可能分配失败
-//    但不做错误处理(函数为void, 调用者不检查) — 依赖 vulkan validation layers 捕获。
-void GrowVBufIfNeeded(uint32_t need) {
-    if(GN_Vk.vcnt + need <= GN_Vk.vmax) return;
-    while(GN_Vk.vcnt + need > GN_Vk.vmax) GN_Vk.vmax *= 2;
-    VkVertex *nb = new VkVertex[GN_Vk.vmax];
-    memcpy(nb, GN_Vk.vbuf, GN_Vk.vcnt * sizeof(VkVertex));
+// DA-1130-06：只在 GN_VkBeginFrame 的 vkWaitForFences 之后调用（同 releaseRetired3DBuffers）。
+// 释放上一帧及更早退休的 2D 顶点缓冲；本帧退休的留到下一帧首，保证已录制命令不读已释放显存。
+void releaseRetired2DBuffers() {
+    ++GN_Vk.retireTick2D;
+    size_t kept = 0;
+    for(size_t i = 0; i < GN_Vk.s2DDyn.aRetired2DBuffers.size(); ++i) {
+        const sRETIRED_3D_BUFFER &e = GN_Vk.s2DDyn.aRetired2DBuffers[i];
+        if(e.aRetireTick < GN_Vk.retireTick2D) {
+            if(e.aBuffer != VK_NULL_HANDLE) vkDestroyBuffer(GN_Vk.device, e.aBuffer, nullptr);
+            if(e.aMemory != VK_NULL_HANDLE) vkFreeMemory(GN_Vk.device, e.aMemory, nullptr);
+        } else {
+            GN_Vk.s2DDyn.aRetired2DBuffers[kept++] = e;
+        }
+    }
+    GN_Vk.s2DDyn.aRetired2DBuffers.resize(kept);
+}
+
+// Ensure CPU vertex buffer can hold 'need' more vertices.
+// DA-1130-06：旧 GPU 缓冲可能仍被当前帧已录制命令引用（中途 FlushVertexBatch /
+// Begin3DPass 已上传并绘制），立即销毁会 UAF。改为入退休表，BeginFrame fence 后释放。
+// 返回 false 表示扩容失败（OOM），调用方应跳过本次绘制（不再静默越界写）。
+bool GrowVBufIfNeeded(uint32_t need) {
+    if(GN_Vk.vcnt + need <= GN_Vk.vmax) return true;
+    uint32_t newMax = GN_Vk.vmax ? GN_Vk.vmax : 65536;
+    while(GN_Vk.vcnt + need > newMax) newMax *= 2;
+    VkVertex *nb = new VkVertex[newMax];
+    if(GN_Vk.vbuf && GN_Vk.vcnt) memcpy(nb, GN_Vk.vbuf, GN_Vk.vcnt * sizeof(VkVertex));
+    VkBuffer nbuf = VK_NULL_HANDLE;
+    VkDeviceMemory nmem = VK_NULL_HANDLE;
+    CreateBuf((VkDeviceSize)newMax * sizeof(VkVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+              nbuf, nmem);
+    if(nbuf == VK_NULL_HANDLE || nmem == VK_NULL_HANDLE) {
+        delete[] nb;
+        if(nbuf != VK_NULL_HANDLE) vkDestroyBuffer(GN_Vk.device, nbuf, nullptr);
+        if(nmem != VK_NULL_HANDLE) vkFreeMemory(GN_Vk.device, nmem, nullptr);
+        static bool s_warned = false;
+        if(!s_warned) { std::fprintf(stderr, "[GN_Vk2D] 顶点缓冲扩容失败（OOM），丢弃绘制\n"); s_warned = true; }
+        return false;
+    }
     delete[] GN_Vk.vbuf;
     GN_Vk.vbuf = nb;
-    vkDestroyBuffer(GN_Vk.device, GN_Vk.vertexBuffer, 0);
-    vkFreeMemory(GN_Vk.device, GN_Vk.vertexMemory, 0);
-    CreateBuf(GN_Vk.vmax * sizeof(VkVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-              GN_Vk.vertexBuffer, GN_Vk.vertexMemory);
+    GN_Vk.vmax = newMax;
+    if(GN_Vk.vertexBuffer != VK_NULL_HANDLE || GN_Vk.vertexMemory != VK_NULL_HANDLE) {
+        sRETIRED_3D_BUFFER e;
+        e.aBuffer = GN_Vk.vertexBuffer;
+        e.aMemory = GN_Vk.vertexMemory;
+        e.aRetireTick = GN_Vk.retireTick2D;
+        GN_Vk.s2DDyn.aRetired2DBuffers.push_back(e);
+    }
+    GN_Vk.vertexBuffer = nbuf;
+    GN_Vk.vertexMemory = nmem;
+    return true;
 }
 
 bool GN_VkBeginFrame() {
@@ -108,6 +150,7 @@ bool GN_VkBeginFrame() {
     // 3D 动态缓冲退休表：只有在这里（上一帧 fence 已完成）释放才安全。
     // CSM 4 级在同一 command buffer 内录制，pass 内释放会命中同帧 UAF。
     releaseRetired3DBuffers();
+    releaseRetired2DBuffers(); // DA-1130-06：2D 扩容退休缓冲同样在 fence 后释放
     // 3D 绘制偏移按帧单调追加（阴影 4 级 + 主 pass），帧首归零。
     // 旧实现在每个 pass 开头归零，4 级 cascade 的 draw 会在提交前互相覆盖顶点数据。
     GN_Vk.vtxOfs3D = 0;
@@ -149,6 +192,7 @@ bool GN_VkBeginFrame() {
     GN_Vk.inRenderPass = true; // 标记2D渲染通道活跃
     vkValidationBeginLabel(GN_Vk.commandBuffers[GN_Vk.currentFrame], "frame-2D");
     vkCmdBindPipeline(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipeline);
+    GN_Vk.lastPipeline = GN_Vk.pipeline;
     // 初始化动态 scissor 为全视口
     {
         VkRect2D fs;
@@ -167,40 +211,17 @@ bool GN_VkBeginFrame() {
     vkUnmapMemory(GN_Vk.device, GN_Vk.uniformMemory);
     GN_Vk.vertexCount = 0;
     GN_Vk.vcnt = 0;
-    GN_Vk.batchCount = 0;
+    GN_Vk.s2DDyn.batchEnd.clear();
+    GN_Vk.s2DDyn.batchDS.clear();
+    GN_Vk.s2DDyn.batchPipe.clear();
     GN_Vk.lastDS = VK_NULL_HANDLE; // reset for new frame
     return true;
 }
 
 void GN_VkEndFrame() {
     if(!GN_Vk.initialized) return;
-    // Close final batch
-    if(GN_Vk.vcnt > 0 && GN_Vk.batchCount < 256) {
-        GN_Vk.batchEnd[GN_Vk.batchCount] = GN_Vk.vcnt;
-        GN_Vk.batchDS[GN_Vk.batchCount] = GN_Vk.lastDS;
-        GN_Vk.batchCount++;
-    }
-    // Upload all vertices at once
-    if(GN_Vk.vcnt > 0) {
-        void *d;
-        vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory, 0, GN_Vk.vcnt * sizeof(VkVertex), 0, &d);
-        memcpy(d, GN_Vk.vbuf, GN_Vk.vcnt * sizeof(VkVertex));
-        vkUnmapMemory(GN_Vk.device, GN_Vk.vertexMemory);
-    }
-    // Draw each batch with its own descriptor set and vertex offset
-    uint32_t prevEnd = 0;
-    for(uint32_t i = 0; i < GN_Vk.batchCount; i++) {
-        uint32_t count = GN_Vk.batchEnd[i] - prevEnd;
-        if(count == 0) continue;
-        vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame],
-                                VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &GN_Vk.batchDS[i], 0, 0);
-        VkDeviceSize offs[] = {prevEnd * sizeof(VkVertex)};
-        vkCmdBindVertexBuffers(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1, &GN_Vk.vertexBuffer, offs);
-        vkCmdDraw(GN_Vk.commandBuffers[GN_Vk.currentFrame], count, 1, 0, 0);
-        prevEnd = GN_Vk.batchEnd[i];
-    }
-    GN_Vk.vcnt = 0;
-    GN_Vk.batchCount = 0;
+    // 上传并按批绘制（含按批重绑管线）；与 Begin3DPass 共用同一 flush 实现。
+    FlushVertexBatch();
     // 仅在有活跃渲染通道时结束它
     if(GN_Vk.inRenderPass) {
         vkCmdEndRenderPass(GN_Vk.commandBuffers[GN_Vk.currentFrame]);
@@ -246,6 +267,7 @@ void GN_VkBegin2DPass() {
     vkCmdBeginRenderPass(commandBuffer, &rpi, VK_SUBPASS_CONTENTS_INLINE);
     GN_Vk.inRenderPass = true;
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipeline);
+    GN_Vk.lastPipeline = GN_Vk.pipeline;
     VkRect2D fullScreen = {{0, 0}, GN_Vk.swapchainExtent};
     vkCmdSetScissor(commandBuffer, 0, 1, &fullScreen);
 }

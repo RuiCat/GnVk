@@ -193,6 +193,44 @@ rg -n '^[A-Za-z_][A-Za-z0-9_:<>]*[ \*]+(GT_|z)[A-Za-z0-9_]+(\[[^]]*\])?\s*(=|;)'
 - 复现：`.local/tmp/clothSmallFlip.cpp`（clothDemo 副本 + `main.cpp:214` memcpy 后插翻转循环）。
   真机 GPU 上若仍复现再升级为引擎缺陷条目。
 
+#### DA-1130-05 2D 批表 255 上限静默丢几何 + flush 不按批绑管线（2D 实现分析发现）
+
+- **判定：已修复（2026-11-30）**　**严重度：🟠 High**
+- **锚点（修复后）**：`src/graphics/_Vulkan/vkContext.inc`（顶层 `batchEnd/batchDS/batchPipe` 动态 vector）、
+  `vkFrame2d.cpp`（`BatchSwitch`/`FlushVertexBatch` 按批重绑管线）、`vkDraw2d.cpp`（`ImageDraw` 跟踪 `lastPipeline`、`ImageDrawRot` 统一走批表）。
+- **机制（修复前）**：批表固定 `batchEnd[256]/batchDS[256]`，`BatchSwitch` 仅在 `batchCount<255` 记边界，
+  超 255 次纹理切换后边界丢失；且 `FlushVertexBatch`/`EndFrame`/各 3D pass 的 flush 循环**只绑描述符不绑管线**，
+  整帧所有批用最后绑定的管线 ⇒ 混合模式逐批失效。`vk3dPasses.cpp` 一处 flush 甚至只 `vkCmdDraw` 不绑描述符/顶点缓冲。
+- **修复**：批表改 `std::vector`（无上限）；每批记录 {末顶点, 描述符集, 管线}，flush 按批重绑管线；
+  五处重复 flush 循环（`vkFrame2d` EndFrame、`vk3dForward` Begin3DPass、`vk3dPasses` ×4）统一收口到 `FlushVertexBatch`；
+  `ImageDrawRot` 去掉自行立即 flush，统一走 `BatchSwitch`。
+- **复算**：`GN_HEADLESS=1 ./build-cmake/gpuCheck` → `2d.batchMany.normal/bright`（300 格偶 NORMAL 奇 BRIGHT，
+  旧实现第 255 批后并入末批按末批管线绘 → 偶数格蓝色偏亮 FAIL；新实现逐批正确 PASS）。
+
+#### DA-1130-06 2D 顶点缓冲扩容 UAF + 无错误处理（2D 实现分析发现）
+
+- **判定：已修复（2026-11-30）**　**严重度：🟠 High**
+- **锚点（修复后）**：`src/graphics/_Vulkan/vkFrame2d.cpp`（`GrowVBufIfNeeded` 改 bool + 退休表、`releaseRetired2DBuffers`）、
+  `vkContext.inc`（`aRetired2DBuffers`/`retireTick2D`）、`vkDevice.cpp`（shutdown 释放退休缓冲 + CPU 批缓冲）。
+- **机制（修复前）**：`GrowVBufIfNeeded` 扩容时立即 `vkDestroyBuffer/vkFreeMemory` 旧 GPU 缓冲，
+  但中途 `FlushVertexBatch`/`Begin3DPass` 已上传并录制的 draw 仍引用它 ⇒ 提交后 UAF（同 DA-1130-01 3D arena）；
+  `CreateBuf` 失败不做处理（void 返回，调用方不检查）；`vmax=0` 时 `while` 死循环。
+- **修复**：旧缓冲入 `aRetired2DBuffers` 退休表，`BeginFrame` fence 等待后释放（同 3D `releaseRetired3DBuffers`）；
+  先建新缓冲成功才换、失败返回 false 由调用方跳过绘制（不再越界写）；`vmax=0` 兜底 65536；shutdown 清退休表 + `delete[] vbuf`。
+- **复算**：`gpuCheck` → `2d.vbufGrow`（12000 笔 ×6=72000 顶点触发扩容，末笔中心红块仍在、无崩溃）。
+
+#### DA-1130-07 15 种 eBLEND_MODE 只实现 4 种管线（功能缺口，未修）
+
+- **判定：仍成立（功能缺口）**　**锚点**：`src/graphics/GN_2Dtype.h`（`eBLEND_MODE` 15 种）、
+  `src/graphics/_Vulkan/vkDraw2d.cpp`（`ImageDraw` switch 仅 0/1/2/11，其余 default→NORMAL）。
+- 柔光/蒙版/反差/正片叠底等 11 种 API 宣称但 fallback 到 NORMAL。需补管线或如实声明支持子集。
+
+#### DA-1130-08 ImageDrawDitherBlur / TextDraw / Draw2DAlphaDirection 空壳（功能缺口，未修）
+
+- **判定：仍成立（功能缺口）**　**锚点**：`src/graphics/_Vulkan/vkDraw2d.cpp`（`ImageDrawDitherBlur` 仅转调 `ImageDraw`、
+  `TextDraw`/`Draw2DAlphaDirectionSet/Get` stub）。
+- 头文件宣传的抖动模糊/毛玻璃未实现；文本实际走 `cTEXT_ART`/`GN_RunTextOut`。需实现或标注降级。
+
 ## 6. 相关台账
 
 - `docs/DEFECT_AUDIT_2026-11-21.md` — B5e 逐条复核（判定、锚点、17 条差集、越界发现）。

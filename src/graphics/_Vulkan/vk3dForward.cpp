@@ -159,27 +159,8 @@ void GN_VkBegin3DPass(const sMAT44 *viewProj, const sVEC3 *cameraPos,
 
     vkValidationEndLabel(GN_Vk.commandBuffers[GN_Vk.currentFrame]);
     vkValidationBeginLabel(GN_Vk.commandBuffers[GN_Vk.currentFrame], "flush2D");
-    // 刷新当前 2D 批次
-    if(GN_Vk.vcnt > 0) {
-        void *d;
-        vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory, 0, GN_Vk.vcnt * sizeof(VkVertex), 0, &d);
-        memcpy(d, GN_Vk.vbuf, GN_Vk.vcnt * sizeof(VkVertex));
-        vkUnmapMemory(GN_Vk.device, GN_Vk.vertexMemory);
-        uint32_t prevEnd = 0;
-        for(uint32_t i = 0; i < GN_Vk.batchCount; i++) {
-            uint32_t count = GN_Vk.batchEnd[i] - prevEnd;
-            if(count > 0) {
-                vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &GN_Vk.batchDS[i], 0, 0);
-                VkDeviceSize offs[] = {prevEnd * sizeof(VkVertex)};
-                vkCmdBindVertexBuffers(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1, &GN_Vk.vertexBuffer, offs);
-                vkCmdDraw(GN_Vk.commandBuffers[GN_Vk.currentFrame], count, 1, 0, 0);
-            }
-            prevEnd = GN_Vk.batchEnd[i];
-        }
-        GN_Vk.vcnt = 0;
-        GN_Vk.batchCount = 0;
-        GN_Vk.lastDS = VK_NULL_HANDLE;
-    }
+    // 刷新当前 2D 批次（与帧末共用 FlushVertexBatch：按批重绑管线 + 动态批表）
+    FlushVertexBatch();
 
     // 结束当前渲染通道 (2D 或 空)
     if(GN_Vk.inRenderPass) {

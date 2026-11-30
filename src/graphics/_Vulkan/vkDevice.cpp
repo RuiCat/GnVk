@@ -174,6 +174,14 @@ void GN_VkShutdown() {
         vkFreeMemory(GN_Vk.device, GN_Vk.defaultImageMemory, 0);
         GN_Vk.defaultImageMemory = VK_NULL_HANDLE;
     }
+    // DA-1130-06：设备已 WaitIdle，退休的 2D 顶点缓冲与 CPU 批缓冲一并释放。
+    for(size_t i = 0; i < GN_Vk.s2DDyn.aRetired2DBuffers.size(); ++i) {
+        if(GN_Vk.s2DDyn.aRetired2DBuffers[i].aBuffer != VK_NULL_HANDLE) vkDestroyBuffer(GN_Vk.device, GN_Vk.s2DDyn.aRetired2DBuffers[i].aBuffer, nullptr);
+        if(GN_Vk.s2DDyn.aRetired2DBuffers[i].aMemory != VK_NULL_HANDLE) vkFreeMemory(GN_Vk.device, GN_Vk.s2DDyn.aRetired2DBuffers[i].aMemory, nullptr);
+    }
+    GN_Vk.s2DDyn.aRetired2DBuffers.clear();
+    delete[] GN_Vk.vbuf;
+    GN_Vk.vbuf = nullptr;
     vkDestroyBuffer(GN_Vk.device, GN_Vk.vertexBuffer, 0);
     vkFreeMemory(GN_Vk.device, GN_Vk.vertexMemory, 0);
     vkDestroyBuffer(GN_Vk.device, GN_Vk.uniformBuffer, 0);

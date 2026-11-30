@@ -41,6 +41,9 @@
 | B9 | ~~天空管线 v2（昼夜/星空/月/极光/天气夜耦合）~~ | ✅ 2026-11-29 完成：`skyClock`/`starCatalog`(BSC5 V≤5.0)/`skyEnvironment` 快照 + `vkNightSky` 星图 cubemap + `skyNight.glsl`；IBL 重烘挂 PreFrame；`make skyShowcaseVideo` 出 720p×810 帧 mp4 | gpuCheck 天空站点 ✅ 已加（`gpuCheckSky.cpp`：sky.day/night/aurora/auroraDelta；auroraDelta 极光开=121681 绿像素/关=0，隔离极光贡献防压暗回归）；站点末尾恢复默认曝光/夜空/雾避免污染后续 | 已完成 |
 
 | B10 | ~~canonical PBR 每帧索引 arena 溢出静默丢 draw（DA-1130-01）~~ | ✅ 2026-11-30 修复：arena 动态增长（`growArena` 建 ≥2× 新缓冲 + 拷贝已上传区段 + 旧缓冲入退休表帧首释放），溢出不再静默丢几何；扩容失败一次性告警。clothDemo rc 4→0（绿布 2448/橙布 3786 恢复）；gpuCheck `path.engineCanonical.arenaOverflow`（460 离屏立方体 16596 索引超旧上限，末位中心红立方体仍画出） | — | 已完成 |
+| B11 | ~~2D 批表 255 上限丢几何 + 顶点缓冲扩容 UAF（DA-1130-05/06）~~ | ✅ 2026-11-30 修复：批表改动态 vector + 逐批重绑管线（混合模式逐批正确），五处 flush 收口 `FlushVertexBatch`；顶点缓冲扩容入退休表帧首释放 + 失败返回 false。gpuCheck `2d.batchMany.normal/bright`、`2d.vbufGrow`（164→167/0） | — | 已完成 |
+| B12 | 2D 混合模式补全（DA-1130-07） | `eBLEND_MODE` 15 种仅实现 4 管线（NULL/NORMAL/BRIGHT/MODULATE），其余 11 种 fallback NORMAL | API 与实现不符；柔光/蒙版/反差等需补管线或如实声明子集 | [可做] |
+| B13 | 2D 抖动模糊/毛玻璃（DA-1130-08） | `ImageDrawDitherBlur` 空壳（仅转调 ImageDraw）；`TextDraw`/`Draw2DAlphaDirection` stub | 头文件宣传的毛玻璃 UI 效果未实现 | [可做] |
 
 ## C. 场景 / 物理 / 角色
 

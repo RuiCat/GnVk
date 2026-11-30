@@ -112,8 +112,9 @@ GN_VK_INTERNAL bool EndImageUpload(VkImage image, uint32_t width, uint32_t heigh
                                    int32_t offsetX, int32_t offsetY, bool fromUndefined);
 GN_VK_INTERNAL void DestroyImageUploadCache();
 GN_VK_INTERNAL void FlushBatchIfScissorDirty();
-GN_VK_INTERNAL void GrowVBufIfNeeded(uint32_t need);
+GN_VK_INTERNAL bool GrowVBufIfNeeded(uint32_t need);
 GN_VK_INTERNAL void FlushVertexBatch();
+GN_VK_INTERNAL void releaseRetired2DBuffers();
 
 // ── RenderTarget 离屏渲染（vkRenderTarget.cpp）──────────────────
 GN_VK_INTERNAL void BeginRTRenderPass();

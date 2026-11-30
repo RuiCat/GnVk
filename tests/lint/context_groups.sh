@@ -6,8 +6,8 @@
 # 直接加字段，分组就会重新退化成扁平表，白做。
 #
 # 本脚本检查三件事：
-#   1. 顶层只允许 4 个命名非平凡成员（aPipelineCache + B7-2 的 aRetired3DBuffers/
-#      aSkyParams/aDeferredViewProj）+ 10 个匿名 struct 组；
+#   1. 顶层只允许 5 个命名非平凡成员（aPipelineCache + B7-2 的 aRetired3DBuffers/
+#      aSkyParams/aDeferredViewProj + DA-1130-05/06 的 s2DDyn）+ 10 个匿名 struct 组；
 #   2. 每组都有「── sXxxRes：」标题注释；
 #   3. 字段数不少于基线 200（防静默丢失；B7-1/B7-2 收敛只增不减）。
 # 基线随批次登记更新（同 abi/baseline.txt 机制）：B7-2 新增 s3DPassRes/sRtRes 两组。
@@ -38,12 +38,12 @@ fi
 # 2) 顶层字段：按“组标题行号”切分。aPipelineCache 必须位于第一个组标题之前。
 top_block=$(echo "$BODY" | sed -n '/── s[A-Za-z0-9]*Res：/q;p')
 top_level=$(echo "$top_block" | grep -cE '^\s+[A-Za-z_][^;]*;' | tr -d ' ')
-if [ "$top_level" -eq 4 ] && echo "$top_block" | grep -q 'aPipelineCache' \
+if [ "$top_level" -eq 5 ] && echo "$top_block" | grep -q 'aPipelineCache' \
    && echo "$top_block" | grep -q 'aRetired3DBuffers' && echo "$top_block" | grep -q 'aSkyParams' \
-   && echo "$top_block" | grep -q 'aDeferredViewProj'; then
-    echo "  [PASS] 顶层仅 4 个命名非平凡成员（aPipelineCache/aRetired3DBuffers/aSkyParams/aDeferredViewProj）"
+   && echo "$top_block" | grep -q 'aDeferredViewProj' && echo "$top_block" | grep -q 's2DDyn'; then
+    echo "  [PASS] 顶层仅 5 个命名非平凡成员（aPipelineCache/aRetired3DBuffers/aSkyParams/aDeferredViewProj/s2DDyn）"
 else
-    echo "  [FAIL] 顶层有 $top_level 个字段，预期 4（命名非平凡成员；平凡新字段请放进对应组）"
+    echo "  [FAIL] 顶层有 $top_level 个字段，预期 5（命名非平凡成员；平凡新字段请放进对应组）"
     echo "$top_block" | grep -E '^\s+[A-Za-z_][^;]*;' | sed 's/^/         /'
     fail=1
 fi

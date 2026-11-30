@@ -10,6 +10,19 @@
 // ═══════════════════════════════════════════════════════════
 // sWINDOW 定义在 GN_2Dtype.h 中
 
+// DA-1130-05/06：2D 动态批表 + 顶点缓冲扩容退休表。动态容器（std::vector）不能放匿名
+// aggregate（带析构的成员非法），故独立命名 struct，作为 GN_VkContext 顶层命名成员 s2DDyn。
+struct s2DDynRes {
+    // 批表动态化（原固定 256，>255 次纹理切换静默丢几何）；每批记录 {末顶点, 描述符集, 管线}，
+    // flush 按批重绑管线 ⇒ 混合模式逐批正确。
+    std::vector<uint32_t> batchEnd;       // 各批末顶点（累积计数）
+    std::vector<VkDescriptorSet> batchDS; // 各批描述符集
+    std::vector<VkPipeline> batchPipe;    // 各批管线
+    // 顶点缓冲扩容退休表（同 aRetired3DBuffers）：旧缓冲可能仍被当前帧已录制命令引用，
+    // 立即销毁会 UAF；只在 BeginFrame fence 等待后释放。
+    std::vector<sRETIRED_3D_BUFFER> aRetired2DBuffers;
+};
+
 struct GN_VkContext {
     // ═══════════════════════════════════════════════════════════
     //  按子系统分组的 GPU 资源（A5）。
@@ -30,6 +43,7 @@ struct GN_VkContext {
     // B7-2（2026-11-26）：3D 动态缓冲退休表（原 vk3dShutdown.cpp 匿名命名空间 static 收敛，c4）。
     // 扩容退休的旧缓冲只在 GN_VkBeginFrame 的 fence 之后释放；GN_VkShutdown3D 清空。
     std::vector<sRETIRED_3D_BUFFER> aRetired3DBuffers;
+    s2DDynRes s2DDyn; // DA-1130-05/06：2D 动态批表 + 顶点缓冲扩容退休表（见 struct s2DDynRes）
     // B7-2：天空参数（原 vk3dPasses.cpp s_skyParams；NSDMI 初值与原全局一致）。
 #ifdef GN_USING_3D
     VkSkyParams aSkyParams;
@@ -117,9 +131,10 @@ struct GN_VkContext {
         uint32_t vmax = 0;
         uint32_t vcnt = 0;
         VkDescriptorSet lastDS = VK_NULL_HANDLE;
-        VkDescriptorSet batchDS[256] = {};
-        uint32_t batchEnd[256] = {}; // cumulative vertex count at each batch boundary
-        uint32_t batchCount = 0;
+        VkPipeline lastPipeline = VK_NULL_HANDLE; // 当前已绑定的 2D 管线（flush 按批重绑）
+        uint64_t retireTick2D = 0;                // 2D 退休表帧同步点序号
+        // DA-1130-05/06：批表(batchEnd/batchDS/batchPipe)与扩容退休表(aRetired2DBuffers)
+        // 是动态容器，须放 GN_VkContext 顶层命名成员（匿名 aggregate 不允许带析构的成员）。
         VkBuffer pendingStagingBufs[32] = {};
         VkDeviceMemory pendingStagingMems[32] = {};
         int pendingStagingCnt = 0;

@@ -2,6 +2,25 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — 2D 批处理/顶点缓冲修复（DA-1130-05/06）+ 功能缺口登记（07/08）
+
+2D 实现分析发现的两处与 DA-1130-01 同构的 🟠 隐患，已修复并加回归站点：
+
+- **DA-1130-05**（批表 255 上限静默丢几何 + flush 不按批绑管线）：批表改动态 vector
+  （`s2DDynRes.batchEnd/batchDS/batchPipe`），每批记录管线、flush 按批重绑 ⇒ 混合模式逐批正确；
+  五处重复 flush 循环（vkFrame2d EndFrame、vk3dForward Begin3DPass、vk3dPasses ×4，其中一处
+  甚至只 `vkCmdDraw` 不绑描述符/顶点缓冲）统一收口 `FlushVertexBatch`；`ImageDrawRot` 去自行立即 flush。
+- **DA-1130-06**（顶点缓冲扩容 UAF + 无错误处理）：`GrowVBufIfNeeded` 改 bool，旧缓冲入
+  `aRetired2DBuffers` 退休表 BeginFrame fence 后释放（同 3D）；先建新缓冲成功才换、失败跳过绘制；
+  `vmax=0` 兜底；shutdown 清退休表 + `delete[] vbuf`。
+- **回归**：gpuCheck `2d.batchMany.normal/bright`（300 格偶 NORMAL 奇 BRIGHT，旧实现第 255 批后
+  并入末批按末批管线绘 → FAIL）、`2d.vbufGrow`（72000 顶点扩容后末笔仍在）。gpuCheck **164→167/0**。
+- **分组守卫**：动态容器不能放匿名 aggregate，独立命名 struct `s2DDynRes` 作顶层成员 `s2DDyn`；
+  `context_groups.sh` 顶层基线 4→5（登记 s2DDyn）。
+- **功能缺口登记（未修）**：DA-1130-07 `eBLEND_MODE` 15 种仅 4 管线；DA-1130-08 `ImageDrawDitherBlur`/
+  `TextDraw`/`Draw2DAlphaDirection` 空壳。见 `REMAINING_GAPS` B12/B13。
+- **验收**：make ci 全绿（单测 1019/0、smoke 13/0、gpuCheck 167/0、lint-strict、warnings、doc-check）。
+
 ## 2026-11-30 — 文档目录重组（历史记录移入 docs/archive/）
 
 - **结构**：docs/ 顶层只留 ✅现行口径 + 🚧进行中规划（13 份）；📋已完成工作记录（16）/
