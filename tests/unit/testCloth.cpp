@@ -178,3 +178,65 @@ TEST_CASE(clothCreateRejectsOversizedGrid) {
     CHECK(!cloth.create(makeDesc(5000, 5000)));
     CHECK(!cloth.create(makeDesc(2, 5000)));
 }
+
+// P1.6 CCD：高速顶点穿过小球。离散 push-out 只看终点（终点在球外即漏）⇒ 隧穿到球下侧；
+// 开启 aContinuousCollision 后沿运动线段扫掠，首个穿入点推回表面 ⇒ 停在球上侧。
+// 用球（不是网格）：网格 push-out 是单侧无限深推回，离散也不隧穿；球只在终点落入半径内才推。
+// 高柔度弱化距离约束耦合，让顶点近乎独立下落，隧穿现象干净可复现。
+TEST_CASE(clothContinuousCollisionPreventsTunneling) {
+    const GNg::sVEC3 center{0.0f, -0.5f, 0.0f};
+    const float radius = 0.05f;
+
+    sCLOTH_DESC base = makeDesc(2, 2);
+    base.aPinMode = eCLOTH_PIN_NONE;
+    base.aSubsteps = 1;
+    base.aCompliance = 1.0f; // 软：弱化约束耦合
+    base.aGravity = GNg::sVEC3{0.0f, -100.0f, 0.0f}; // 强重力 ⇒ 单子步位移 > 球直径
+
+    cCLOTH discrete;
+    base.aContinuousCollision = false;
+    CHECK(discrete.create(base));
+    CHECK(discrete.addSphereCollider(center, radius));
+    discrete.place(GNg::sVEC3{0.0f, 0.3f, 0.0f});
+    for(int i = 0; i < 4; ++i) discrete.step(0.1f);
+
+    cCLOTH ccd;
+    base.aContinuousCollision = true;
+    CHECK(ccd.create(base));
+    CHECK(ccd.addSphereCollider(center, radius));
+    ccd.place(GNg::sVEC3{0.0f, 0.3f, 0.0f});
+    for(int i = 0; i < 4; ++i) ccd.step(0.1f);
+
+    const GNg::sVEC3 *pd = discrete.positions();
+    const GNg::sVEC3 *pc = ccd.positions();
+    CHECK(pd != 0 && pc != 0);
+    if(!pd || !pc) return;
+    // 隧穿判据：顶点落到球心下方远处（y < center.y - radius），即穿过了球。
+    long belowDisc = 0, belowCCD = 0;
+    for(uint32_t i = 0; i < discrete.vertexCount(); ++i) {
+        if(pd[i].y < center.y - radius) ++belowDisc;
+        if(pc[i].y < center.y - radius) ++belowCCD;
+    }
+    CHECK(belowDisc > 0); // 离散确实隧穿（证明本测试场景有效）
+    CHECK(belowCCD < belowDisc); // CCD 减少隧穿
+}
+
+// CCD 默认关：既有球碰撞行为不变（所有顶点仍在球外）。
+TEST_CASE(clothContinuousCollisionDefaultOff) {
+    cCLOTH cloth;
+    sCLOTH_DESC desc = makeDesc(5, 5);
+    CHECK(desc.aContinuousCollision == false); // 默认关
+    CHECK(cloth.create(desc));
+    const GNg::sVEC3 center{0.4f, 0.4f, 0.0f};
+    const float radius = 0.15f;
+    CHECK(cloth.addSphereCollider(center, radius));
+    for(int i = 0; i < 120; ++i) cloth.step(kDt);
+    const GNg::sVEC3 *positions = cloth.positions();
+    CHECK(positions != 0);
+    if(!positions) return;
+    for(uint32_t i = 0; i < cloth.vertexCount(); ++i) {
+        const GNg::sVEC3 delta{positions[i].x - center.x, positions[i].y - center.y,
+                               positions[i].z - center.z};
+        CHECK(vecLength(delta) >= radius - 1e-3f);
+    }
+}

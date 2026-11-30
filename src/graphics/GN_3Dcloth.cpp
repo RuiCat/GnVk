@@ -354,7 +354,10 @@ void cCLOTH::solveColliders() {
         bool touched = false;
         for(size_t c = 0; c < aColliders.size(); ++c) {
             GNg::sVEC3 normal;
-            if(!pushOutOfCollider(aColliders[c], aPositions[i], normal)) continue;
+            const bool hit = aDesc.aContinuousCollision
+                                 ? sweepOutOfCollider(aColliders[c], aPrevious[i], aPositions[i], normal)
+                                 : pushOutOfCollider(aColliders[c], aPositions[i], normal);
+            if(!hit) continue;
             accumulated = addVec(accumulated, normal);
             touched = true;
         }
@@ -411,6 +414,57 @@ bool cCLOTH::pushOutOfCollider(const sCOLLIDER &collider, GNg::sVEC3 &position,
         if(collider.aMesh >= aMeshes.size()) return false;
         return pushOutOfMesh(aMeshes[collider.aMesh], position, outNormal);
     }
+    }
+    return false;
+}
+
+// P1.6 CCD：离散 push-out 只看终点，高速顶点可能整段穿过碰撞体而终点在外（漏检）。
+// 球用**解析线段-球求交**（精确，不受采样间距影响）；胶囊/三角网用自适应采样（间距 < 半径），
+// 取首个穿入点推回表面并停在该处——顶点不会隧穿到另一侧。
+bool cCLOTH::sweepOutOfCollider(const sCOLLIDER &collider, const GNg::sVEC3 &prev,
+                                GNg::sVEC3 &position, GNg::sVEC3 &outNormal) {
+    // 终点已在内部：离散推离即可（无需扫掠）。
+    if(pushOutOfCollider(collider, position, outNormal)) return true;
+    const GNg::sVEC3 motion = subVec(position, prev);
+    const float motionLen = lengthVec(motion);
+    if(motionLen < kClothEpsilon) return false; // 几乎没动
+
+    if(collider.aKind == eCLOTH_COLLIDER_SPHERE) {
+        // 解析：线段 prev→position 与球 (center, radius) 求交。prev 在外、终点在外，
+        // 但线段穿入 ⇒ 取入射点沿法线推到球面。
+        const GNg::sVEC3 m = subVec(prev, collider.aCenter);
+        const float a = dotVec(motion, motion);
+        const float c = dotVec(m, m) - collider.aRadius * collider.aRadius;
+        if(c <= 0.0f) return false; // prev 在球内：离散已处理
+        const float b = 2.0f * dotVec(m, motion);
+        const float disc = b * b - 4.0f * a * c;
+        if(disc < 0.0f) return false;
+        const float tEntry = (-b - sqrtf(disc)) / (2.0f * a);
+        if(tEntry < 0.0f || tEntry > 1.0f) return false;
+        const GNg::sVEC3 entry = addVec(prev, scaleVec(motion, tEntry));
+        GNg::sVEC3 normal;
+        if(!normalizeVec(subVec(entry, collider.aCenter), normal)) return false;
+        position = addVec(collider.aCenter, scaleVec(normal, collider.aRadius));
+        outNormal = normal;
+        return true;
+    }
+
+    // 胶囊/三角网：自适应采样，间距取半径之半（胶囊）或运动长 1/16（网），保证不漏薄碰撞体。
+    float spacing = collider.aKind == eCLOTH_COLLIDER_CAPSULE ? collider.aRadius * 0.5f
+                                                              : motionLen / 16.0f;
+    if(!(spacing > kClothEpsilon)) spacing = motionLen / 16.0f;
+    int samples = (int)ceilf(motionLen / spacing);
+    if(samples < 8) samples = 8;
+    if(samples > 64) samples = 64;
+    for(int k = 1; k < samples; ++k) {
+        const float t = (float)k / (float)samples;
+        GNg::sVEC3 sample = addVec(prev, scaleVec(motion, t));
+        GNg::sVEC3 normal;
+        if(pushOutOfCollider(collider, sample, normal)) {
+            position = sample; // pushOutOfCollider 推离后的表面点
+            outNormal = normal;
+            return true;
+        }
     }
     return false;
 }

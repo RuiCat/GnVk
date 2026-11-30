@@ -2,6 +2,23 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — C5 布料连续碰撞检测（CCD，防高速隧穿）
+
+REMAINING_GAPS C5「连续碰撞（CCD）」补齐。离散 `pushOutOfCollider` 只看顶点终点，高速顶点
+整段穿过碰撞体而终点在外时漏检（隧穿）。新增 `sCLOTH_DESC::aContinuousCollision`（默认关）：
+
+- **球解析扫掠**（`sweepOutOfCollider`）：线段 prev→position 与球求交（二次方程入射点），
+  精确不受采样间距影响；prev/终点均在外但线段穿入时，取入射点沿法线推到球面停住。
+- **胶囊/三角网自适应采样**：间距取半径之半（胶囊）或运动长 1/16（网），样本数 8..64，
+  首个穿入点推回表面。复用 `pushOutOfCollider`，全碰撞体类型统一。
+- **默认关 ⇒ 既有行为逐位不变**（`clothSphereColliderPushOut` 等仍过）。
+
+**验收**：2 新单测——`clothContinuousCollisionPreventsTunneling`（强重力小球：离散隧穿
+belowDisc>0、CCD belowCCD<belowDisc）+ `clothContinuousCollisionDefaultOff`（默认关球外不变）；
+单测 **1017/0**（+2）、gpuCheck **163/0/0**、doc-check/spv-check 绿。
+
+**仍开放**：动态碰撞体反推（布料→刚体双向耦合，C5 余项）。
+
 ## 2026-11-30 — C6 布娃娃关节 twist 绕轴限制补齐
 
 REMAINING_GAPS C6「twist 绕轴限制仍开放」补齐。锥限关节 `eJOINT_CONE_LIMIT` 此前只约束

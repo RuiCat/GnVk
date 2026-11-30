@@ -68,6 +68,9 @@ struct sCLOTH_DESC {
     // 时互相推开（空间哈希加速）；相邻顶点（网格拓扑 2 环内）跳过，避免与距离约束打架。
     bool aSelfCollision = false;
     float aSelfCollisionThickness = 0.0f; // <=0 时取 aSpacing*0.5
+    // P1.6 CCD（默认关）：开启后对顶点运动线段做采样扫掠碰撞，防止高速顶点穿透薄碰撞体
+    // （离散 push-out 只看终点，终点在碰撞体外但路径穿过时会漏）。球/胶囊/三角网统一适用。
+    bool aContinuousCollision = false;
 };
 
 // 碰撞体种类。三角网碰撞体内部持有顶点副本（不与调用方共享所有权）。
@@ -164,6 +167,9 @@ class cCLOTH {
     void resolveContactResponse();
     // 单点对单个碰撞体：返回 true 表示发生了推送，outNormal 写入接触法线（朝外）。
     bool pushOutOfCollider(const sCOLLIDER &collider, GNg::sVEC3 &position, GNg::sVEC3 &outNormal);
+    // CCD：先离散 push-out 终点；终点在外时沿 prev→position 线段采样，首个穿入点推回表面。
+    bool sweepOutOfCollider(const sCOLLIDER &collider, const GNg::sVEC3 &prev,
+                            GNg::sVEC3 &position, GNg::sVEC3 &outNormal);
     bool pushOutOfMesh(const sMESH_COLLIDER &mesh, GNg::sVEC3 &position, GNg::sVEC3 &outNormal);
 
     sCLOTH_DESC aDesc;

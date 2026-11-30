@@ -40,6 +40,8 @@
 | B8 | ~~多层渲染管线 GPU 全路径（P4–P6）~~ | ✅ 2026-11-29 落地：`vkRenderQueue`（`GN_VkFlushLayer`/`FlushShadowLayer`/`FlushGBufferLayer`/`FlushMixedLayer`）+ `vkBindingLayoutGpu` + `vkShaderProgramGpu`（热重载）+ `vkSkinCanonical`（蒙皮 set2，与 legacy 逐位一致）；gpuCheck `layer.*`/`shader.*`/`path.deferred.mixed`/`skin.canonical.*`（INTEGRATION_PLAN P1.1–P1.3 ✅） | 双轨清理 ✅ 已完成（A 功能对等 / B 接引擎 / C 蒙皮收敛 / D 删 legacy，见 `DUAL_TRACK_CLEANUP_PLAN.md`）：canonical 成唯一 PBR/蒙皮路径，legacy `GN_VkDraw3DPBR`/`GN_VkDraw3DSkinned`/`Ssbo` + `gn3d_pbr`/`gn3d_skinned` 着色器删除（-5781 行）；Blinn-Phong `GN_VkDraw3D` 保留。gpuCheck 159/0、单测 1011/0 | [已完成] |
 | B9 | ~~天空管线 v2（昼夜/星空/月/极光/天气夜耦合）~~ | ✅ 2026-11-29 完成：`skyClock`/`starCatalog`(BSC5 V≤5.0)/`skyEnvironment` 快照 + `vkNightSky` 星图 cubemap + `skyNight.glsl`；IBL 重烘挂 PreFrame；`make skyShowcaseVideo` 出 720p×810 帧 mp4 | gpuCheck 天空站点 ✅ 已加（`gpuCheckSky.cpp`：sky.day/night/aurora/auroraDelta；auroraDelta 极光开=121681 绿像素/关=0，隔离极光贡献防压暗回归）；站点末尾恢复默认曝光/夜空/雾避免污染后续 | 已完成 |
 
+| B10 | canonical PBR 每帧索引 arena 溢出静默丢 draw（DA-1130-01） | 2026-11-30 全场景图像抓取测试发现：`vkLayerPbr.cpp:52-53` 固定 16384 索引/帧，clothDemo 需 17808 → 绿/橙布被 `:462` 静默丢弃，300 帧静帧 rc=4；降球/杆段数对照实证。详见 `DEFECT_ANALYSIS.md` §5.6 | 所有 >16384 索引/帧的 PBR 场景静默丢几何；gpuCheck 小场景未暴露 | [可做] |
+
 ## C. 场景 / 物理 / 角色
 
 | # | 缺口 | 现状 | 影响 | 标记 |
@@ -50,7 +52,7 @@
 | C3b-IK | ~~两骨 IK~~ | ✅ 2026-11-25 完成：`solveTwoBoneIK`（余弦定理 + 极向量）+ `cIK_SOLVER`（骨架取链）+ `GNg::QuatMul` 提升到数学库 | — | 已完成 |
 | C3b-布娃娃 | ~~布娃娃~~ | ✅ 2026-11-25 完成：`cRAGDOLL`（骨架→球体链 + distance 关节 + 不互撞组）+ `SyncPose`；13 例单测 + 演示 | 无可视骨架连线/关节角限制，见下 | [已交付·有边界] |
 | C4 | ~~台阶抬升是"抬-移-落"~~ | ✅ 2026-11-25 完成：`sweepCapsuleAgainstTriangles`（保守推进 + 二分）+ `cCHARACTER::stepUpSwept`（可开关，默认开）；2026-11-26 精度修复（精确距离 + 半径有界探针，DA-1126-07/08） | — | 已完成 |
-| C5 | 布料自碰撞 / 连续碰撞 / 动态碰撞体 | ✅ 2026-11-29 自碰撞完成（`solveSelfCollision` 空间哈希 + 非相邻互推，INTEGRATION_PLAN P1.6）；GPU 绘制桥接 `GN_VkClothDrawCpu`（P1.9） | 连续碰撞（CCD）/ 动态碰撞体反推仍开放 | [部分完成] |
+| C5 | 布料自碰撞 / 连续碰撞 / 动态碰撞体 | ✅ 2026-11-29 自碰撞（`solveSelfCollision` 空间哈希 + 非相邻互推，P1.6）+ GPU 桥接 `GN_VkClothDrawCpu`（P1.9）；✅ 2026-11-30 CCD（`aContinuousCollision` 默认关：球解析线段求交 + 胶囊/网自适应采样扫掠，防高速隧穿；2 单测隧穿对照/默认关） | 动态碰撞体反推（布料→刚体双向耦合）仍开放 | [部分完成] |
 | C6 | ~~布娃娃关节角限制~~ | ✅ 2026-11-29 锥限关节 `eJOINT_CONE_LIMIT`（角速度锥投影 + Baumgarte 误差校正），布娃娃胶囊模式默认启用（INTEGRATION_PLAN P1.7）；✅ 2026-11-30 twist 绕轴限制补齐（`aTwistLimit` swing-twist 分解 ± 限角，默认 π 不限既有行为不变；4 单测正/负钳回/限内自由/默认不限） | — | 已完成 |
 | C7 | ~~物理三角网尖刺/边-边接触~~ | ✅ 2026-11-29 完成：`spikeVertexContact`（三角顶点扎盒）+ `segmentSegmentDistanceSq`（12 棱边-边最近距离）（INTEGRATION_PLAN P1.8） | — | 已完成 |
 

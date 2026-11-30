@@ -128,6 +128,63 @@ rg -n '^[A-Za-z_][A-Za-z0-9_:<>]*[ \*]+(GT_|z)[A-Za-z0-9_]+(\[[^]]*\])?\s*(=|;)'
 
 | DA-1128-03 WAV data 块大小未校验 | `src/core/GN_FormatAudio.cpp`（LoadWavFileData） | **已修复（B9-5 fuzz 发现）**：data 块大小直接取自文件头，巨值经 int 转换变负 → memcpy negative-size 崩溃。加固：头读满 44 字节 + RIFF/WAVE 校验 + data 大小 clamp 到 GetSize-44。复现：`tests/fuzz/corpus/wav_neg_size.bin`；复算：`make fuzz`（60s 96 万次无崩溃） |
 
+### 5.6 全场景图像抓取测试批（2026-11-30，DA-1130-*）
+
+方法：lavapipe 离屏（无 `/dev/dri`），17 个视频场景按 Makefile 视频目标全帧数（共 5745 帧，1280×720）
++ 4 项附加（headlessCheck / cornellBox / cornellPt / shadowProbe），signalstats 验收（帧数 / 分辨率 /
+非黑 / 有内容 / 帧间变化），每场景留 5 关键帧。**21 项 20 PASS / 1 FAIL**；FAIL 的 clothDemo
+经 LD_PRELOAD 探针（`vkMapMemory`/`vkCmdDrawIndexed`/`vkCmdPushConstants` 拦截）定位到引擎缺陷。
+抓取产物与诊断见 `.local/capture/`（README + summary.tsv + montage.png + 逐帧统计）。
+
+#### DA-1130-01 canonical PBR 每帧索引 arena 溢出静默丢 draw（主缺陷）
+
+- **判定：仍成立（未修复）**　**严重度：🟠 High**（静默丢几何，无日志无告警）
+- **锚点**：
+  - `src/graphics/_Vulkan/vkLayerPbr.cpp:52-53` — 固定 arena：`kVertexBytes = 44×4096`、`kIndexBytes = 4×16384`（每帧 4096 顶点 / 16384 索引）
+  - `src/graphics/_Vulkan/vkLayerPbr.cpp:462` — `if(s_vtxOfs + vtxSize > kVertexBytes || s_idxOfs + idxSize > kIndexBytes) return false;`（溢出直接返回，**无日志**）
+  - `src/graphics/GN_3Dmodel.cpp:195` — `sMESH::DrawPBRLevel` → `GN_VkLayerDrawPBRPass`（D5 后恒 canonical，所有 PBR 绘制必经）
+  - `tests/clothDemo/main.cpp:255,261` — 球 28 段 / 横杆 20 段；`:458-464` 绘制顺序；`:565-585` 可见性验收（<1500 px → rc=4）
+- **机制**：clothDemo 每帧需 **17808 索引** = 球 9408（28×56×6）+ 横杆 4800（20×40×6）+ 两立方体 72 + 三块布 3528（1176×3）。
+  绘制顺序 floor→sphere→bar→ramp→红布→绿布→橙布；红布后已用 15456，绿布 +1176=16632 > 16384 →
+  `drawPbrCore` 返回 false，绿/橙布整帧不画。红布顶边固定很快静止，会动的绿/橙布又被丢 →
+  300 帧逐字节相同 → demo 自身可见性验收失败 rc=4。顶点 arena（3237/4096）不是本场景的约束项，索引是先撞的。
+- **复算**（lavapipe ICD 外部提供）：
+  ```bash
+  ./build-cmake/clothDemo --out /tmp/cd --frames 60 --size 640 360; echo $?   # → 4
+  md5sum /tmp/cd/frame_00000.png /tmp/cd/frame_00059.png                    # → 两帧相同
+  ```
+- **对照实证**：把 `tests/clothDemo/main.cpp:255,261` 的段数降为 12/10（arena 装得下）重编译 →
+  三块布全部画出、画面恢复动画，绿布 640 px / 橙布 7719 px（`.local/tmp/clothSmall.cpp`）。
+  探针确认：每帧顶点/索引上传偏移、内容、push constant 全部正确且逐帧更新；绿/橙布的 `DRAW_IDX` 根本没被录制。
+- **影响面**：任何经 `sMESH::DrawPBRLevel` 且单帧 >16384 索引（或 >4096 顶点）的场景都会静默丢几何。
+  gpuCheck 165 站全过是因为测试场景小；clothDemo 是第一个撞上的真实场景。imoScene/mmdViewer 的静态房间网格
+  同样走此路径（蒙皮走独立缓冲不受影响），大场景有潜在风险。
+- **修复建议**：arena 扩容（如 65536 索引 / 16384 顶点）+ 溢出一次性告警（不再静默）+ 补一个超旧上限的
+  gpuCheck 回归站点；或按引擎既有「退休表」模式（`releaseRetired3DBuffers`）做动态增长。
+
+#### DA-1130-02 clothDemo 颜色分类阈值对 canonical IBL 偏严（次要，demo 侧）
+
+- **判定：仍成立**　**锚点**：`tests/clothDemo/main.cpp:485-488`（`classifyClothPixel`，红判据 `r>g×1.7`）
+- canonical IBL 把纯色冲淡（红布渲染约 (202,113,123)），阈值判不出 → 即使画出红布也不计入；
+  统计到的 1455「红」像素其实是球 (160,80,64)。修 DA-1130-01 后此条仍会让红布验收偏严，
+  需放宽阈值或改按布料 mask 计数。复算：修 01 后跑 clothDemo 看红布可见像素。
+
+#### DA-1130-03 CORNELL_HEADLESS=1 触发口径与 README 不一致
+
+- **判定：仍成立**　**锚点**：`src/platform/_Main/GN_Main.cpp:243-252`（`GT_AppArgsSet` 只认
+  `GN_HEADLESS_FRAMES`，否则 `glfwInit` 失败 `exit(1)`）、`tests/cornellBox/main.cpp:764-766`、`tests/README.md`
+- 无显示容器里 `CORNELL_HEADLESS=1` 单独使用 → 先被 glfwInit 失败退出，到不了 cornellBox 的 headless 分支；
+  须 `GN_HEADLESS_FRAMES=34`（跳过 glfwInit 且触发同一分支的抓帧回调）。
+- 复算：`CORNELL_HEADLESS=1 ./build-cmake/cornellBox` → "GLFW init failed"；
+  `GN_HEADLESS_FRAMES=34 ./build-cmake/cornellBox` → 写 `.local/cornellbox/headless-engine.png`。
+
+#### DA-1130-04 人为翻转布料绕序后球体消失（未定论异常，非真实代码路径）
+
+- **判定：阻塞（疑似 lavapipe 软件驱动怪癖，待真机 GPU 复核；不计为引擎缺陷结论）**
+- 现象：翻转布料索引绕序后，球体无论绘制顺序如何都消失（确定性复现）；探针核验上传数据/偏移全正确。
+- 复现：`.local/tmp/clothSmallFlip.cpp`（clothDemo 副本 + `main.cpp:214` memcpy 后插翻转循环）。
+  真机 GPU 上若仍复现再升级为引擎缺陷条目。
+
 ## 6. 相关台账
 
 - `docs/DEFECT_AUDIT_2026-11-21.md` — B5e 逐条复核（判定、锚点、17 条差集、越界发现）。
