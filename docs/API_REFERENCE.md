@@ -503,10 +503,10 @@ class cBGM_MUSIC {
 
 | 模块 | 头文件 | 一句话 |
 |---|---|---|
-| 刚体 | `GN_Physics.h` | 球/盒/胶囊 + 静态三角网；顺序冲量 + 位置修正；**盒对三角网未实现** |
+| 刚体 | `GN_Physics.h` | 球/盒/胶囊 + 静态三角网；顺序冲量 + 位置修正；盒对三角网（顶点扎盒 + 边-边接触，`GN_Physics.h`） |
 | 角色 | `GN_Character.h` | 胶囊移动：重力 → 水平 → 解穿透 → 斜坡 → 台阶 → 贴墙下滑 |
 | 扫掠 | `GN_CapsuleSweep.h` | 胶囊对三角网 TOI（保守推进 + 二分），台阶抬升用它 |
-| 布娃娃 | `GN_Ragdoll.h` | 骨架 → 球链 + distance 关节；**无关节角限制**（膝盖能反向弯） |
+| 布娃娃 | `GN_Ragdoll.h` | 骨架 → 球链 + distance 关节；锥限 + twist 绕轴角限制（`aUseConeLimits` opt-in，仅胶囊模式；关节 `eJOINT_CONE_LIMIT`/`aTwistLimit` 见 `GN_Physics.h`） |
 
 **实体 / 场景 / 编辑**
 
@@ -600,7 +600,7 @@ extern "C" GN_CALL void AppDisplay3D(unsigned int nTime) {
 | 落地瞬间动能爆到 2000+ | 胶囊绕长轴惯量太小 / 忘了 `BodyUpdateInertia` | 用球体模式；`AddBody` 后手动算一次惯量 |
 | 影子随视角闪进闪出 | 把「选灯排名」当层号用 | 层号只走 `assignCubeShadowLayers`（按注册顺序） |
 | 薄台阶「上台阶抖一下」 | 离散点查询漏掉「中途扫过」 | 用 `sweepCapsuleAgainstTriangles` |
-| 角色推不动箱子 | 物理盒对胶囊无效（盒未实现接触） | 角色侧走 `cCHARACTER::SetPhysicsWorld` 的位置分离 |
+| 角色推不动箱子 | 推动态刚体需显式接线 | 调 `cCHARACTER::SetPhysicsWorld`（位置分离 + 速度传递，单向推动） |
 | `sMESH` 析构崩 `invalid pointer` | 它用 `delete[]` 释放，不是 `free` | 传堆数组，别传栈数组 |
 | demo 姿态「腿反了 / 左右摆」 | 位置偏移与旋转方向不同源 | 用 `tests/common/demoPoseCheck.h` 自查（含摆动平面判据） |
 

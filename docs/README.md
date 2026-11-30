@@ -1,6 +1,6 @@
 # 文档索引
 
-`docs/` 下有 30 多份文档，写于不同阶段：有的是**必须遵守的现行口径**，有的是
+`docs/` 下有 40 多份文档，写于不同阶段：有的是**必须遵守的现行口径**，有的是
 **某一次工作的记录**，还有的是**被后来的决定推翻的设计**。只看文件名看不出区别 ——
 按「最新修改时间」判断更危险，因为这个仓库每次批量改动都会 touch 全部文档。
 
@@ -72,7 +72,7 @@
 | [SKY_WEATHER_PLAN.md](SKY_WEATHER_PLAN.md) | 📋 已完成 | S1/S2a 天空与天气；L5 体积云**已被取代**（见 L5_CLOUD_CONTRACT） |
 | [PROBE_BAKE_PLAN.md](PROBE_BAKE_PLAN.md) | 📋 已完成 | 探针烘焙 Stage 2；§10 列的 DDGI 异步更新等未做 |
 | [CORNELLBOX_PLAN.md](CORNELLBOX_PLAN.md) | 📋 已完成 | 独立 Cornell Box（`tests/cornellBox`），自由相机 + 光追预览 |
-| [MULTILAYER_RENDER_PIPELINE_PLAN.md](MULTILAYER_RENDER_PIPELINE_PLAN.md) | 📋 已完成 | 多层渲染设计 + GPU 全路径落地（`vkRenderQueue` 层队列：前向/阴影/G-Buffer/混排 + `vkShaderProgramGpu` 热重载 + `vkSkinCanonical` 蒙皮 set2）；双轨清理待做 |
+| [MULTILAYER_RENDER_PIPELINE_PLAN.md](MULTILAYER_RENDER_PIPELINE_PLAN.md) | 📋 已完成 | 多层渲染设计 + GPU 全路径落地（`vkRenderQueue` 层队列：前向/阴影/G-Buffer/混排 + `vkShaderProgramGpu` 热重载 + `vkSkinCanonical` 蒙皮 set2）；双轨清理已完成 |
 | [MIXED_DEFERRED_FORWARD_DESIGN.md](MIXED_DEFERRED_FORWARD_DESIGN.md) | 📋 已完成 | P6 延迟/前向混排接入设计：Q3 深度格式裁决 + mixedRenderPass（LOAD hdr+gDepth）+ `GN_VkFlushMixedLayer` |
 | [DUAL_TRACK_CLEANUP_PLAN.md](DUAL_TRACK_CLEANUP_PLAN.md) | ✅ 已完成 | legacy/canonical 双轨收敛：A 功能对等→B 接引擎默认→C 蒙皮收敛→D 删 legacy（canonical 唯一 PBR/蒙皮，Blinn-Phong 保留）；分阶段 parity 验收 |
 | [LINUX_CLIPBOARD_VOLUME_PLAN.md](LINUX_CLIPBOARD_VOLUME_PLAN.md) | 📋 已完成 | X11 剪贴板 + ALSA 音量（OSS `/dev/mixer` 已废弃） |

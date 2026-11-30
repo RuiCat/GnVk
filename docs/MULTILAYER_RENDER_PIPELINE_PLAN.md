@@ -1,13 +1,13 @@
 # 多层渲染流水线规划（场景物体多着色器 / 逐物体多 pass）
 
-> **状态**：📋 已完成 — 多层渲染设计 + GPU 全路径落地。CPU 侧 `GN_RenderPipeline` / `GN_RenderQueue`；GPU 侧 `vkRenderQueue`（层队列执行器）+ `vkBindingLayoutGpu`（canonical 布局）+ `vkShaderProgramGpu`（外部 SPIR-V 热重载）+ `vkSkinCanonical`（蒙皮 set2）。P4/P5/P6 混排 + 蒙皮 canonical 已实现，双轨清理待做。
+> **状态**：📋 已完成 — 多层渲染设计 + GPU 全路径落地。CPU 侧 `GN_RenderPipeline` / `GN_RenderQueue`；GPU 侧 `vkRenderQueue`（层队列执行器）+ `vkBindingLayoutGpu`（canonical 布局）+ `vkShaderProgramGpu`（外部 SPIR-V 热重载）+ `vkSkinCanonical`（蒙皮 set2）。P4/P5/P6 混排 + 蒙皮 canonical 已实现；双轨清理已完成（canonical 唯一 PBR/蒙皮，见 DUAL_TRACK_CLEANUP_PLAN）。
 
 > **本文件写于 2026-11-20**：当时只有设计、不改代码。之后 P0（CPU 契约 + 单测）、P1a/P1b（管线缓存 v2）、
 > P2a/P3-CPU（统一绑定表 + 层队列，CPU 侧）陆续落地。**2026-11-29：P4/P5/P6 GPU 全路径落地**——
 > `vkRenderQueue` 的 `GN_VkFlushLayer`（前向/描边/透明）、`GN_VkFlushShadowLayer`（4 级 cascade）、
 > `GN_VkFlushGBufferLayer`（3 MRT）、`GN_VkFlushMixedLayer`（延迟前向混排）；`vkShaderProgramGpu`
 > 外部 SPIR-V 稳定地址热重载。gpuCheck `layer.*` / `shader.*` / `path.deferred.mixed` / `skin.canonical.*` 验收（148 站）。
-> 蒙皮 canonical（`GN_VkDraw3DSkinnedCanonical`，set2 骨 SSBO）已落地；双轨清理待做。分期推进，每期独立验收。
+> 蒙皮 canonical（`GN_VkDraw3DSkinnedCanonical`，set2 骨 SSBO）已落地；双轨清理已完成（见 DUAL_TRACK_CLEANUP_PLAN）。分期推进，每期独立验收。
 >
 > **需求确认（2026-11-20，用户答复）**
 > - 层含义：**D+C**——既要有「物体 → 不同着色器」的选择，也要有「渲染通道分层」，并且同一物体可以被多套着色器分多趟渲染（阴影 / G-Buffer / 前向 / 描边等）。
@@ -899,7 +899,7 @@ P0 ──> P1 ──> P2 ──> P3 ──> P4 ──> P6
 
 ### P6 延迟/前向混排 + 蒙皮 canonical + 收尾
 
-> **✅ 2026-11-29 混排落地**：`GN_VkFlushMixedLayer` + mixedRenderPass（LOAD hdr+gDepth），Q3 深度格式已解（同用 depthFormat）；gpuCheck `path.deferred.mixed`。设计见 `MIXED_DEFERRED_FORWARD_DESIGN.md`。**✅ 蒙皮 canonical 落地**：`GN_VkDraw3DSkinnedCanonical`（set0 场景 UBO + set2 骨 SSBO，`gn3d_skinned_canonical.vert`），gpuCheck `skin.canonical.parity`（与 legacy 逐位一致 maxDiff=0）/`joint200`/`invalid`。**双轨清理仍待做**（legacy 与 canonical 并存）。
+> **✅ 2026-11-29 混排落地**：`GN_VkFlushMixedLayer` + mixedRenderPass（LOAD hdr+gDepth），Q3 深度格式已解（同用 depthFormat）；gpuCheck `path.deferred.mixed`。设计见 `MIXED_DEFERRED_FORWARD_DESIGN.md`。**✅ 蒙皮 canonical 落地**：`GN_VkDraw3DSkinnedCanonical`（set0 场景 UBO + set2 骨 SSBO，`gn3d_skinned_canonical.vert`），gpuCheck `skin.canonical.parity`（与 legacy 逐位一致 maxDiff=0）/`joint200`/`invalid`。**双轨清理仍待做**（legacy 与 canonical 并存）。✅ 2026-11-30 已完成（canonical 唯一 PBR/蒙皮，见 DUAL_TRACK_CLEANUP_PLAN）。
 
 **目标**：标准 PBR 走 G-Buffer、自定义程序走前向，同帧混排；清理双轨；性能与文档收尾。
 

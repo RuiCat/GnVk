@@ -138,58 +138,53 @@ rg -n '^[A-Za-z_][A-Za-z0-9_:<>]*[ \*]+(GT_|z)[A-Za-z0-9_]+(\[[^]]*\])?\s*(=|;)'
 
 #### DA-1130-01 canonical PBR 每帧索引 arena 溢出静默丢 draw（主缺陷）
 
-- **判定：已修复（2026-11-30，B10）**　**严重度：🟠 High**（静默丢几何，无日志无告警）
-  - **修复**：`vkLayerPbr.cpp` arena 容量改可变（`s_vertexCapacity`/`s_indexCapacity`），溢出时
-    `growArena` 建 ≥need 且 ≥2× 旧容量的新缓冲、memcpy 已上传区段、旧缓冲入 `s_retiredArena`
-    退休表（`GN_VkLayerPbrFrameReset` 帧首 fence 等待后释放，防 UAF）；扩容失败才丢 draw 并
-    一次性 `fprintf` 告警。clothDemo rc 4→0（绿布 2448/橙布 3786 px 恢复）；新增 gpuCheck
-    `path.engineCanonical.arenaOverflow`（460 离屏立方体 16596 索引/11064 顶点超旧上限，
-    末位中心红立方体中心像素 (1.133,0.061,0.063) 仍画出）。gpuCheck 164/0、单测 1019/0。
-- **锚点**：
-  - `src/graphics/_Vulkan/vkLayerPbr.cpp:52-53` — 固定 arena：`kVertexBytes = 44×4096`、`kIndexBytes = 4×16384`（每帧 4096 顶点 / 16384 索引）
-  - `src/graphics/_Vulkan/vkLayerPbr.cpp:462` — `if(s_vtxOfs + vtxSize > kVertexBytes || s_idxOfs + idxSize > kIndexBytes) return false;`（溢出直接返回，**无日志**）
+- **判定：已修复（2026-11-30，B10，`b3e6e1d`）**　**严重度：🟠 High**（静默丢几何，无日志无告警）
+- **修复**：arena 容量改可变（`s_vertexCapacity`/`s_indexCapacity`），溢出时 `growArena` 建 ≥need
+  且 ≥2× 旧容量的新缓冲、memcpy 已上传区段（偏移连续，已录制命令仍引用旧缓冲）、旧缓冲入
+  `s_retiredArena` 退休表（`GN_VkLayerPbrFrameReset` 帧首 fence 等待后释放，防 UAF）；扩容失败
+  才丢 draw 并一次性 `fprintf` 告警。clothDemo rc 4→0（红 6279/绿 3300/橙 31631 px，动画恢复）；
+  新增 gpuCheck `path.engineCanonical.arenaOverflow`（460 离屏立方体 16596 索引/11064 顶点超旧
+  上限，末位中心红立方体中心像素 (1.133,0.061,0.063) 仍画出）。
+- **锚点（修复后）**：
+  - `src/graphics/_Vulkan/vkLayerPbr.cpp:55-56` — 可变容量 `s_vertexCapacity`/`s_indexCapacity`（初始 4096 顶点 / 16384 索引）
+  - `src/graphics/_Vulkan/vkLayerPbr.cpp:418` — `growArena`（扩容 + 拷贝已上传区段 + 旧缓冲退休）
+  - `src/graphics/_Vulkan/vkLayerPbr.cpp:514` — 溢出分支：先 `growArena`，失败才告警丢 draw
+  - `src/graphics/_Vulkan/vkLayerPbr.cpp:619` — `FrameReset` 帧首 fence 后释放退休缓冲
   - `src/graphics/GN_3Dmodel.cpp:195` — `sMESH::DrawPBRLevel` → `GN_VkLayerDrawPBRPass`（D5 后恒 canonical，所有 PBR 绘制必经）
-  - `tests/clothDemo/main.cpp:255,261` — 球 28 段 / 横杆 20 段；`:458-464` 绘制顺序；`:565-585` 可见性验收（<1500 px → rc=4）
-- **机制**：clothDemo 每帧需 **17808 索引** = 球 9408（28×56×6）+ 横杆 4800（20×40×6）+ 两立方体 72 + 三块布 3528（1176×3）。
-  绘制顺序 floor→sphere→bar→ramp→红布→绿布→橙布；红布后已用 15456，绿布 +1176=16632 > 16384 →
-  `drawPbrCore` 返回 false，绿/橙布整帧不画。红布顶边固定很快静止，会动的绿/橙布又被丢 →
-  300 帧逐字节相同 → demo 自身可见性验收失败 rc=4。顶点 arena（3237/4096）不是本场景的约束项，索引是先撞的。
-- **复算**（lavapipe ICD 外部提供）：
+- **机制（修复前）**：旧 arena 固定 16384 索引/帧。clothDemo 每帧需 **17808** = 球 9408（28×56×6）
+  + 横杆 4800（20×40×6）+ 两立方体 72 + 三块布 3528（1176×3）。绘制顺序 floor→sphere→bar→ramp→
+  红→绿→橙；红布后已用 15456，绿布 +1176=16632 > 16384 → `drawPbrCore` 溢出分支静默 `return false`，
+  绿/橙布整帧不画。红布顶边固定很快静止，会动的绿/橙布又被丢 → 300 帧逐字节相同 → 可见性验收 rc=4。
+  顶点 arena（3237/4096）不是本场景约束项，索引先撞。探针（LD_PRELOAD 拦 `vkCmdDrawIndexed`）确认
+  绿/橙布 `DRAW_IDX` 根本没被录制；降球/杆段数到 12/10 让 arena 装下后三块布全画出、动画恢复（对照实证）。
+- **复算（修复后，lavapipe ICD 外部提供）**：
   ```bash
-  ./build-cmake/clothDemo --out /tmp/cd --frames 60 --size 640 360; echo $?   # → 4
-  md5sum /tmp/cd/frame_00000.png /tmp/cd/frame_00059.png                    # → 两帧相同
+  ./build-cmake/clothDemo --out /tmp/cd --frames 60 --size 640 360; echo $?   # → 0
+  md5sum /tmp/cd/frame_00000.png /tmp/cd/frame_00059.png                    # → 两帧不同（动画恢复）
+  GN_HEADLESS=1 ./build-cmake/gpuCheck                                       # → pass=164，含 arenaOverflow
   ```
-- **对照实证**：把 `tests/clothDemo/main.cpp:255,261` 的段数降为 12/10（arena 装得下）重编译 →
-  三块布全部画出、画面恢复动画，绿布 640 px / 橙布 7719 px（`.local/tmp/clothSmall.cpp`）。
-  探针确认：每帧顶点/索引上传偏移、内容、push constant 全部正确且逐帧更新；绿/橙布的 `DRAW_IDX` 根本没被录制。
-- **影响面**：任何经 `sMESH::DrawPBRLevel` 且单帧 >16384 索引（或 >4096 顶点）的场景都会静默丢几何。
-  gpuCheck 165 站全过是因为测试场景小；clothDemo 是第一个撞上的真实场景。imoScene/mmdViewer 的静态房间网格
-  同样走此路径（蒙皮走独立缓冲不受影响），大场景有潜在风险。
-- **修复建议**：arena 扩容（如 65536 索引 / 16384 顶点）+ 溢出一次性告警（不再静默）+ 补一个超旧上限的
-  gpuCheck 回归站点；或按引擎既有「退休表」模式（`releaseRetired3DBuffers`）做动态增长。
+- **影响面（修复前）**：任何经 `sMESH::DrawPBRLevel` 且单帧超 arena 的场景都会静默丢几何；
+  gpuCheck 测试场景小未暴露，clothDemo 是第一个撞上的真实场景（imoScene/mmdViewer 静态房间网格同走
+  此路径，蒙皮走独立缓冲不受影响）。修复后动态增长，不再静默丢。
 
 #### DA-1130-02 clothDemo 颜色分类阈值对 canonical IBL 偏严（次要，demo 侧）
 
-- **判定：已修复（2026-11-30）**　**锚点**：`tests/clothDemo/main.cpp`（`countClothPixelsByMask`）
-  - **修复**：可见性统计改按**几何 mask** 计数（`countClothPixelsByMask`：投影每块布三角形到屏幕
-    光栅化成覆盖掩码，数掩码内非背景像素），不再依赖颜色阈值——canonical IBL 把纯色冲淡，
-    旧 `classifyClothPixel` 红判据 `r>g×1.7` 既漏红布（r/g 低至 1.3）又误计 reddish 球。
-    修复后红布 1570 px（≥1500）/绿 2450/橙 7860，clothDemo rc 4→0。颜色判据函数已移除。
-- canonical IBL 把纯色冲淡（红布渲染约 (202,113,123)），阈值判不出 → 即使画出红布也不计入；
-  统计到的 1455「红」像素其实是球 (160,80,64)。修 DA-1130-01 后此条仍会让红布验收偏严，
-  需放宽阈值或改按布料 mask 计数。复算：修 01 后跑 clothDemo 看红布可见像素。
+- **判定：已修复（2026-11-30，`b6fddb5`）**　**锚点**：`tests/clothDemo/main.cpp:493`（`countClothPixelsByMask`）、`:560`（调用）
+- **修复**：可见性统计改按**几何 mask** 计数（投影每块布三角形到屏幕光栅化成覆盖掩码，数掩码内
+  非背景像素），不再依赖颜色阈值。canonical IBL 把纯色冲淡（红布渲染约 (202,113,123)，r/g 低至 1.3），
+  旧 `classifyClothPixel` 红判据 `r>g×1.7` 既漏红布又误计 reddish 球 (160,80,64)。修复后红布
+  1570 px（≥1500）/绿 2450/橙 7860（640×360），clothDemo rc 4→0；颜色判据函数已弃用移除。
+- **复算**：`./build-cmake/clothDemo --frames 300 --size 1280 720` → rc=0，三块布可见像素均 ≥1500。
 
 #### DA-1130-03 CORNELL_HEADLESS=1 触发口径与 README 不一致
 
-- **判定：已修复（2026-11-30）**　**锚点**：`tests/cornellBox/main.cpp`（`cornellHeadlessAlias` constructor）
-  - **修复**：cornellBox 加 `__attribute__((constructor))` 在 main 之前把 `CORNELL_HEADLESS=1`
-    转成 `GN_HEADLESS_FRAMES=34`（若后者未设），使平台层 glfwInit 跳过——CORNELL_HEADLESS=1
-    单独可用（与 README 一致），cornell 专属逻辑留在本 demo 不污染平台层。
-    复算：`CORNELL_HEADLESS=1 ./build-cmake/cornellBox` → rc=0，写 headless-engine.png（44 KB）。
-- 无显示容器里 `CORNELL_HEADLESS=1` 单独使用 → 先被 glfwInit 失败退出，到不了 cornellBox 的 headless 分支；
-  须 `GN_HEADLESS_FRAMES=34`（跳过 glfwInit 且触发同一分支的抓帧回调）。
-- 复算：`CORNELL_HEADLESS=1 ./build-cmake/cornellBox` → "GLFW init failed"；
-  `GN_HEADLESS_FRAMES=34 ./build-cmake/cornellBox` → 写 `.local/cornellbox/headless-engine.png`。
+- **判定：已修复（2026-11-30，`b6fddb5`）**　**锚点**：`tests/cornellBox/main.cpp:761`（`cornellHeadlessAlias` constructor）
+- **修复**：cornellBox 加 `__attribute__((constructor))` 在 main 之前把 `CORNELL_HEADLESS=1` 转成
+  `GN_HEADLESS_FRAMES=34`（若后者未设），使平台层 `GT_AppArgsSet`（`src/platform/_Main/GN_Main.cpp:243`）
+  跳过 glfwInit——CORNELL_HEADLESS=1 单独可用（与 README 一致），cornell 专属逻辑留在本 demo 不污染平台层。
+- **机制（修复前）**：无显示容器里 `CORNELL_HEADLESS=1` 单独使用 → 平台层 glfwInit 只认
+  `GN_HEADLESS_FRAMES`，先失败 `exit(1)`，到不了 cornellBox 的 headless 分支。
+- **复算（修复后）**：`CORNELL_HEADLESS=1 ./build-cmake/cornellBox` → rc=0，写 headless-engine.png（44 KB）。
 
 #### DA-1130-04 人为翻转布料绕序后球体消失（未定论异常，非真实代码路径）
 
