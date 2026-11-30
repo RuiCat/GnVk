@@ -25,6 +25,19 @@ Copyright (c) 2018-2025 gncreate Technologies Inc.
 
 #include "GN.h"
 #ifdef _GN_LAYOUT_H_
+
+// DA-1130-09：行计数器饱和于 255。原 uint8 jnum 超 255 回绕到 0，使 jnums2[jnum-1]
+// 下溢到 [-1]（ASan 实测栈破坏，GN_Layout.cpp:849）。本类型读/比较/算术按 uint8 语义，
+// 但 ++ 与赋值饱和于 255——超 256 行并入末行（逻辑限制，无内存错误）；<=255 行行为逐位不变。
+namespace {
+struct sROW_COUNTER {
+    uint8 v = 0;
+    operator uint8() const { return v; }
+    sROW_COUNTER &operator++() { if(v < 255) ++v; return *this; }
+    uint8 operator++(int) { uint8 o = v; if(v < 255) ++v; return o; }
+    sROW_COUNTER &operator=(int n) { v = n < 0 ? 0 : (n > 255 ? 255 : (uint8)n); return *this; }
+};
+} // namespace
 /**********************************************************  sARRANGE_FMT结构  ***********************************************************************/
 void GNg::sARRANGE_FMT::Init(bool _rect_fill, float _near_pointU, float _near_pointV, short _i_compartment, short _j_compartment, short _width, short _height, unsigned char _auto_enter, bool _erect_print, bool _overturn_print) {
     rect_fill = _rect_fill;
@@ -128,7 +141,8 @@ int GNg::ComputeArrangeRangeData(sDRAW_RANGE **data_out, int &buf_count, char *t
     char t_row, t_col, t_col2; //记录截取纹理的格数
 
     char enter = mode ? '\n' : 0xff;
-    uint8 jnum = 0; //记录字显示的行数 最大256行 不能超出
+    uint8 jnum0_dummy_unused = 0; (void)jnum0_dummy_unused;
+    sROW_COUNTER jnum; //记录字显示的行数 饱和于255（DA-1130-09 防回绕下溢）
     float tu, tv; //临时纹理坐标用
     float ofs = 0.0f; //用来补齐经'\n'之后所占用一个字宽的偏移
     *row_count_out = 0;

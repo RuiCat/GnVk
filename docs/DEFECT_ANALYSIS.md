@@ -245,12 +245,18 @@ rg -n '^[A-Za-z_][A-Za-z0-9_:<>]*[ \*]+(GT_|z)[A-Za-z0-9_]+(\[[^]]*\])?\s*(=|;)'
   `ImageDraw` 对 img=null + 方向标记用 `ImageDraw4P` 逐顶点 alpha 渐变（方向指透明起始边）。
 - **复算**：`gpuCheck` → `2d.alphaGradient.left/right`（左 alpha≈0、右≈1，颜色恒定）、`2d.ditherBlur`（公共抖动模糊渲染守卫）。
 
-#### DA-1130-09 UI 排版 256 行/列栈缓冲溢出（UI 分析发现，未修）
+#### DA-1130-09 UI 排版 256 行/列栈缓冲溢出（UI 分析发现，已修复）
 
-- **判定：仍成立（🟠 High）**　**锚点**：`src/ui/GN_Layout.cpp:140,182`（`jnums1[256]`/`jnums2[256]` 栈数组）、
-  `:145,151,156,391,399,451`（`jnums1[++jnum]`/`jnums2[jnum++]` 无守卫）、`:131`（`uint8 jnum`）。
-- **机制**：`ComputeArrangeRangeData` 文本超 256 行/单行 256 字 → `++jnum` 越界写栈数组 + uint8 回绕（栈破坏）。
-  与 DA-1130-05 批表上限同构。修复规划见 `UI_FIX_PLAN.md` UI-A（短期 bounds-guard + ASan 单测，中期动态化）。
+- **判定：已修复（2026-11-30）**　**严重度：🟠 High**　**锚点**：`src/ui/GN_Layout.cpp:849`（ASan 实测下溢点）、
+  `:131`（原 `uint8 jnum`）、`:140,182,442,609`（`jnums1[256]`/`jnums2[256]` 栈数组）。
+- **机制（ASan 实证）**：`uint8 jnum` 超 255 **回绕到 0**，随后 `jnums2[jnum-1]` 下溢到 `[-1]`
+  （栈破坏，READ size 2，GN_Layout.cpp:849）。>256 行文本触发。注意：uint8 索引本身恒在 [0,255]，
+  越界来自回绕后的 `[jnum-1]`，而非索引超 256。
+- **修复**：行计数改饱和类型 `sROW_COUNTER`（读/比较/算术按 uint8 语义，`++`/赋值饱和于 255），
+  统一拦截所有递增/赋值点杜绝回绕；≤255 行行为逐位不变，>256 行并入末行（逻辑限制，无内存错误）。
+- **复算**：`make asan` 跑 `unit_tests` → `layoutSmallTextRegression`/`layoutOver256RowsNoOverflow`/
+  `layoutOver256ColsNoOverflow`/`layoutRowBoundaryNoOverflow`（300 行/300 列/254~257 行边界）ASan 无越界；
+  单测 1019→1023/0。中期动态化解除 256 限制见 `UI_FIX_PLAN.md`（可选）。
 
 ## 6. 相关台账
 

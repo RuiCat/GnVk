@@ -2,6 +2,19 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — UI 排版栈溢出修复（DA-1130-09 / UI_FIX_PLAN UI-A）
+
+- **DA-1130-09**（🟠 High，ASan 实证）：`ComputeArrangeRangeData` 的 `uint8 jnum` 超 255 **回绕到 0**，
+  随后 `jnums2[jnum-1]` 下溢到 [-1]（栈破坏，GN_Layout.cpp:849）；>256 行文本触发。
+  注意越界来自回绕后的 `[jnum-1]`，而非索引超 256（uint8 索引本身恒在 [0,255]）。
+- **修复**：行计数改饱和类型 `sROW_COUNTER`（读/比较/算术按 uint8 语义，`++`/赋值饱和于 255），
+  统一拦截所有递增/赋值点杜绝回绕；≤255 行行为逐位不变，>256 行并入末行（逻辑限制，无内存错误）。
+- **回归**：`tests/unit/testLayout.cpp` 4 例（小文本回归 + 300 行/300 列/254~257 行边界）；
+  `make asan` 无越界。单测 **1019→1023/0**。
+- **规划诚实性**：UI 分析初列 5 项观察，核实后 2 项真实缺陷（UI-A 本条 / UI-B 文件浏览器图标 DA-M3）、
+  3 项 by-design/理论边界不修（输入直读 / update+draw 耦合 / short 坐标）。见 `UI_FIX_PLAN.md`。
+- **验收**：make ci 全绿（单测 1023/0、smoke 13/0、gpuCheck 172/0、lint-strict、warnings、doc-check）。
+
 ## 2026-11-30 — 2D 混合模式补全 + 方向 alpha 渐变（DA-1130-07 部分 / 08）+ 报告纠正
 
 - **DA-1130-07（部分）**：补 `eBLEND_DST_ALPHA_MASK`(14, src×dstA，UI 毛玻璃蒙版在用) 与
