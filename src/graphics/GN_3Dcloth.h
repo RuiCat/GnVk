@@ -43,6 +43,8 @@
 
 namespace GN3d {
 
+class cPHYSICS_WORLD; // 动态碰撞体反推引用（P1.6 C5）
+
 // 哪些顶点被固定。
 enum eCLOTH_PIN_MODE {
     eCLOTH_PIN_NONE = 0,
@@ -78,6 +80,7 @@ enum eCLOTH_COLLIDER_KIND {
     eCLOTH_COLLIDER_SPHERE = 0,
     eCLOTH_COLLIDER_CAPSULE,
     eCLOTH_COLLIDER_MESH,
+    eCLOTH_COLLIDER_DYNAMIC_SPHERE, // 球心跟随刚体 + 接触反推刚体（P1.6 C5 双向耦合）
 };
 
 class cCLOTH {
@@ -111,6 +114,9 @@ class cCLOTH {
     float friction() const { return aDesc.aFriction; }
 
     bool addSphereCollider(const GNg::sVEC3 &center, float radius); // 半径 <= 0 返回 false
+    // 动态球碰撞体：球心跟随 world 中 bodyHandle 刚体位置，布料接触时反推刚体（双向耦合）。
+    // 刚体须为动态（aInvMass>0）；句柄无效/半径<=0 返回 false。布料不拥有 world，生命周期由调用方保证。
+    bool addDynamicSphereCollider(cPHYSICS_WORLD &world, uint32_t bodyHandle, float radius);
     // 胶囊：线段 from→to 加半径。from == to 等价于球。半径 <= 0 返回 false。
     bool addCapsuleCollider(const GNg::sVEC3 &from, const GNg::sVEC3 &to, float radius);
     // 静态三角网：vertices = 每顶点 3 个 float 的扁平数组（世界坐标），
@@ -137,6 +143,11 @@ class cCLOTH {
         GNg::sVEC3 aTo;
         float aRadius;
         uint32_t aMesh; // 三角网下标（aMeshes 内）
+        // 动态球（eCLOTH_COLLIDER_DYNAMIC_SPHERE）：球心每子步取 aWorld->GetBody(aBody)->aPos，
+        // 接触时把反推冲量累加到 aReaction，solveColliders 末尾一次性施给刚体。
+        cPHYSICS_WORLD *aWorld;
+        uint32_t aBody;
+        GNg::sVEC3 aReaction;
 
         sCOLLIDER();
     };
@@ -187,6 +198,7 @@ class cCLOTH {
     GNg::sVEC3 aOrigin; // place() 设置的平移（buildGrid 时加在初始位置上）
     std::vector<GNg::sVEC3> aContactNormals;
     std::vector<uint8_t> aContacted;
+    float aCurrentStep = 1.0f / 60.0f; // 当前子步长 h（动态反推冲量 = 质量·修正/h 用）
 };
 
 } // namespace GN3d

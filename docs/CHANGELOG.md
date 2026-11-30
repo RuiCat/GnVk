@@ -2,22 +2,27 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
-## 2026-11-30 — C5 布料连续碰撞检测（CCD，防高速隧穿）
+## 2026-11-30 — C5 布料连续碰撞检测（CCD）+ 动态碰撞体反推（双向耦合）
 
-REMAINING_GAPS C5「连续碰撞（CCD）」补齐。离散 `pushOutOfCollider` 只看顶点终点，高速顶点
-整段穿过碰撞体而终点在外时漏检（隧穿）。新增 `sCLOTH_DESC::aContinuousCollision`（默认关）：
+REMAINING_GAPS C5 全部补齐（自碰撞 P1.6 早已完成；本轮补 CCD + 动态反推）。
 
-- **球解析扫掠**（`sweepOutOfCollider`）：线段 prev→position 与球求交（二次方程入射点），
-  精确不受采样间距影响；prev/终点均在外但线段穿入时，取入射点沿法线推到球面停住。
-- **胶囊/三角网自适应采样**：间距取半径之半（胶囊）或运动长 1/16（网），样本数 8..64，
-  首个穿入点推回表面。复用 `pushOutOfCollider`，全碰撞体类型统一。
-- **默认关 ⇒ 既有行为逐位不变**（`clothSphereColliderPushOut` 等仍过）。
+**CCD（防高速隧穿）**：离散 `pushOutOfCollider` 只看顶点终点，高速顶点整段穿过碰撞体而终点
+在外时漏检。新增 `sCLOTH_DESC::aContinuousCollision`（默认关）：
+- **球解析扫掠**（`sweepOutOfCollider`）：线段 prev→position 与球二次方程求交取入射点，
+  沿法线推回球面（精确，不受采样间距影响）。
+- **胶囊/三角网自适应采样**：间距=半径半（胶囊）或运动长 1/16（网），样本 8..64，首个穿入点
+  推回表面；复用 `pushOutOfCollider` 全类型统一。
 
-**验收**：2 新单测——`clothContinuousCollisionPreventsTunneling`（强重力小球：离散隧穿
-belowDisc>0、CCD belowCCD<belowDisc）+ `clothContinuousCollisionDefaultOff`（默认关球外不变）；
-单测 **1017/0**（+2）、gpuCheck **163/0/0**、doc-check/spv-check 绿。
+**动态碰撞体反推（双向耦合）**：新增 `eCLOTH_COLLIDER_DYNAMIC_SPHERE` +
+`addDynamicSphereCollider(world, bodyHandle, radius)`：
+- 球心每子步跟随 `world.GetBody(handle)->aPos`（刚体须动态，静态/无效句柄/半径≤0 拒绝）。
+- 接触时顶点被推离的修正量 ⇒ 反推冲量 `-质量·修正/h` 累加到刚体（`solveColliders` 末一次性
+  `aLinVel += 冲量·invMass` + 唤醒），近似动量守恒。布料不拥有 world，生命周期由调用方保证。
+- **默认静态碰撞体行为逐位不变**（`aWorld=nullptr` 无反推）。
 
-**仍开放**：动态碰撞体反推（布料→刚体双向耦合，C5 余项）。
+**验收**：4 新单测——CCD 隧穿对照（belowDisc>0/belowCCD<belowDisc）+ CCD 默认关球外不变 +
+动态球反推（无世界重力下布料压球 ⇒ 球向下移）+ 动态球校验（无效/静态/半径 0 拒绝）；
+单测 **1019/0**（+4）、gpuCheck **163/0/0**、doc-check/spv-check 绿。
 
 ## 2026-11-30 — C6 布娃娃关节 twist 绕轴限制补齐
 

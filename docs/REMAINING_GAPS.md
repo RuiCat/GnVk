@@ -52,7 +52,7 @@
 | C3b-IK | ~~两骨 IK~~ | ✅ 2026-11-25 完成：`solveTwoBoneIK`（余弦定理 + 极向量）+ `cIK_SOLVER`（骨架取链）+ `GNg::QuatMul` 提升到数学库 | — | 已完成 |
 | C3b-布娃娃 | ~~布娃娃~~ | ✅ 2026-11-25 完成：`cRAGDOLL`（骨架→球体链 + distance 关节 + 不互撞组）+ `SyncPose`；13 例单测 + 演示 | 无可视骨架连线/关节角限制，见下 | [已交付·有边界] |
 | C4 | ~~台阶抬升是"抬-移-落"~~ | ✅ 2026-11-25 完成：`sweepCapsuleAgainstTriangles`（保守推进 + 二分）+ `cCHARACTER::stepUpSwept`（可开关，默认开）；2026-11-26 精度修复（精确距离 + 半径有界探针，DA-1126-07/08） | — | 已完成 |
-| C5 | 布料自碰撞 / 连续碰撞 / 动态碰撞体 | ✅ 2026-11-29 自碰撞（`solveSelfCollision` 空间哈希 + 非相邻互推，P1.6）+ GPU 桥接 `GN_VkClothDrawCpu`（P1.9）；✅ 2026-11-30 CCD（`aContinuousCollision` 默认关：球解析线段求交 + 胶囊/网自适应采样扫掠，防高速隧穿；2 单测隧穿对照/默认关） | 动态碰撞体反推（布料→刚体双向耦合）仍开放 | [部分完成] |
+| C5 | ~~布料自碰撞 / 连续碰撞 / 动态碰撞体~~ | ✅ 2026-11-29 自碰撞（`solveSelfCollision` 空间哈希 + 非相邻互推，P1.6）+ GPU 桥接 `GN_VkClothDrawCpu`（P1.9）；✅ 2026-11-30 CCD（`aContinuousCollision` 默认关：球解析线段求交 + 胶囊/网自适应采样扫掠）+ 动态碰撞体反推（`addDynamicSphereCollider` 球心跟随刚体 + 接触反推冲量 `-质量·修正/h` 双向耦合，默认静态不变） | — | 已完成 |
 | C6 | ~~布娃娃关节角限制~~ | ✅ 2026-11-29 锥限关节 `eJOINT_CONE_LIMIT`（角速度锥投影 + Baumgarte 误差校正），布娃娃胶囊模式默认启用（INTEGRATION_PLAN P1.7）；✅ 2026-11-30 twist 绕轴限制补齐（`aTwistLimit` swing-twist 分解 ± 限角，默认 π 不限既有行为不变；4 单测正/负钳回/限内自由/默认不限） | — | 已完成 |
 | C7 | ~~物理三角网尖刺/边-边接触~~ | ✅ 2026-11-29 完成：`spikeVertexContact`（三角顶点扎盒）+ `segmentSegmentDistanceSq`（12 棱边-边最近距离）（INTEGRATION_PLAN P1.8） | — | 已完成 |
 

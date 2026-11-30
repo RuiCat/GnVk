@@ -3,6 +3,7 @@
 
 #include <GN.h>
 #include "GN_3Dcloth.h"
+#include "GN_Physics.h" // 动态碰撞体反推测试
 
 #include <cmath>
 #include <cstring>
@@ -239,4 +240,49 @@ TEST_CASE(clothContinuousCollisionDefaultOff) {
                                positions[i].z - center.z};
         CHECK(vecLength(delta) >= radius - 1e-3f);
     }
+}
+
+// P1.6 C5 双向耦合：布料落在动态球上 ⇒ 反推冲量把刚体往下推（ world 无重力，纯看反推）。
+TEST_CASE(clothDynamicSpherePushesBody) {
+    cPHYSICS_WORLD world;
+    world.SetGravity(GNg::sVEC3{0.0f, 0.0f, 0.0f});
+    const uint32_t body = world.AddBody(
+        MakeSphereBody(eBODY_DYNAMIC, GNg::sVEC3{0.0f, 0.0f, 0.0f}, 0.3f, 1.0f));
+    CHECK(body != cPHYSICS_WORLD::INVALID_HANDLE);
+    world.WakeBody(body);
+
+    cCLOTH cloth;
+    sCLOTH_DESC desc = makeDesc(5, 5);
+    desc.aPinMode = eCLOTH_PIN_NONE;
+    desc.aGravity = GNg::sVEC3{0.0f, -9.81f, 0.0f};
+    CHECK(cloth.create(desc));
+    CHECK(cloth.addDynamicSphereCollider(world, body, 0.3f));
+    cloth.place(GNg::sVEC3{-0.4f, 0.6f, 0.0f}); // 布在球上方
+    for(int i = 0; i < 150; ++i) {
+        cloth.step(kDt);
+        world.Step(kDt);
+    }
+    const sRIGID_BODY *b = world.GetBody(body);
+    CHECK(b != 0);
+    if(!b) return;
+    // 布料压球 ⇒ 球被反推向下（位置或速度向下）。无世界重力，向下只能来自布料反推。
+    CHECK(b->aPos.y < -0.01f || b->aLinVel.y < -0.01f);
+    CHECK(allFinite(b->aPos));
+    CHECK(allFinite(b->aLinVel));
+}
+
+// 动态球碰撞体校验：无效句柄 / 静态刚体 / 半径<=0 拒绝。
+TEST_CASE(clothDynamicSphereValidation) {
+    cPHYSICS_WORLD world;
+    const uint32_t dyn = world.AddBody(
+        MakeSphereBody(eBODY_DYNAMIC, GNg::sVEC3{0.0f, 0.0f, 0.0f}, 0.3f, 1.0f));
+    const uint32_t stat = world.AddBody(
+        MakeSphereBody(eBODY_STATIC, GNg::sVEC3{1.0f, 0.0f, 0.0f}, 0.3f, 0.0f));
+    cCLOTH cloth;
+    CHECK(cloth.create(makeDesc(4, 4)));
+    CHECK(!cloth.addDynamicSphereCollider(world, 9999u, 0.3f)); // 无效句柄
+    CHECK(!cloth.addDynamicSphereCollider(world, stat, 0.3f)); // 静态刚体（invMass=0）
+    CHECK(!cloth.addDynamicSphereCollider(world, dyn, 0.0f)); // 半径 0
+    CHECK(cloth.addDynamicSphereCollider(world, dyn, 0.3f)); // 合法
+    CHECK_EQ(cloth.colliderCount(), 1u);
 }

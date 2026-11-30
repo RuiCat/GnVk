@@ -169,12 +169,12 @@ VK_ICD_FILENAMES="$PWD/.local/probes/lvp_icd.json" make gpuCheck
 
 | 项 | 数值 |
 |----|------|
-| 单元测试用例 | **1017**（95 个文件）|
+| 单元测试用例 | **1019**（95 个文件）|
 | gpuCheck 文件 | 24 |
 | gpuCheck 实跑 | `pass=163 fail=0 skip=0` |
-| 单测实跑 | `1017 cases, 0 failed, 0 assertions failed` |
+| 单测实跑 | `1019 cases, 0 failed, 0 assertions failed` |
 | src 源文件 | 204 个 .cpp |
-| src 总行数 | 101769 |
+| src 总行数 | 101826 |
 | 编译产物着色器 | 58 个 .spv |
 
 <!-- AUTO-STATS:END -->

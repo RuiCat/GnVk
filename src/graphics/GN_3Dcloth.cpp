@@ -4,12 +4,12 @@
 //         → 碰撞推离（球/胶囊/三角网）→ 摩擦衰减 → v = (x - xPrev)/h。
 // 柔度只在距离约束里生效（alpha = compliance / h²），固定点 invMass = 0。
 //
-// 边界（不是"没做完"，是刻意的取舍，详见头文件）：
-//   * 点对几何的**离散**碰撞，不做连续碰撞 —— 薄壁可以被顶点漏穿；
-//   * 碰撞体是静的，布料不反推它们；
+// 边界与可选能力（详见头文件）：
+//   * 点对几何默认**离散**碰撞；`aContinuousCollision` 开启 CCD（球解析扫掠 + 胶囊/网采样）防隧穿；
+//   * 碰撞体默认静态；`addDynamicSphereCollider` 提供动态球（球心跟随刚体 + 接触反推，双向耦合）；
 //   * 摩擦是**速度衰减**，不是静摩擦；
-//   * 不做自碰撞（布自己撞自己需要哈希网格 + 互相推开，是另一套东西）。
-// GPU 上传与绘制留 P8/P9。
+//   * 自碰撞可选（`aSelfCollision`，空间哈希 + 非相邻互推，P1.6）。
+// GPU 上传与绘制见 P8/P9（`GN_VkClothDrawCpu`）。
 //
 // 三角网碰撞体为什么要加速结构：布料顶点上万、场景三角网上万，
 // 两两暴力是 1e8 量级的距离计算，每帧跑不起。这里用**均匀网格**把三角形分桶，
@@ -124,7 +124,8 @@ cCLOTH::cCLOTH() {
 
 cCLOTH::sCOLLIDER::sCOLLIDER()
     : aKind(eCLOTH_COLLIDER_SPHERE), aCenter(makeVec3(0.0f, 0.0f, 0.0f)),
-      aFrom(makeVec3(0.0f, 0.0f, 0.0f)), aTo(makeVec3(0.0f, 0.0f, 0.0f)), aRadius(0.0f), aMesh(0) {}
+      aFrom(makeVec3(0.0f, 0.0f, 0.0f)), aTo(makeVec3(0.0f, 0.0f, 0.0f)), aRadius(0.0f), aMesh(0),
+      aWorld(0), aBody(0), aReaction(makeVec3(0.0f, 0.0f, 0.0f)) {}
 
 cCLOTH::sMESH_COLLIDER::sMESH_COLLIDER()
     : aMin(makeVec3(0.0f, 0.0f, 0.0f)), aMax(makeVec3(0.0f, 0.0f, 0.0f)), aCellSize(1.0f) {
@@ -267,6 +268,7 @@ void cCLOTH::step(float dt) {
     if(dt > kMaxDt) dt = kMaxDt;
     const int substeps = aDesc.aSubsteps > 0 ? aDesc.aSubsteps : 1;
     const float h = dt / (float)substeps;
+    aCurrentStep = h;
     for(int substep = 0; substep < substeps; ++substep) {
         aPrevious = aPositions;
         integrateVelocities(h);
@@ -346,25 +348,52 @@ void cCLOTH::solveConstraints(float step) {
 
 void cCLOTH::solveColliders() {
     if(aColliders.empty()) return;
+    // 动态球：球心跟随刚体当前位姿；反推冲量累加器清零（本子步末一次性施给刚体）。
+    for(size_t c = 0; c < aColliders.size(); ++c) {
+        sCOLLIDER &col = aColliders[c];
+        if(col.aKind != eCLOTH_COLLIDER_DYNAMIC_SPHERE || col.aWorld == 0) continue;
+        sRIGID_BODY *body = col.aWorld->GetBody(col.aBody);
+        if(body != 0) col.aCenter = body->aPos;
+        col.aReaction = makeVec3(0.0f, 0.0f, 0.0f);
+    }
+    const float invH = aCurrentStep > kClothEpsilon ? 1.0f / aCurrentStep : 0.0f;
     for(size_t i = 0; i < aPositions.size(); ++i) {
         if(aInvMass[i] <= 0.0f) continue;
         // 一个顶点可能同时挨着好几个碰撞体（比如胶囊 + 地面）：
         // 逐个推离，并把接触法线累加（摩擦只需要一个平均方向）。
         GNg::sVEC3 accumulated = makeVec3(0.0f, 0.0f, 0.0f);
         bool touched = false;
+        const float vertexMass = 1.0f / aInvMass[i];
         for(size_t c = 0; c < aColliders.size(); ++c) {
+            sCOLLIDER &col = aColliders[c];
+            const GNg::sVEC3 before = aPositions[i];
             GNg::sVEC3 normal;
             const bool hit = aDesc.aContinuousCollision
-                                 ? sweepOutOfCollider(aColliders[c], aPrevious[i], aPositions[i], normal)
-                                 : pushOutOfCollider(aColliders[c], aPositions[i], normal);
+                                 ? sweepOutOfCollider(col, aPrevious[i], aPositions[i], normal)
+                                 : pushOutOfCollider(col, aPositions[i], normal);
             if(!hit) continue;
             accumulated = addVec(accumulated, normal);
             touched = true;
+            // 双向耦合：顶点被推离的修正量 ⇒ 反推冲量 = -质量·修正/h（动量近似守恒）。
+            if(col.aKind == eCLOTH_COLLIDER_DYNAMIC_SPHERE && col.aWorld != 0 && invH > 0.0f) {
+                const GNg::sVEC3 correction = subVec(aPositions[i], before);
+                col.aReaction = subVec(col.aReaction, scaleVec(correction, vertexMass * invH));
+            }
         }
         if(touched) {
             aContacted[i] = 1;
             aContactNormals[i] = accumulated;
         }
+    }
+    // 反推冲量一次性施给刚体（线速度 += 冲量·invMass），并唤醒。
+    for(size_t c = 0; c < aColliders.size(); ++c) {
+        sCOLLIDER &col = aColliders[c];
+        if(col.aKind != eCLOTH_COLLIDER_DYNAMIC_SPHERE || col.aWorld == 0) continue;
+        if(lengthSqVec(col.aReaction) < kClothEpsilon) continue;
+        sRIGID_BODY *body = col.aWorld->GetBody(col.aBody);
+        if(body == 0 || !(body->aInvMass > 0.0f)) continue;
+        body->aLinVel = addVec(body->aLinVel, scaleVec(col.aReaction, body->aInvMass));
+        col.aWorld->WakeBody(col.aBody);
     }
 }
 
@@ -372,7 +401,8 @@ void cCLOTH::solveColliders() {
 bool cCLOTH::pushOutOfCollider(const sCOLLIDER &collider, GNg::sVEC3 &position,
                                GNg::sVEC3 &outNormal) {
     switch(collider.aKind) {
-    case eCLOTH_COLLIDER_SPHERE: {
+    case eCLOTH_COLLIDER_SPHERE:
+    case eCLOTH_COLLIDER_DYNAMIC_SPHERE: { // 动态球心由 solveColliders 每子步刷新到 aCenter
         const GNg::sVEC3 delta = subVec(position, collider.aCenter);
         const float distance = lengthVec(delta);
         if(distance >= collider.aRadius) return false;
@@ -429,7 +459,8 @@ bool cCLOTH::sweepOutOfCollider(const sCOLLIDER &collider, const GNg::sVEC3 &pre
     const float motionLen = lengthVec(motion);
     if(motionLen < kClothEpsilon) return false; // 几乎没动
 
-    if(collider.aKind == eCLOTH_COLLIDER_SPHERE) {
+    if(collider.aKind == eCLOTH_COLLIDER_SPHERE ||
+       collider.aKind == eCLOTH_COLLIDER_DYNAMIC_SPHERE) {
         // 解析：线段 prev→position 与球 (center, radius) 求交。prev 在外、终点在外，
         // 但线段穿入 ⇒ 取入射点沿法线推到球面。
         const GNg::sVEC3 m = subVec(prev, collider.aCenter);
@@ -669,6 +700,20 @@ bool cCLOTH::addSphereCollider(const GNg::sVEC3 &center, float radius) {
     collider.aKind = eCLOTH_COLLIDER_SPHERE;
     collider.aCenter = center;
     collider.aRadius = radius;
+    aColliders.push_back(collider);
+    return true;
+}
+
+bool cCLOTH::addDynamicSphereCollider(cPHYSICS_WORLD &world, uint32_t bodyHandle, float radius) {
+    if(!(radius > 0.0f) || !std::isfinite(radius)) return false;
+    sRIGID_BODY *body = world.GetBody(bodyHandle);
+    if(body == 0 || !(body->aInvMass > 0.0f)) return false; // 须动态刚体
+    sCOLLIDER collider;
+    collider.aKind = eCLOTH_COLLIDER_DYNAMIC_SPHERE;
+    collider.aCenter = body->aPos;
+    collider.aRadius = radius;
+    collider.aWorld = &world;
+    collider.aBody = bodyHandle;
     aColliders.push_back(collider);
     return true;
 }
