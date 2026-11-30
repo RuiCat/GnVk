@@ -138,7 +138,13 @@ rg -n '^[A-Za-z_][A-Za-z0-9_:<>]*[ \*]+(GT_|z)[A-Za-z0-9_]+(\[[^]]*\])?\s*(=|;)'
 
 #### DA-1130-01 canonical PBR 每帧索引 arena 溢出静默丢 draw（主缺陷）
 
-- **判定：仍成立（未修复）**　**严重度：🟠 High**（静默丢几何，无日志无告警）
+- **判定：已修复（2026-11-30，B10）**　**严重度：🟠 High**（静默丢几何，无日志无告警）
+  - **修复**：`vkLayerPbr.cpp` arena 容量改可变（`s_vertexCapacity`/`s_indexCapacity`），溢出时
+    `growArena` 建 ≥need 且 ≥2× 旧容量的新缓冲、memcpy 已上传区段、旧缓冲入 `s_retiredArena`
+    退休表（`GN_VkLayerPbrFrameReset` 帧首 fence 等待后释放，防 UAF）；扩容失败才丢 draw 并
+    一次性 `fprintf` 告警。clothDemo rc 4→0（绿布 2448/橙布 3786 px 恢复）；新增 gpuCheck
+    `path.engineCanonical.arenaOverflow`（460 离屏立方体 16596 索引/11064 顶点超旧上限，
+    末位中心红立方体中心像素 (1.133,0.061,0.063) 仍画出）。gpuCheck 164/0、单测 1019/0。
 - **锚点**：
   - `src/graphics/_Vulkan/vkLayerPbr.cpp:52-53` — 固定 arena：`kVertexBytes = 44×4096`、`kIndexBytes = 4×16384`（每帧 4096 顶点 / 16384 索引）
   - `src/graphics/_Vulkan/vkLayerPbr.cpp:462` — `if(s_vtxOfs + vtxSize > kVertexBytes || s_idxOfs + idxSize > kIndexBytes) return false;`（溢出直接返回，**无日志**）

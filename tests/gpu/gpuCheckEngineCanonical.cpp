@@ -211,10 +211,40 @@ void reportEngineManyMeshParity() {
 
 } // namespace
 
+// DA-1130-01 回归：单帧索引/顶点超旧固定上限（16384 索引 / 4096 顶点）时 arena 动态扩容，
+// 后续 draw 不再静默丢弃。460 个离屏立方体（16560 索引 / 11040 顶点，均超旧上限）耗尽旧 arena，
+// 最后一个中心红立方体必须仍画出（旧实现此处返回 false ⇒ 中心无红）。
+void reportArenaOverflow() {
+    if(!EngineReady()) {
+        ReportSkip("path.engineCanonical.arenaOverflow", "engine not ready");
+        return;
+    }
+    const uint32_t kFiller = 460; // 460×36=16560 > 16384；460×24=11040 > 4096
+    std::vector<GN3d::cMODEL *> models;
+    models.reserve(kFiller + 1);
+    for(uint32_t i = 0; i < kFiller; ++i)
+        models.push_back(makeCube(50.0f + (float)i, 0.5f, 0.5f, 0.5f, 0.5f, 0.0f)); // 离屏
+    models.push_back(makeCube(0.0f, 1.0f, 0.0f, 0.0f, 0.5f, 0.0f)); // 中心红（最后 draw）
+    std::vector<float> hdr;
+    const bool ok = renderScene(models.data(), (uint32_t)models.size(), true, hdr);
+    const int w = (int)Extent().width, h = (int)Extent().height;
+    const size_t c = ((size_t)(h / 2) * w + w / 2) * 3;
+    const float r = ok ? hdr[c] : 0.0f, g = ok ? hdr[c + 1] : 0.0f, b = ok ? hdr[c + 2] : 0.0f;
+    const bool red = ok && r > 0.1f && r > g * 1.5f && r > b * 1.5f;
+    char detail[192];
+    std::snprintf(detail, sizeof(detail),
+                  "filler=%u idx=%u center=(%.3f,%.3f,%.3f) expect red (last draw not dropped)",
+                  kFiller, (kFiller + 1) * 36u, r, g, b);
+    if(red) ReportPass("path.engineCanonical.arenaOverflow", detail);
+    else ReportFail("path.engineCanonical.arenaOverflow", detail);
+    deleteModels(models.data(), (uint32_t)models.size());
+}
+
 void RunEngineCanonicalChecks() {
     reportEngineParity();
     reportEngineBlendParity();
     reportEngineManyMeshParity();
+    reportArenaOverflow();
 }
 
 } // namespace GpuCheck

@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstring>
 #include <vector>
+#include <algorithm>
 
 namespace GNg {
 namespace {
@@ -49,8 +50,11 @@ uint32_t s_slotCursor = 0u;
 VkDeviceSize s_vtxOfs = 0, s_idxOfs = 0;
 bool s_ready = false;
 
-const VkDeviceSize kVertexBytes = sizeof(VkVertex3D) * 4096u;
-const VkDeviceSize kIndexBytes = 4u * 16384u;
+// DA-1130-01：arena 容量可动态增长（旧固定 4096 顶点/16384 索引会让大场景静默丢几何）。
+// 溢出时建更大缓冲、拷贝已上传数据、旧缓冲入退休表（帧首 fence 等待后释放，防 UAF）。
+VkDeviceSize s_vertexCapacity = sizeof(VkVertex3D) * 4096u;
+VkDeviceSize s_indexCapacity = 4u * 16384u;
+std::vector<std::pair<VkBuffer, VkDeviceMemory>> s_retiredArena;
 
 GN3d::sPIPELINE_DESC makePbrPipelineDesc(bool blend) {
     GN3d::sPIPELINE_DESC desc;
@@ -193,10 +197,10 @@ bool createPbrBuffers() {
         s_materialUBO.push_back(buf);
         s_materialMem.push_back(mem);
     }
-    CreateBuf(kVertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+    CreateBuf(s_vertexCapacity, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
               s_vertexBuffer, s_vertexMem);
-    CreateBuf(kIndexBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+    CreateBuf(s_indexCapacity, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
               s_indexBuffer, s_indexMem);
     bool ok = s_sceneUBO && s_lightUBO && s_vertexBuffer && s_indexBuffer;
@@ -409,6 +413,51 @@ void destroyPbrBuffer(VkBuffer &buf, VkDeviceMemory &mem) {
     mem = VK_NULL_HANDLE;
 }
 
+// DA-1130-01：arena 动态增长。建 ≥need 且 ≥2× 旧容量的新缓冲，拷贝已上传区段（已录制命令
+// 仍引用旧缓冲数据），旧缓冲入退休表（帧首 fence 等待后释放，防 UAF）。失败返回 false。
+bool growArena(VkDeviceSize needVtx, VkDeviceSize needIdx) {
+    const VkDeviceSize newVtxCap = std::max(needVtx, s_vertexCapacity * 2);
+    const VkDeviceSize newIdxCap = std::max(needIdx, s_indexCapacity * 2);
+    VkBuffer newVtxBuf = VK_NULL_HANDLE, newIdxBuf = VK_NULL_HANDLE;
+    VkDeviceMemory newVtxMem = VK_NULL_HANDLE, newIdxMem = VK_NULL_HANDLE;
+    CreateBuf(newVtxCap, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+              newVtxBuf, newVtxMem);
+    CreateBuf(newIdxCap, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+              newIdxBuf, newIdxMem);
+    if(!newVtxBuf || !newIdxBuf) {
+        destroyPbrBuffer(newVtxBuf, newVtxMem);
+        destroyPbrBuffer(newIdxBuf, newIdxMem);
+        return false;
+    }
+    void *src = nullptr;
+    void *dst = nullptr;
+    if(s_vtxOfs > 0 &&
+       vkMapMemory(GN_Vk.device, s_vertexMem, 0, s_vtxOfs, 0, &src) == VK_SUCCESS &&
+       vkMapMemory(GN_Vk.device, newVtxMem, 0, s_vtxOfs, 0, &dst) == VK_SUCCESS) {
+        std::memcpy(dst, src, (size_t)s_vtxOfs);
+        vkUnmapMemory(GN_Vk.device, newVtxMem);
+        vkUnmapMemory(GN_Vk.device, s_vertexMem);
+    }
+    if(s_idxOfs > 0 &&
+       vkMapMemory(GN_Vk.device, s_indexMem, 0, s_idxOfs, 0, &src) == VK_SUCCESS &&
+       vkMapMemory(GN_Vk.device, newIdxMem, 0, s_idxOfs, 0, &dst) == VK_SUCCESS) {
+        std::memcpy(dst, src, (size_t)s_idxOfs);
+        vkUnmapMemory(GN_Vk.device, newIdxMem);
+        vkUnmapMemory(GN_Vk.device, s_indexMem);
+    }
+    s_retiredArena.emplace_back(s_vertexBuffer, s_vertexMem);
+    s_retiredArena.emplace_back(s_indexBuffer, s_indexMem);
+    s_vertexBuffer = newVtxBuf;
+    s_vertexMem = newVtxMem;
+    s_indexBuffer = newIdxBuf;
+    s_indexMem = newIdxMem;
+    s_vertexCapacity = newVtxCap;
+    s_indexCapacity = newIdxCap;
+    return true;
+}
+
 } // namespace
 
 void GN_VkLayerPbrShutdown() {
@@ -428,6 +477,9 @@ void GN_VkLayerPbrShutdown() {
     s_materialMem.clear();
     destroyPbrBuffer(s_vertexBuffer, s_vertexMem);
     destroyPbrBuffer(s_indexBuffer, s_indexMem);
+    for(size_t i = 0; i < s_retiredArena.size(); ++i)
+        destroyPbrBuffer(s_retiredArena[i].first, s_retiredArena[i].second);
+    s_retiredArena.clear();
     if(GN_Vk.device) {
         if(s_pbrPipelineLayout) vkDestroyPipelineLayout(GN_Vk.device, s_pbrPipelineLayout, nullptr);
         if(s_sceneSetLayout) vkDestroyDescriptorSetLayout(GN_Vk.device, s_sceneSetLayout, nullptr);
@@ -459,7 +511,19 @@ static bool drawPbrCore(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3
     if(!albedoView || !albedoSamp || !normalView || !normalSamp) return false;
     const VkDeviceSize vtxSize = (VkDeviceSize)vertexCount * sizeof(VkVertex3D);
     const VkDeviceSize idxSize = (indices && indexCount > 0) ? (VkDeviceSize)indexCount * 4u : 0u;
-    if(s_vtxOfs + vtxSize > kVertexBytes || s_idxOfs + idxSize > kIndexBytes) return false;
+    if(s_vtxOfs + vtxSize > s_vertexCapacity || s_idxOfs + idxSize > s_indexCapacity) {
+        // DA-1130-01：动态扩容（不再静默丢几何）；扩容失败才丢 draw 并一次性告警。
+        if(!growArena(s_vtxOfs + vtxSize, s_idxOfs + idxSize)) {
+            static bool s_warned = false;
+            if(!s_warned) {
+                std::fprintf(stderr,
+                             "[GN_VkLayerPbr] arena 扩容失败，丢弃 draw（vtx=%u idx=%u）\n",
+                             vertexCount, indexCount);
+                s_warned = true;
+            }
+            return false;
+        }
+    }
     if(!ensurePbrReady()) return false;
     const VkDeviceSize vtxOfs = s_vtxOfs;
     const VkDeviceSize idxOfs = s_idxOfs;
@@ -549,6 +613,10 @@ void GN_VkLayerPbrFrameReset() {
     s_slotCursor = 0u;
     s_vtxOfs = 0;
     s_idxOfs = 0;
+    // DA-1130-01：BeginFrame 已等上一帧 fence，退休的旧 arena 缓冲不再被引用，安全释放。
+    for(size_t i = 0; i < s_retiredArena.size(); ++i)
+        destroyPbrBuffer(s_retiredArena[i].first, s_retiredArena[i].second);
+    s_retiredArena.clear();
 }
 
 // D5 修复：IBL 重烘会重建 envPrefilteredView，canonical s_sceneSet 的静态绑定须刷新，

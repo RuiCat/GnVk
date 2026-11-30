@@ -2,6 +2,24 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — B10 canonical PBR arena 动态增长（修 DA-1130-01 静默丢几何）
+
+全场景图像抓取测试发现的 High 缺陷：canonical PBR 每帧索引 arena 固定 16384（顶点 4096），
+clothDemo 需 17808 索引 → 绿/橙布被 `drawPbrCore` 溢出分支**静默丢弃**（无日志），300 帧静帧
+rc=4。D5 后所有 PBR 绘制必经 canonical，大场景普遍风险。
+
+- **动态增长**（`growArena`）：容量改可变 `s_vertexCapacity`/`s_indexCapacity`；溢出时建
+  ≥need 且 ≥2× 旧容量的新缓冲，memcpy 已上传区段（已录制命令仍引用），旧缓冲入 `s_retiredArena`
+  退休表，`GN_VkLayerPbrFrameReset` 帧首 fence 等待后释放（防 UAF，同引擎退休表模式）。
+- **不再静默**：扩容失败才丢 draw，并一次性 `fprintf(stderr)` 告警。
+- **回归站点**：gpuCheck `path.engineCanonical.arenaOverflow`——460 离屏立方体（16596 索引/
+  11064 顶点，均超旧上限）+ 末位中心红立方体，中心像素 (1.133,0.061,0.063) 证明末位 draw 未丢。
+
+**验收**：clothDemo rc **4→0**（绿布 2448/橙布 3786 px 恢复动画）；gpuCheck **164/0/0**（+1）、
+单测 **1019/0**、doc-check/spv-check 绿。DEFECT_ANALYSIS DA-1130-01 标已修复。
+
+**次要余项**：DA-1130-02（clothDemo 红布颜色分类阈值对 canonical IBL 偏严，demo 侧）仍开放。
+
 ## 2026-11-30 — C5 布料连续碰撞检测（CCD）+ 动态碰撞体反推（双向耦合）
 
 REMAINING_GAPS C5 全部补齐（自碰撞 P1.6 早已完成；本轮补 CCD + 动态反推）。
