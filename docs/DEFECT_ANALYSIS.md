@@ -219,17 +219,31 @@ rg -n '^[A-Za-z_][A-Za-z0-9_:<>]*[ \*]+(GT_|z)[A-Za-z0-9_]+(\[[^]]*\])?\s*(=|;)'
   先建新缓冲成功才换、失败返回 false 由调用方跳过绘制（不再越界写）；`vmax=0` 兜底 65536；shutdown 清退休表 + `delete[] vbuf`。
 - **复算**：`gpuCheck` → `2d.vbufGrow`（12000 笔 ×6=72000 顶点触发扩容，末笔中心红块仍在、无崩溃）。
 
-#### DA-1130-07 15 种 eBLEND_MODE 只实现 4 种管线（功能缺口，未修）
+#### DA-1130-07 eBLEND_MODE 混合模式补全（部分修复）
 
-- **判定：仍成立（功能缺口）**　**锚点**：`src/graphics/GN_2Dtype.h`（`eBLEND_MODE` 15 种）、
-  `src/graphics/_Vulkan/vkDraw2d.cpp`（`ImageDraw` switch 仅 0/1/2/11，其余 default→NORMAL）。
-- 柔光/蒙版/反差/正片叠底等 11 种 API 宣称但 fallback 到 NORMAL。需补管线或如实声明支持子集。
+- **判定：部分修复（2026-11-30）**　**锚点**：`src/graphics/GN_2Dtype.h`（`eBLEND_MODE` 15 种）、
+  `src/graphics/_Vulkan/vkDraw2d.cpp`（`ImageDraw` switch）、`vkInit.cpp`（管线）、`vkFrame2d.cpp`（`BatchSwitchPipeline`）。
+- **已修**：补 `eBLEND_DST_ALPHA_MASK`(14, src×dstA，UI 毛玻璃蒙版在用) 与 `eBLEND_BLACK_MASK`(5, dst×(1-srcA)) 两条管线。
+  配套修两处混合正确性 bug：① 批边界只在纹理切换记录、**混合模式切换不产生边界** → 同纹理不同混合并入末批用错管线，
+  新增 `BatchSwitchPipeline` 让管线切换也产生批边界；② `lastBlendMode` 跨帧不重置而帧首绑 NORMAL → stale 跳过绑管线，
+  帧首同步重置 `lastBlendMode=1`。
+- **仍成立**：其余 9 种（3 柔光/4 黑蒙发光/6 黑影/7 幻象/8 叠加深/9 反差乘/10 反差半/12 强光/13 调和发光）fallback NORMAL。
+  原始 GL 公式不在 git 历史（仓库史自 Vulkan 迁移起），Photoshop 类需原始公式或着色器数学，**不凭空猜公式**，待规格补全。
+- **复算**：`gpuCheck` → `2d.blend.blackMask`/`2d.blend.dstAlphaMask`；`2d.multiply.background` 期望由 0 改 dst
+  （旧期望编码了「bg/fg 同批被乘成 0」的 bug，修复后 bg 独立 NORMAL 批保留底色）。
 
-#### DA-1130-08 ImageDrawDitherBlur / TextDraw / Draw2DAlphaDirection 空壳（功能缺口，未修）
+#### DA-1130-08 Draw2DAlphaDirection 空壳修复 + 抖动模糊报告纠正
 
-- **判定：仍成立（功能缺口）**　**锚点**：`src/graphics/_Vulkan/vkDraw2d.cpp`（`ImageDrawDitherBlur` 仅转调 `ImageDraw`、
-  `TextDraw`/`Draw2DAlphaDirectionSet/Get` stub）。
-- 头文件宣传的抖动模糊/毛玻璃未实现；文本实际走 `cTEXT_ART`/`GN_RunTextOut`。需实现或标注降级。
+- **判定：已修复（2026-11-30）＋ 原报告纠正**　**锚点**：`src/graphics/_Vulkan/vkDraw2d.cpp`
+  （`Draw2DAlphaDirectionSet/Get`、`ImageDraw` 渐变分支）、`src/graphics/GN_2D.cpp:624`（公共抖动模糊）。
+- **纠正**：原报告称「ImageDrawDitherBlur 空壳」**有误**——公共 API `GNg::ImageDrawDitherBlur`（GN_2D.cpp:624）
+  早已实现旋转抖动叠加（中心 + count 个环形抖动副本，alpha/3），且被 UI 使用（`GN_UiPopDlg.cpp:48` 毛玻璃背景）。
+  `vkDraw2d.cpp` 里那个 `ImageDrawDitherBlur(int blur)` 是**无调用者的死 stub**（与公共 API 不同签名）；`TextDraw` 亦无调用者
+  （文本实际走 `cTEXT_ART`/`GN_RunTextOut`）。二者保留不动（ABI），仅登记为死代码。
+- **真实缺口已修**：`Draw2DAlphaDirectionSet/Get` 被 `GN_RunRec.cpp:878`/`uiPalette.inc:391` 使用但 Vulkan 忽略 →
+  纯色绘制的方向性 alpha 渐变（颜色选择器透明条、运行指示器淡入）画成纯色。修复：状态存入 `s2DRes.alphaDirection`，
+  `ImageDraw` 对 img=null + 方向标记用 `ImageDraw4P` 逐顶点 alpha 渐变（方向指透明起始边）。
+- **复算**：`gpuCheck` → `2d.alphaGradient.left/right`（左 alpha≈0、右≈1，颜色恒定）、`2d.ditherBlur`（公共抖动模糊渲染守卫）。
 
 ## 6. 相关台账
 

@@ -115,6 +115,63 @@ void RunVbufGrowCheck() {
     CheckPixel("2d.vbufGrow", p, 0x80 / 255.0f, 0.0f, 0.0f, 1.0f);
 }
 
+// DA-1130-08：纯色方向性 alpha 渐变。eNEAR_LEFT ⇒ 左透明→右不透明（NULL 混合直写 src）。
+void RunAlphaGradientCheck() {
+    const uint32_t width = Extent().width, height = Extent().height;
+    if(!GNg::GN_VkBeginFrame()) { ReportFail("2d.alphaGradient", "BeginFrame failed"); return; }
+    GNg::ImageDraw(0, 0, 0, (int)width, (int)height, 0xFF000000u, 0, 0, 0, 0, 0, 0); // 黑底
+    GNg::Draw2DAlphaDirectionSet(1); // eNEAR_LEFT
+    const int x = (int)width / 4, y = (int)height / 4, w = (int)width / 2, h = (int)height / 2;
+    GNg::ImageDraw(0, x, y, w, h, 0xFF800000u, 0, 0, 0, 0, 0, 0); // 红，alpha 左0→右1
+    GNg::Draw2DAlphaDirectionSet(0);
+    GNg::GN_VkEndFrame();
+    vkQueueWaitIdle(Queue());
+    std::vector<uint8_t> pixels;
+    if(!ReadSwapchain(0, 0, (int)width, (int)height, pixels)) { ReportFail("2d.alphaGradient", "readback failed"); return; }
+    const sFLOAT_PIXEL pl = SampleSwapchain(pixels, (int)width, x + 2, y + h / 2);
+    const sFLOAT_PIXEL pr = SampleSwapchain(pixels, (int)width, x + w - 3, y + h / 2);
+    CheckPixel("2d.alphaGradient.left", pl, 0x80 / 255.0f, 0.0f, 0.0f, 0.0f);
+    CheckPixel("2d.alphaGradient.right", pr, 0x80 / 255.0f, 0.0f, 0.0f, 1.0f);
+}
+
+// DA-1130-07：BLACK_MASK = dst×(1-srcA)；DST_ALPHA_MASK = src×dstA。
+void RunBlendModeChecks() {
+    const uint32_t width = Extent().width, height = Extent().height;
+    // BLACK_MASK：蓝底(0,0,0.5,1) 上画红 srcA=0.5 ⇒ (0,0,0.25,0.5)
+    if(!GNg::GN_VkBeginFrame()) { ReportFail("2d.blend.blackMask", "BeginFrame failed"); return; }
+    GNg::ImageDraw(0, 0, 0, (int)width, (int)height, 0xFF000080u, 0, 0, 0, 0, 0, 0);
+    GNg::ImageDraw(0, (int)width / 4, (int)height / 4, (int)width / 2, (int)height / 2, 0x80800000u, 0, 5, 0, 0, 0, 0);
+    GNg::GN_VkEndFrame();
+    vkQueueWaitIdle(Queue());
+    std::vector<uint8_t> px;
+    if(!ReadSwapchain(0, 0, (int)width, (int)height, px)) { ReportFail("2d.blend.blackMask", "readback failed"); return; }
+    CheckPixel("2d.blend.blackMask", SampleSwapchain(px, (int)width, (int)width / 2, (int)height / 2), 0.0f, 0.0f, 0.25f, 0.5f);
+
+    // DST_ALPHA_MASK：底 alpha=0.5 上画红 srcA=1 ⇒ src×dstA=(0.25,0,0,0.5)
+    if(!GNg::GN_VkBeginFrame()) { ReportFail("2d.blend.dstAlphaMask", "BeginFrame failed"); return; }
+    GNg::ImageDraw(0, 0, 0, (int)width, (int)height, 0x80000080u, 0, 0, 0, 0, 0, 0); // 蓝 alpha0.5
+    GNg::ImageDraw(0, (int)width / 4, (int)height / 4, (int)width / 2, (int)height / 2, 0xFF800000u, 0, 14, 0, 0, 0, 0);
+    GNg::GN_VkEndFrame();
+    vkQueueWaitIdle(Queue());
+    if(!ReadSwapchain(0, 0, (int)width, (int)height, px)) { ReportFail("2d.blend.dstAlphaMask", "readback failed"); return; }
+    CheckPixel("2d.blend.dstAlphaMask", SampleSwapchain(px, (int)width, (int)width / 2, (int)height / 2), 0.25f, 0.0f, 0.0f, 0.5f);
+}
+
+// DA-1130-08：公共 ImageDrawDitherBlur（GN_2D.cpp 旋转抖动叠加）渲染守卫——中心非背景。
+void RunDitherBlurCheck() {
+    const uint32_t width = Extent().width, height = Extent().height;
+    if(!GNg::GN_VkBeginFrame()) { ReportFail("2d.ditherBlur", "BeginFrame failed"); return; }
+    GNg::ImageDraw(0, 0, 0, (int)width, (int)height, 0xFF000000u, 0, 0, 0, 0, 0, 0); // 黑底
+    GNg::ImageDrawDitherBlur(0, (int)width / 2 - 30, (int)height / 2 - 30, 60, 60, 0xFF800000u, 0, 2, 8, 0.05f);
+    GNg::GN_VkEndFrame();
+    vkQueueWaitIdle(Queue());
+    std::vector<uint8_t> px;
+    if(!ReadSwapchain(0, 0, (int)width, (int)height, px)) { ReportFail("2d.ditherBlur", "readback failed"); return; }
+    const sFLOAT_PIXEL p = SampleSwapchain(px, (int)width, (int)width / 2, (int)height / 2);
+    if(p.r > 0.1f) ReportPass("2d.ditherBlur", "center red present (multi-pass jitter rendered)");
+    else ReportFail("2d.ditherBlur", "center not drawn");
+}
+
 } // namespace
 
 void Run2DChecks() {
@@ -132,13 +189,17 @@ void Run2DChecks() {
     RunBlendCase("2d.alpha", 1, alpha * src, 0.0f, (1.0f - alpha) * dst, alpha, dst);
     // bright: 颜色 = src*alpha + dst，alpha 因子 ONE/ZERO
     RunBlendCase("2d.bright", 2, alpha * src, 0.0f, dst, alpha, dst);
-    // multiply: 颜色 = src*dst（红×蓝→0）
-    RunBlendCase("2d.multiply", 11, 0.0f, 0.0f, 0.0f, alpha, 0.0f);
+    // multiply: 颜色 = src*dst（红×蓝→0）。背景用 NORMAL 单独成批保留蓝 dst
+    // （DA-1130-05 修复前 bg/fg 同批被乘成 0，旧期望 0 编码了该 bug）。
+    RunBlendCase("2d.multiply", 11, 0.0f, 0.0f, 0.0f, alpha, dst);
     // null: 直接覆盖，不做混合
     RunBlendCase("2d.null", 0, src, 0.0f, 0.0f, alpha, dst);
 
     RunBatchManyCheck();
     RunVbufGrowCheck();
+    RunAlphaGradientCheck();
+    RunBlendModeChecks();
+    RunDitherBlurCheck();
 }
 
 } // namespace GpuCheck

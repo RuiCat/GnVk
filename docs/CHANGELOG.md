@@ -2,6 +2,22 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — 2D 混合模式补全 + 方向 alpha 渐变（DA-1130-07 部分 / 08）+ 报告纠正
+
+- **DA-1130-07（部分）**：补 `eBLEND_DST_ALPHA_MASK`(14, src×dstA，UI 毛玻璃蒙版在用) 与
+  `eBLEND_BLACK_MASK`(5, dst×(1-srcA)) 两条管线。配套修两处混合正确性 bug：
+  ① 批边界只在纹理切换记录、混合模式切换不产生边界 → 同纹理不同混合并入末批用错管线，
+  新增 `BatchSwitchPipeline`；② `lastBlendMode` 跨帧不重置而帧首绑 NORMAL → stale 跳过绑管线，帧首重置。
+  余 9 种 Photoshop 类原始公式不可考（仓库史自 Vulkan 迁移起），不凭空猜公式，待规格。
+- **DA-1130-08**：修 `Draw2DAlphaDirectionSet/Get`（被 GN_RunRec/uiPalette 使用但 Vulkan 忽略）——
+  纯色绘制方向性 alpha 渐变（颜色选择器透明条/运行指示器淡入），状态存 `s2DRes.alphaDirection`，
+  `ImageDraw` 对 img=null+方向用 `ImageDraw4P` 逐顶点渐变。
+- **报告纠正**：原 DA-1130-08 称「ImageDrawDitherBlur 空壳」**有误**——公共 API（GN_2D.cpp:624）
+  早已实现旋转抖动叠加并被 UI 使用；vkDraw2d 内 `ImageDrawDitherBlur(int)`/`TextDraw` 是无调用者死 stub（保留，ABI）。
+- **回归**：gpuCheck `2d.blend.blackMask/dstAlphaMask`、`2d.alphaGradient.left/right`、`2d.ditherBlur`；
+  `2d.multiply.background` 期望由 0 改 dst（旧期望编码了 bg/fg 同批被乘成 0 的 bug）。gpuCheck **167→172/0**。
+- **验收**：make ci 全绿（单测 1019/0、smoke 13/0、gpuCheck 172/0、lint-strict、warnings、doc-check）。
+
 ## 2026-11-30 — 2D 批处理/顶点缓冲修复（DA-1130-05/06）+ 功能缺口登记（07/08）
 
 2D 实现分析发现的两处与 DA-1130-01 同构的 🟠 隐患，已修复并加回归站点：

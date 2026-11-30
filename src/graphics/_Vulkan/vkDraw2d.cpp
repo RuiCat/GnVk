@@ -34,12 +34,14 @@ void ImageDraw(sIMAGE *img, int x, int y, int w, int h, unsigned int color, unsi
             case 11:
                 pipe = GN_Vk.pipelineMultiply;
                 break; // MODULATE: multiply
-            // Other modes fall back to normal blend (1)
+            case 14: pipe = GN_Vk.pipelineDstAlphaMask; break; // DST_ALPHA_MASK: src×dstA（DA-1130-07）
+            case 5: pipe = GN_Vk.pipelineBlackMask; break; // BLACK_MASK: dst×(1-srcA)（DA-1130-07）
+            // 其余 Photoshop 类模式（3/4/6/7/8/9/10/12/13）需原始公式/着色器数学，暂 fallback NORMAL。
             default: pipe = GN_Vk.pipeline; break;
         }
+        BatchSwitchPipeline(pipe); // DA-1130-05：管线切换产生批边界 + 更新 lastPipeline
         vkCmdBindPipeline(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
         GN_Vk.lastBlendMode = blendmode;
-        GN_Vk.lastPipeline = pipe; // DA-1130-05：批 flush 按批重绑此管线
     }
     float u0 = (u1 == 0 && v1 == 0 && u2 == 0 && v2 == 0) ? 0.0f : u1, v0 = (u1 == 0 && v1 == 0 && u2 == 0 && v2 == 0) ? 0.0f : v1;
     float ue = (u1 == 0 && v1 == 0 && u2 == 0 && v2 == 0) ? (img ? img->uRange : 1.0f) : u2, ve = (u1 == 0 && v1 == 0 && u2 == 0 && v2 == 0) ? (img ? img->vRange : 1.0f) : v2;
@@ -78,6 +80,28 @@ void ImageDraw(sIMAGE *img, int x, int y, int w, int h, unsigned int color, unsi
     float dw = w ? w : (img ? (float)img->width : 1.0f), dh = h ? h : (img ? (float)img->height : 1.0f);
     float r = ((color >> 16) & 0xff) / 255.0f, g = ((color >> 8) & 0xff) / 255.0f, b = (color & 0xff) / 255.0f, a = ((color >> 24) & 0xff) / 255.0f;
     float x2 = x + dw, y2 = y + dh;
+    // DA-1130-08：纯色（img=null）+ 方向标记 ⇒ 方向性 alpha 渐变（颜色选择器透明条/运行指示器淡入）。
+    // 方向指「透明起始边」：LEFT 左透明→右不透明，TOP 上透明→下不透明，余类推；NULL 均匀。
+    if(img == nullptr && GN_Vk.alphaDirection != 0) {
+        auto pack = [&](float al) -> unsigned int {
+            unsigned int A = (unsigned int)(al * 255.0f + 0.5f) & 0xffu;
+            unsigned int R = (unsigned int)(r * 255.0f + 0.5f) & 0xffu;
+            unsigned int G = (unsigned int)(g * 255.0f + 0.5f) & 0xffu;
+            unsigned int B = (unsigned int)(b * 255.0f + 0.5f) & 0xffu;
+            return (A << 24) | (R << 16) | (G << 8) | B;
+        };
+        const unsigned int full = pack(a), zero = pack(0.0f);
+        unsigned int c0 = full, c1 = full, c2 = full, c3 = full; // TL TR BR BL
+        switch(GN_Vk.alphaDirection) {
+            case 1: c0 = zero; c3 = zero; break; // eNEAR_LEFT
+            case 2: c1 = zero; c2 = zero; break; // eNEAR_RIGHT
+            case 3: c0 = zero; c1 = zero; break; // eNEAR_TOP
+            case 4: c2 = zero; c3 = zero; break; // eNEAR_BOTTOM
+            default: break;
+        }
+        ImageDraw4P(nullptr, x, y, (int)dw, (int)dh, c0, c1, c2, c3, blendmode);
+        return;
+    }
     VkVertex vv[6] = {{(float)x, (float)y, u0, v0, r, g, b, a}, {x2, (float)y, ue, v0, r, g, b, a}, {x2, y2, ue, ve, r, g, b, a}, {(float)x, (float)y, u0, v0, r, g, b, a}, {x2, y2, ue, ve, r, g, b, a}, {(float)x, y2, u0, ve, r, g, b, a}};
     if(!GrowVBufIfNeeded(6)) return;
     memcpy(GN_Vk.vbuf + GN_Vk.vcnt, vv, sizeof(vv));
@@ -211,10 +235,10 @@ void ImageDrawMP(sIMAGE *img, sDRAW_RANGE *ranges, int count,
 }
 
 void Draw2DAlphaDirectionSet(unsigned char dir) {
-    (void)dir;
+    GN_Vk.alphaDirection = dir; // DA-1130-08：纯色绘制方向性 alpha 渐变
 }
 unsigned char Draw2DAlphaDirectionGet() {
-    return 0;
+    return GN_Vk.alphaDirection;
 }
 
 // Alpha color key state（B7-2：收敛进 GN_Vk.s2DRes.alphaColorKey）

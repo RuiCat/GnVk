@@ -104,6 +104,7 @@ GN_VK_INTERNAL void writeShadowCascadeLightVP(uint32_t cascadeIndex, const float
 GN_VK_INTERNAL void releaseShadowCascadeUbo();
 
 GN_VK_INTERNAL void BatchSwitch(VkDescriptorSet ds);
+GN_VK_INTERNAL void BatchSwitchPipeline(VkPipeline pipe);
 // 交换链 present mode：GN_VSYNC=0 时优先 IMMEDIATE/MAILBOX，缺省 FIFO。
 GN_VK_INTERNAL VkPresentModeKHR ChoosePresentMode(VkPhysicalDevice physical, VkSurfaceKHR surface);
 // sIMAGE::DataFill 的持久上传缓存：Begin 返回映射写指针，End 提交并等待。

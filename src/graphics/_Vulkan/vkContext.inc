@@ -140,6 +140,9 @@ struct GN_VkContext {
         int pendingStagingCnt = 0;
         unsigned int alphaColorKey = 0; // B7-2：原 vkDraw2d.cpp s_alphaColorKey（SetAlphaColorKey 写入）
         unsigned short lastBlendMode = 1; // B7-5：原 vkDraw2d.cpp ImageDraw 内 static（混排管线缓存）
+        unsigned char alphaDirection = 0; // DA-1130-08：纯色绘制方向性 alpha 渐变（GNu::eNEAR_TYPE）
+        VkPipeline pipelineDstAlphaMask = VK_NULL_HANDLE; // DA-1130-07：eBLEND_DST_ALPHA_MASK（src×dstA）
+        VkPipeline pipelineBlackMask = VK_NULL_HANDLE;    // DA-1130-07：eBLEND_BLACK_MASK（dst×(1-srcA)）
     };
 
     // ── sForwardRes：3D 前向：MSAA/深度、3D 管线与 UBO、PBR（含透明变体）、阴影 CSM、3D 动态顶点索引

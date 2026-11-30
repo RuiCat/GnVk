@@ -354,7 +354,22 @@ void GN_VkInit(GLFWwindow *window, int w, int h) {
     desc2D.aBlend = GN3d::eBLEND_NONE;
     GN_Vk.pipelineNull = GN_Vk.aPipelineCache.GetOrCreate(desc2D);
 
-    if(!GN_Vk.pipeline || !GN_Vk.pipelineBright || !GN_Vk.pipelineMultiply || !GN_Vk.pipelineNull) {
+    // DA-1130-07：补两种因子可表达的混合模式（其余 Photoshop 类需原始公式/着色器数学，暂 fallback）。
+    desc2D.aCustomBlend = true;
+    desc2D.aBlendSrcColor = VK_BLEND_FACTOR_DST_ALPHA; // eBLEND_DST_ALPHA_MASK：src×dstA（底色A为蒙版）
+    desc2D.aBlendDstColor = VK_BLEND_FACTOR_ZERO;
+    desc2D.aBlendSrcAlpha = VK_BLEND_FACTOR_DST_ALPHA;
+    desc2D.aBlendDstAlpha = VK_BLEND_FACTOR_ZERO;
+    GN_Vk.pipelineDstAlphaMask = GN_Vk.aPipelineCache.GetOrCreate(desc2D);
+
+    desc2D.aBlendSrcColor = VK_BLEND_FACTOR_ZERO; // eBLEND_BLACK_MASK：dst×(1-srcA)（黑色蒙版）
+    desc2D.aBlendDstColor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    desc2D.aBlendSrcAlpha = VK_BLEND_FACTOR_ZERO;
+    desc2D.aBlendDstAlpha = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    GN_Vk.pipelineBlackMask = GN_Vk.aPipelineCache.GetOrCreate(desc2D);
+
+    if(!GN_Vk.pipeline || !GN_Vk.pipelineBright || !GN_Vk.pipelineMultiply || !GN_Vk.pipelineNull ||
+       !GN_Vk.pipelineDstAlphaMask || !GN_Vk.pipelineBlackMask) {
         fprintf(stderr, "[GN_Vk] FATAL: 2D 管线创建失败: %s\n", GN_Vk.aPipelineCache.GetLastError());
         return;
     }

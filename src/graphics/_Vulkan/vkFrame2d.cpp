@@ -40,6 +40,18 @@ void BatchSwitch(VkDescriptorSet ds) {
     GN_Vk.lastDS = ds;
 }
 
+// DA-1130-05：混合管线切换也须产生批边界（同纹理不同混合模式不能并入同一批，
+// 否则 flush 按末批管线绘制会让先画的混合模式失效）。
+void BatchSwitchPipeline(VkPipeline pipe) {
+    if(pipe == GN_Vk.lastPipeline) return;
+    if(GN_Vk.vcnt > 0) {
+        GN_Vk.s2DDyn.batchEnd.push_back(GN_Vk.vcnt);
+        GN_Vk.s2DDyn.batchDS.push_back(GN_Vk.lastDS);
+        GN_Vk.s2DDyn.batchPipe.push_back(GN_Vk.lastPipeline);
+    }
+    GN_Vk.lastPipeline = pipe;
+}
+
 // Flush current batch and apply new scissor if it changed
 void FlushBatchIfScissorDirty() {
     if(!GN_Vk.scissorDirty) return;
@@ -193,6 +205,7 @@ bool GN_VkBeginFrame() {
     vkValidationBeginLabel(GN_Vk.commandBuffers[GN_Vk.currentFrame], "frame-2D");
     vkCmdBindPipeline(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipeline);
     GN_Vk.lastPipeline = GN_Vk.pipeline;
+    GN_Vk.lastBlendMode = 1; // DA-1130-05：与帧首绑定的 NORMAL 管线同步，防跨帧 stale 跳过绑管线
     // 初始化动态 scissor 为全视口
     {
         VkRect2D fs;
@@ -268,6 +281,7 @@ void GN_VkBegin2DPass() {
     GN_Vk.inRenderPass = true;
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipeline);
     GN_Vk.lastPipeline = GN_Vk.pipeline;
+    GN_Vk.lastBlendMode = 1; // DA-1130-05：与绑定的 NORMAL 管线同步
     VkRect2D fullScreen = {{0, 0}, GN_Vk.swapchainExtent};
     vkCmdSetScissor(commandBuffer, 0, 1, &fullScreen);
 }
