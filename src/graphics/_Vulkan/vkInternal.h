@@ -222,6 +222,7 @@ GN_VK_INTERNAL bool recreateClothDrawPipeline();
 GN_VK_INTERNAL bool recreateDecalPipeline();
 GN_VK_INTERNAL bool recreatePrecipitationPipeline();
 GN_VK_INTERNAL bool recreateSkinnedCanonicalPipeline(); // P6：canonical 蒙皮固定视口
+GN_VK_INTERNAL bool recreateLayerPbrPipeline(); // D3：canonical PBR 固定视口（窗口 resize）
 
 // ── G-Buffer 附件契约（冻结）──
 // 索引 = gn3d_gbuffer.frag 的 MRT location，也等于延迟着色器 binding - 1

@@ -15,6 +15,13 @@
 namespace GN3d {
 struct sMATERIAL; // 前向声明 (定义在 GN_3Dmaterial.h)
 
+// 着色模型：PBR（默认）或 NonToon P1 移植（assets/shaders/gn3d_nontoon.frag）。
+enum eSHADING_MODEL { eSHADING_PBR = 0, eSHADING_NONTOON = 1 };
+void SetShadingModel(eSHADING_MODEL model);
+eSHADING_MODEL GetShadingModel();
+// NonToon 调试开关（推翻条件截图用）：forceDeep>0.5 强制 ramp deep 档；specOff>0.5 关高光。
+void SetNonToonDebug(float forceDeep, float specOff);
+
 // ═══════════════════════════════════════════════════════════
 //  sMESH — 单一网格 (一个材质对应一个网格)
 // ═══════════════════════════════════════════════════════════
@@ -50,6 +57,9 @@ struct sMESH {
     float aBoundRadius; // 局部包围球半径（0 = 未计算）
     // 网格级显隐（换装/调试）：false 时三个绘制入口都直接跳过本网格。
     bool aVisible;
+    // NonToon 逐网格覆盖（应用按资产元数据设置；-1 = 引擎按网格名推断）。
+    int aNonToonRow;       // ramp 行：0 皮肤 / 1 布料 / 2 头发 / 3 通用
+    float aOutlineWidthPx; // 描边屏幕像素宽：0 = 不描边，>0 = 自定义
 
 #ifdef GN_USING_3D
     VkBuffer aVertexBuffer;
@@ -136,6 +146,8 @@ class cMODEL {
     // 透明排序绘制：先 OPAQUE/MASK（原顺序），再 BLEND 按网格世界 AABB 中心到相机
     // 由远到近逐个绘制（仅网格级排序，非逐三角形）。
     void DrawPBRSorted(const GNg::sVEC3 &cameraPos) const;
+    // NonToon：所有主体画完后统一画描边外扩壳（逐网格画会把壳露在后续网格后面）。
+    void DrawNonToonOutlines() const;
     // P10：按每个网格的选级结果绘制；levels 可空（空 = 全部 LOD0，等价 DrawPBR）。
     void DrawPBRWithLod(const uint32_t *levels, uint32_t levelCount) const;
 

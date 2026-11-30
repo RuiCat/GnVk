@@ -267,6 +267,9 @@ void GN_VkResize(int w, int h) {
     if(!recreateSkinnedCanonicalPipeline()) {
         fprintf(stderr, "[GN_Vk] 警告: resize 后 canonical 蒙皮管线未重建（沿用旧管线）\n");
     }
+    if(!recreateLayerPbrPipeline()) {
+        fprintf(stderr, "[GN_Vk] 警告: resize 后 canonical PBR 管线未重建（沿用旧管线）\n");
+    }
 #endif
 }
 

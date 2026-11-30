@@ -21,6 +21,38 @@ namespace GN3d {
 
 using namespace GNg;
 
+namespace {
+eSHADING_MODEL gShadingModel = eSHADING_PBR;
+float gNonToonForceDeep = 0.0f; // 调试：强制 ramp deep 档
+float gNonToonSpecOff = 0.0f;   // 调试：关高光
+}
+
+void SetShadingModel(eSHADING_MODEL model) { gShadingModel = model; }
+eSHADING_MODEL GetShadingModel() { return gShadingModel; }
+void SetNonToonDebug(float forceDeep, float specOff) {
+    gNonToonForceDeep = forceDeep;
+    gNonToonSpecOff = specOff;
+}
+
+// NonToon ramp 行号：0 皮肤 / 1 布料 / 2 头发 / 3 通用（按网格名小写子串判断）。
+int nonToonRampRowForName(const char *name) {
+    if(name == 0 || name[0] == 0) return 3;
+    char lower[128];
+    size_t n = 0;
+    for(; name[n] != 0 && n < sizeof(lower) - 1; ++n)
+        lower[n] = (char)std::tolower((unsigned char)name[n]);
+    lower[n] = 0;
+    if(std::strstr(lower, "hair") != 0) return 2;
+    if(std::strstr(lower, "skin") != 0 || std::strstr(lower, "body") != 0 ||
+       std::strstr(lower, "face") != 0) return 0;
+    if(std::strstr(lower, "cloth") != 0 || std::strstr(lower, "clo_") != 0 ||
+       std::strstr(lower, "top") != 0 || std::strstr(lower, "bottom") != 0 ||
+       std::strstr(lower, "sukart") != 0 || std::strstr(lower, "zubon") != 0 ||
+       std::strstr(lower, "uwagi") != 0 || std::strstr(lower, "shatu") != 0 ||
+       std::strstr(lower, "skirt") != 0) return 1;
+    return 3;
+}
+
 // ═══════════════════════════════════════════════════════════
 //  sMESH_LOD 实现（P10：烘焙级的 CPU 数据，PBR 路径每次绘制动态上传）
 // ═══════════════════════════════════════════════════════════
@@ -57,6 +89,8 @@ sMESH::sMESH() : aVertices(0), aIndices(0), aVertexCount(0), aIndexCount(0),
     aMaterial = 0;
     aAlbedoTex = nullptr;
     aNormalTex = nullptr;
+    aNonToonRow = -1;
+    aOutlineWidthPx = -1.0f;
 }
 
 sMESH::~sMESH() {
@@ -192,8 +226,39 @@ void sMESH::DrawPBRLevel(const sMAT44 *modelMatrix, uint32_t level, bool forceBl
     mat.aEmissive[1] = emissiveG;
     mat.aEmissive[2] = emissiveB;
     mat.aEmissive[3] = emissiveIntensity;
-    GNg::GN_VkLayerDrawPBRPass(*modelMatrix, mat, albTex, nrmTex, blend, vertices, vertexCount,
-                               indices, indexCount);
+    if(gShadingModel == eSHADING_NONTOON) {
+        // 逐材质类别参数（行=0 皮肤/1 布料/2 头发/3 通用，与 ramp 纹理行同源）：
+        // 皮肤 shadeRange 放宽——脸部 NdotL 集中在高档，窄范围让整脸落在受光档而发平；
+        // 布料高光压低——纯色材质无法线细节，宽高光呈塑料感；头发留少量光泽。
+        const int row = (aNonToonRow >= 0 && aNonToonRow <= 3) ? aNonToonRow
+                                                             : nonToonRampRowForName(aName);
+        static const float kShadeRange[4][2] = {
+            {0.45f, 0.95f}, {0.15f, 0.75f}, {0.20f, 0.80f}, {0.15f, 0.75f}};
+        static const float kSpecStrength[4] = {0.05f, 0.04f, 0.12f, 0.10f};
+        mat.aCustom[0][0] = kShadeRange[row][0]; mat.aCustom[0][1] = kShadeRange[row][1];
+        mat.aCustom[0][2] = 0.55f; mat.aCustom[0][3] = 0.95f;
+        mat.aCustom[1][0] = 0.55f; mat.aCustom[1][1] = 0.60f; mat.aCustom[1][2] = 0.75f;
+        mat.aCustom[1][3] = 0.0f;
+        mat.aCustom[2][0] = 0.60f; mat.aCustom[2][1] = 0.64f; mat.aCustom[2][2] = 0.78f;
+        mat.aCustom[2][3] = 1.5f;
+        mat.aCustom[3][0] = 1.0f; mat.aCustom[3][1] = 1.0f; mat.aCustom[3][2] = 1.0f;
+        mat.aCustom[3][3] = kSpecStrength[row];
+        // 描边颜色（宽度在 DrawNonToonOutlines 按网格设屏幕像素值）。
+        mat.aCustom[4][1] = 0.05f; mat.aCustom[4][2] = 0.05f; mat.aCustom[4][3] = 0.055f;
+        // P2-lite：3 段 Gradient（深影 / 影 / 受光），供 gn3d_nontoon.frag 的 ramp 插值。
+        mat.aCustom[5][0] = 0.42f; mat.aCustom[5][1] = 0.40f; mat.aCustom[5][2] = 0.52f;
+        mat.aCustom[6][0] = 0.60f; mat.aCustom[6][1] = 0.64f; mat.aCustom[6][2] = 0.78f;
+        mat.aCustom[7][0] = 1.0f; mat.aCustom[7][1] = 1.0f; mat.aCustom[7][2] = 1.0f;
+        mat.aCustom[8][0] = (float)row;
+        // 调试开关（SetNonToonDebug）：强制 deep 档 / 关高光，推翻条件截图用。
+        mat.aCustom[11][0] = gNonToonForceDeep;
+        mat.aCustom[11][1] = gNonToonSpecOff;
+        GNg::GN_VkLayerDrawNonToonPass(*modelMatrix, mat, albTex, nrmTex, blend, vertices,
+                                       vertexCount, indices, indexCount);
+    } else {
+        GNg::GN_VkLayerDrawPBRPass(*modelMatrix, mat, albTex, nrmTex, blend, vertices, vertexCount,
+                                   indices, indexCount);
+    }
 #else
     (void)modelMatrix;
     (void)level;
@@ -300,6 +365,35 @@ void cMODEL::Draw() const {
 }
 
 void cMODEL::DrawPBR() const { DrawPBRWithLod(0, 0); }
+
+// NonToon 描边：在全部主体画完之后统一画外扩壳，其它网格的深度能挡住壳的内部，只留轮廓。
+void cMODEL::DrawNonToonOutlines() const {
+#ifdef GN_USING_3D
+    if(!aVisible || !aMeshes) return;
+    for(uint32_t i = 0; i < aMeshCount; ++i) {
+        const sMESH &mesh = aMeshes[i];
+        if(!mesh.aVisible || mesh.aVertexCount == 0) continue;
+        if(mesh.aMaterial != 0 && mesh.aMaterial->aAlphaMode == eALPHA_BLEND) continue;
+        GN3d::sMATERIAL_UBO mat;
+        std::memset(&mat, 0, sizeof(mat));
+        // 屏幕空间像素宽度：皮肤 1.5px、布料 2.5px、通用 2px；头发不描边（0）。
+        // 反壳法在细弯曲几何（发束）上会把壳投到自身/邻束表面形成紫块，
+        // 宽度再小也盖不住束宽——头发层次交给 ramp 阴影，上游 NonToon 常见做法。
+        static const float kWidthPx[4] = {1.5f, 2.5f, 0.0f, 2.0f};
+        const int row = (mesh.aNonToonRow >= 0 && mesh.aNonToonRow <= 3)
+                            ? mesh.aNonToonRow : nonToonRampRowForName(mesh.aName);
+        const float widthPx = mesh.aOutlineWidthPx >= 0.0f ? mesh.aOutlineWidthPx : kWidthPx[row];
+        if(widthPx <= 0.0f) continue;
+        mat.aCustom[4][0] = widthPx;
+        // 中性近黑线稿色：旧深紫 (0.10,0.08,0.10) 与头发/布料阴影混成一片。
+        mat.aCustom[4][1] = 0.05f;
+        mat.aCustom[4][2] = 0.05f;
+        mat.aCustom[4][3] = 0.055f;
+        GNg::GN_VkLayerDrawOutlinePass(aTransform, mat, mesh.aVertices, mesh.aVertexCount,
+                                       mesh.aIndices, mesh.aIndexCount);
+    }
+#endif
+}
 
 void cMODEL::DrawPBRWithLod(const uint32_t *levels, uint32_t levelCount) const {
     if(!aVisible || !aMeshes) return;

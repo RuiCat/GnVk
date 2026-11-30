@@ -7,6 +7,7 @@
 #include "imoSceneActions.h"
 
 #include <cmath>
+#include <cstdlib>
 
 namespace imoScene {
 
@@ -52,7 +53,20 @@ void cameraInit(const GNg::sVEC3 &focus, float height) {
 }
 
 void cameraReset() {
-    gCamera.SetOrbit(gInitialFocus, gInitialHeight * DEFAULT_DISTANCE_FACTOR, 0.0f, DEFAULT_PITCH);
+    // 截图取景开关：IMO_SCENE_CAM_FACE=1 对准脸部近景；IMO_SCENE_CAM_DIST=<倍率> 缩放距离。
+    GNg::sVEC3 focus = gInitialFocus;
+    float distanceFactor = DEFAULT_DISTANCE_FACTOR;
+    const char *faceEnv = std::getenv("IMO_SCENE_CAM_FACE");
+    if (faceEnv != 0 && faceEnv[0] == '1') {
+        focus.y = gInitialHeight * 0.82f;
+        distanceFactor = 0.55f;
+    }
+    const char *distEnv = std::getenv("IMO_SCENE_CAM_DIST");
+    if (distEnv != 0) {
+        const float scale = static_cast<float>(std::atof(distEnv));
+        if (scale > 0.05f) distanceFactor *= scale;
+    }
+    gCamera.SetOrbit(focus, gInitialHeight * distanceFactor, 0.0f, DEFAULT_PITCH);
     gLastMouseValid = false;
     gLastPanValid = false;
 }

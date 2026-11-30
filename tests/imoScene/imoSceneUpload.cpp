@@ -5,6 +5,7 @@
 
 #include "imoSceneUpload.h"
 
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -27,6 +28,32 @@ VkSamplerAddressMode wrapModeFromGl(int32_t wrap) {
         return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
     }
     return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+}
+
+// NonToon 逐网格策略：VRM 材质名比网格名可靠（发束网格可能叫 Mesh_Body.*）。
+// 头发/眼睛/眉毛/眼线是细弯曲面，反壳描边会投到自身表面成紫块 → 宽度 0；
+// ramp 行也按材质定（头发用头发 ramp，皮肤/脸用皮肤 ramp，Clo_ 用布料 ramp）。
+void applyNonToonPolicy(GN3d::sMESH &mesh, const sMaterialData &material) {
+    char lower[128];
+    size_t n = 0;
+    const char *name = material.aName.c_str();
+    for (; name[n] != 0 && n < sizeof(lower) - 1; ++n)
+        lower[n] = static_cast<char>(std::tolower(static_cast<unsigned char>(name[n])));
+    lower[n] = 0;
+    if (std::strstr(lower, "hair") != 0) {
+        mesh.aNonToonRow = 2;
+        mesh.aOutlineWidthPx = 0.0f;
+    } else if (std::strstr(lower, "eye") != 0 || std::strstr(lower, "brow") != 0 ||
+               std::strstr(lower, "eyeline") != 0) {
+        mesh.aNonToonRow = 0;
+        mesh.aOutlineWidthPx = 0.0f;
+    } else if (std::strstr(lower, "clo_") != 0 && std::strstr(lower, "face") != 0) {
+        mesh.aOutlineWidthPx = 0.0f; // 脸部贴片（腮红等）不描边
+    } else if (std::strstr(lower, "skin") != 0 || std::strstr(lower, "face") != 0) {
+        mesh.aNonToonRow = 0;
+    } else if (std::strstr(lower, "clo_") != 0) {
+        mesh.aNonToonRow = 1;
+    }
 }
 
 // 贴图下标 → sIMAGE；越界/解码失败返回 nullptr（材质按无贴图处理）。
@@ -168,6 +195,9 @@ bool uploadSceneModel(const sModelData &data, sSceneModel &out, std::string &err
         material.aSpecular.y = 1.0f;
         material.aSpecular.z = 1.0f;
         fillMesh(out.aModel.aMeshes[index], meshData, &material);
+        if (source != 0) {
+            applyNonToonPolicy(out.aModel.aMeshes[index], *source);
+        }
     }
     out.aMin = data.aMin;
     out.aMax = data.aMax;

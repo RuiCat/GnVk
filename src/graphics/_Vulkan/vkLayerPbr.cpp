@@ -17,6 +17,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <cmath>
 #include <vector>
 #include <algorithm>
 
@@ -33,6 +34,13 @@ VkPipelineLayout s_pbrPipelineLayout = VK_NULL_HANDLE;
 VkPipeline s_pbrPipeline = VK_NULL_HANDLE;       // OPAQUE/MASK（不混合）
 VkPipeline s_pbrPipelineBlend = VK_NULL_HANDLE;  // BLEND（srcAlpha/oneMinusSrcAlpha）
 std::vector<uint32_t> s_vertSpv, s_fragSpv;
+// NonToon（lilxyzw, zlib）P1：顶点复用 s_vertSpv，仅片元不同。
+std::vector<uint32_t> s_nonToonFragSpv;
+VkPipeline s_nonToonPipeline = VK_NULL_HANDLE;
+VkPipeline s_nonToonPipelineBlend = VK_NULL_HANDLE;
+std::vector<uint32_t> s_outlineVertSpv, s_outlineFragSpv;
+VkPipeline s_outlinePipeline = VK_NULL_HANDLE; // 描边：CW 正面 + 深度写关
+sTEXTURE_GPU s_rampTexture; // NonToon 默认 ramp（64x4，行=材质类别）
 
 // B4/D0：引擎一帧多 mesh，材质 UBO+纹理用环形槽（每 draw 占一槽）。BeginFrame 已等上一帧
 // fence（单 inFlightFence），跨帧复用安全；帧首重置 cursor，帧内按需动态扩容（任意 draw 数）。
@@ -56,13 +64,14 @@ VkDeviceSize s_vertexCapacity = sizeof(VkVertex3D) * 4096u;
 VkDeviceSize s_indexCapacity = 4u * 16384u;
 std::vector<std::pair<VkBuffer, VkDeviceMemory>> s_retiredArena;
 
-GN3d::sPIPELINE_DESC makePbrPipelineDesc(bool blend) {
+GN3d::sPIPELINE_DESC makePipelineDesc(bool blend, const std::vector<uint32_t> &vertSpv,
+                                     const std::vector<uint32_t> &fragSpv) {
     GN3d::sPIPELINE_DESC desc;
     desc.aKind = GN3d::ePIPE_GRAPHICS;
-    desc.aVertSpv = s_vertSpv.data();
-    desc.aVertSize = s_vertSpv.size() * sizeof(uint32_t);
-    desc.aFragSpv = s_fragSpv.data();
-    desc.aFragSize = s_fragSpv.size() * sizeof(uint32_t);
+    desc.aVertSpv = vertSpv.data();
+    desc.aVertSize = vertSpv.size() * sizeof(uint32_t);
+    desc.aFragSpv = fragSpv.data();
+    desc.aFragSize = fragSpv.size() * sizeof(uint32_t);
     desc.aVertexLayout.Clear();
     desc.aVertexLayout.Add(0, 0, VK_FORMAT_R32G32B32_SFLOAT);  // pos
     desc.aVertexLayout.Add(1, 12, VK_FORMAT_R32G32B32_SFLOAT); // normal
@@ -146,7 +155,7 @@ bool createPbrLayouts() {
     if(vkCreateDescriptorSetLayout(GN_Vk.device, &si, nullptr, &s_sceneSetLayout) != VK_SUCCESS)
         return false;
     // set1：binding0 MaterialUBO + binding1 albedo + binding2 normal（fragment）。
-    VkDescriptorSetLayoutBinding mb[3] = {};
+    VkDescriptorSetLayoutBinding mb[5] = {};
     mb[0].binding = 0;
     mb[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     mb[0].descriptorCount = 1;
@@ -159,9 +168,17 @@ bool createPbrLayouts() {
     mb[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     mb[2].descriptorCount = 1;
     mb[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    mb[3].binding = 4; // NonToon 共享遮罩（默认白图；P2 先打通绑定）
+    mb[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    mb[3].descriptorCount = 1;
+    mb[3].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    mb[4].binding = 3; // NonToon ramp 纹理（64x4；行=皮肤/布料/头发/通用）
+    mb[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    mb[4].descriptorCount = 1;
+    mb[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     VkDescriptorSetLayoutCreateInfo mi{};
     mi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    mi.bindingCount = 3;
+    mi.bindingCount = 5;
     mi.pBindings = mb;
     if(vkCreateDescriptorSetLayout(GN_Vk.device, &mi, nullptr, &s_materialSetLayout) != VK_SUCCESS)
         return false;
@@ -393,12 +410,64 @@ bool ensurePbrReady() {
     if(GN_Vk.envPrefilteredView == VK_NULL_HANDLE || GN_Vk.brdfLutView == VK_NULL_HANDLE)
         GN_VkRebakeEnvironment();
     if(!createPbrLayouts()) { GN_VkLayerPbrShutdown(); return false; }
+    // NonToon 默认 ramp 纹理：64x4（行=皮肤/布料/头发/通用）；线性色→sRGB 编码写入。
+    if(s_rampTexture.aImage == VK_NULL_HANDLE) {
+        // 行=皮肤/布料/头发/通用。皮肤/头发用暖调阴影：冷紫 ramp 乘浅色 albedo 会发灰发紫，
+        // 暖调深影给出脸颊/下颌的明暗过渡（皮肤塑料感修正之一）。
+        static const float kRows[4][3][3] = {
+            {{0.74f, 0.55f, 0.50f}, {0.92f, 0.80f, 0.74f}, {1.0f, 1.0f, 1.0f}},
+            {{0.60f, 0.58f, 0.64f}, {0.80f, 0.78f, 0.84f}, {1.0f, 1.0f, 1.0f}},
+            {{0.60f, 0.55f, 0.52f}, {0.82f, 0.78f, 0.74f}, {1.0f, 1.0f, 1.0f}},
+            {{0.64f, 0.62f, 0.68f}, {0.84f, 0.84f, 0.88f}, {1.0f, 1.0f, 1.0f}},
+        };
+        unsigned char px[64u * 4u * 4u];
+        for(int row = 0; row < 4; ++row) {
+            for(int x = 0; x < 64; ++x) {
+                const float t = (float)x / 63.0f;
+                float c[3];
+                for(int ch = 0; ch < 3; ++ch) {
+                    const float a = kRows[row][0][ch], b = kRows[row][1][ch], d = kRows[row][2][ch];
+                    c[ch] = t < 0.5f ? a + (b - a) * t * 2.0f : b + (d - b) * (t - 0.5f) * 2.0f;
+                }
+                unsigned char *p = px + ((size_t)row * 64u + (size_t)x) * 4u;
+                for(int ch = 0; ch < 3; ++ch) {
+                    float v = c[ch] < 0.0f ? 0.0f : (c[ch] > 1.0f ? 1.0f : c[ch]);
+                    p[ch] = (unsigned char)(std::pow(v, 1.0f / 2.2f) * 255.0f + 0.5f);
+                }
+                p[3] = 255;
+            }
+        }
+        GN3d::sTEXTURE_SAMPLER samp;
+        if(!GN_VkCreateTextureRGBA8(px, 64, 4, samp, s_rampTexture))
+            std::fprintf(stderr, "[GN_VkLayerPbr] 警告: NonToon ramp 纹理创建失败，回退 UBO 梯度\n");
+    }
     s_vertSpv = LoadSPIRVFile("assets/shaders/gn3d_pbr_canonical.vert.spv");
     s_fragSpv = LoadSPIRVFile("assets/shaders/gn3d_pbr_canonical.frag.spv");
     if(s_vertSpv.empty() || s_fragSpv.empty()) { GN_VkLayerPbrShutdown(); return false; }
-    s_pbrPipeline = GN_Vk.aPipelineCache.GetOrCreate(makePbrPipelineDesc(false));
-    s_pbrPipelineBlend = GN_Vk.aPipelineCache.GetOrCreate(makePbrPipelineDesc(true));
+    s_pbrPipeline = GN_Vk.aPipelineCache.GetOrCreate(makePipelineDesc(false, s_vertSpv, s_fragSpv));
+    s_pbrPipelineBlend = GN_Vk.aPipelineCache.GetOrCreate(makePipelineDesc(true, s_vertSpv, s_fragSpv));
     if(!s_pbrPipeline || !s_pbrPipelineBlend) { GN_VkLayerPbrShutdown(); return false; }
+    // NonToon P1（lilxyzw, zlib）：同一 set0/set1 契约，仅片元着色器不同；缺失时退回 PBR。
+    s_nonToonFragSpv = LoadSPIRVFile("assets/shaders/gn3d_nontoon.frag.spv");
+    if(!s_nonToonFragSpv.empty()) {
+        s_nonToonPipeline = GN_Vk.aPipelineCache.GetOrCreate(
+            makePipelineDesc(false, s_vertSpv, s_nonToonFragSpv));
+        s_nonToonPipelineBlend = GN_Vk.aPipelineCache.GetOrCreate(
+            makePipelineDesc(true, s_vertSpv, s_nonToonFragSpv));
+    }
+    // NonToon 描边：屏幕空间像素宽度外扩 + CW 正面（等效剔正面）+ 深度写关，全部主体画完后统一画。
+    s_outlineVertSpv = LoadSPIRVFile("assets/shaders/gn3d_nontoon_outline.vert.spv");
+    s_outlineFragSpv = LoadSPIRVFile("assets/shaders/gn3d_nontoon_outline.frag.spv");
+    if(!s_outlineVertSpv.empty() && !s_outlineFragSpv.empty()) {
+        GN3d::sPIPELINE_DESC od = makePipelineDesc(false, s_outlineVertSpv, s_outlineFragSpv);
+        od.aFrontFace = VK_FRONT_FACE_CLOCKWISE;
+        od.aDepthWrite = false;
+        // 深度偏移：壳与本体在凹处相交时让本体深度胜出，避免 z 冲突成块。
+        od.aDepthBiasEnable = true;
+        od.aDepthBiasConstant = 1.25f;
+        od.aDepthBiasSlope = 1.75f;
+        s_outlinePipeline = GN_Vk.aPipelineCache.GetOrCreate(od);
+    }
     if(!createPbrBuffers() || !createPbrSets()) { GN_VkLayerPbrShutdown(); return false; }
     s_ready = true;
     return true;
@@ -493,7 +562,34 @@ void GN_VkLayerPbrShutdown() {
     s_slotCursor = 0u;
     s_vertSpv.clear();
     s_fragSpv.clear();
+    if(s_rampTexture.aImage != VK_NULL_HANDLE) GN_VkDestroyTexture(s_rampTexture);
     s_ready = false;
+}
+
+// resize：canonical PBR 管线创建时把 viewport/scissor 固定成当时的 swapchainExtent
+// （makePbrPipelineDesc 里 aDynamicViewport=false）。窗口尺寸变了必须按新 extent 重新
+// GetOrCreate；否则 3D 场景只画在旧尺寸的左上角、其余留给天空（旧管线留缓存，按新键换）。
+bool recreateLayerPbrPipeline() {
+    if(!s_ready) return true; // 尚未惰性创建：首次绘制会按新 extent 建管线
+    s_pbrPipeline = GN_Vk.aPipelineCache.GetOrCreate(makePipelineDesc(false, s_vertSpv, s_fragSpv));
+    s_pbrPipelineBlend = GN_Vk.aPipelineCache.GetOrCreate(makePipelineDesc(true, s_vertSpv, s_fragSpv));
+    if(!s_nonToonFragSpv.empty()) {
+        s_nonToonPipeline = GN_Vk.aPipelineCache.GetOrCreate(
+            makePipelineDesc(false, s_vertSpv, s_nonToonFragSpv));
+        s_nonToonPipelineBlend = GN_Vk.aPipelineCache.GetOrCreate(
+            makePipelineDesc(true, s_vertSpv, s_nonToonFragSpv));
+    }
+    if(!s_outlineVertSpv.empty() && !s_outlineFragSpv.empty()) {
+        GN3d::sPIPELINE_DESC od = makePipelineDesc(false, s_outlineVertSpv, s_outlineFragSpv);
+        od.aFrontFace = VK_FRONT_FACE_CLOCKWISE;
+        od.aDepthWrite = false;
+        // 深度偏移：壳与本体在凹处相交时让本体深度胜出，避免 z 冲突成块。
+        od.aDepthBiasEnable = true;
+        od.aDepthBiasConstant = 1.25f;
+        od.aDepthBiasSlope = 1.75f;
+        s_outlinePipeline = GN_Vk.aPipelineCache.GetOrCreate(od);
+    }
+    return s_pbrPipeline != VK_NULL_HANDLE && s_pbrPipelineBlend != VK_NULL_HANDLE;
 }
 
 // 核心绘制：纹理以 view+sampler 传入（兼容 sTEXTURE_GPU 与引擎 sIMAGE）；blend 选管线。
@@ -504,7 +600,7 @@ static bool drawPbrCore(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3
                         const GN3d::sMATERIAL_UBO &material, VkImageView albedoView,
                         VkSampler albedoSamp, VkImageView normalView, VkSampler normalSamp,
                         const void *vertices, uint32_t vertexCount, const uint32_t *indices,
-                        uint32_t indexCount, bool blend) {
+                        uint32_t indexCount, bool blend, int passKind) {
     if(!GN_Vk.initialized || !GN_Vk.in3DPass) return false;
     if(!vertices || vertexCount == 0 || !lightUBO) return false;
     if(lightUBOSize < sizeof(GN3d::sLIGHT_UBO)) return false;
@@ -553,8 +649,13 @@ static bool drawPbrCore(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3
         return false;
     std::memcpy(mapped, lightUBO, sizeof(GN3d::sLIGHT_UBO));
     vkUnmapMemory(GN_Vk.device, s_lightMem);
+    GN3d::sMATERIAL_UBO matUpload = material;
+    matUpload.aCustom[9][0] = (s_rampTexture.aImage != VK_NULL_HANDLE) ? 1.0f : 0.0f; // ramp 纹理可用标志
+    // 描边屏幕空间宽度需要视口像素尺寸（gn3d_nontoon_outline.vert 的 aCustom[10].xy）。
+    matUpload.aCustom[10][0] = (float)GN_Vk.swapchainExtent.width;
+    matUpload.aCustom[10][1] = (float)GN_Vk.swapchainExtent.height;
     if(vkMapMemory(GN_Vk.device, s_materialMem[slot], 0, 256, 0, &mapped) != VK_SUCCESS) return false;
-    std::memcpy(mapped, &material, sizeof(material));
+    std::memcpy(mapped, &matUpload, sizeof(matUpload));
     vkUnmapMemory(GN_Vk.device, s_materialMem[slot]);
     if(vkMapMemory(GN_Vk.device, s_vertexMem, vtxOfs, vtxSize, 0, &mapped) != VK_SUCCESS) return false;
     std::memcpy(mapped, vertices, (size_t)vtxSize);
@@ -573,7 +674,15 @@ static bool drawPbrCore(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3
     nrmInfo.sampler = normalSamp;
     nrmInfo.imageView = normalView;
     nrmInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkWriteDescriptorSet tw[2] = {};
+    VkDescriptorImageInfo maskInfo{};
+    maskInfo.sampler = GN_Vk.defaultSampler;
+    maskInfo.imageView = GN_Vk.defaultImageView;
+    maskInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkDescriptorImageInfo rampInfo{};
+    rampInfo.sampler = s_rampTexture.aSampler ? s_rampTexture.aSampler : GN_Vk.defaultSampler;
+    rampInfo.imageView = s_rampTexture.aView ? s_rampTexture.aView : GN_Vk.defaultImageView;
+    rampInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet tw[4] = {};
     tw[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     tw[0].dstSet = s_materialSet[slot];
     tw[0].dstBinding = 1;
@@ -586,14 +695,30 @@ static bool drawPbrCore(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3
     tw[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     tw[1].descriptorCount = 1;
     tw[1].pImageInfo = &nrmInfo;
-    vkUpdateDescriptorSets(GN_Vk.device, 2, tw, 0, nullptr);
+    tw[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    tw[2].dstSet = s_materialSet[slot];
+    tw[2].dstBinding = 4;
+    tw[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    tw[2].descriptorCount = 1;
+    tw[2].pImageInfo = &maskInfo;
+    tw[3].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    tw[3].dstSet = s_materialSet[slot];
+    tw[3].dstBinding = 3;
+    tw[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    tw[3].descriptorCount = 1;
+    tw[3].pImageInfo = &rampInfo;
+    vkUpdateDescriptorSets(GN_Vk.device, 4, tw, 0, nullptr);
 
     VkCommandBuffer cb = GN_Vk.commandBuffers[GN_Vk.currentFrame];
     sPBR_PUSH push{};
     std::memcpy(push.aModel, model.m, 64);
     const VkDescriptorSet sets[2] = {s_sceneSet, s_materialSet[slot]};
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                      blend ? s_pbrPipelineBlend : s_pbrPipeline);
+    VkPipeline pipeline;
+    if(passKind == 2) pipeline = s_outlinePipeline;
+    else if(passKind == 1) pipeline = blend ? s_nonToonPipelineBlend : s_nonToonPipeline;
+    else pipeline = blend ? s_pbrPipelineBlend : s_pbrPipeline;
+    if(!pipeline) pipeline = blend ? s_pbrPipelineBlend : s_pbrPipeline; // NonToon 资源缺失时退回
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s_pbrPipelineLayout, 0, 2, sets, 0,
                             nullptr);
     vkCmdPushConstants(cb, s_pbrPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
@@ -665,7 +790,7 @@ bool GN_VkLayerDrawPBR(const sMAT44 &viewProj, const sMAT44 &model, const sVEC3 
     if(!albedoTex || !normalTex) return false;
     return drawPbrCore(viewProj, model, cameraPos, ambient, lightUBO, lightUBOSize, material,
                        albedoTex->aView, albedoTex->aSampler, normalTex->aView, normalTex->aSampler,
-                       vertices, vertexCount, indices, indexCount, false);
+                       vertices, vertexCount, indices, indexCount, false, 0);
 }
 
 // 引擎入口（B3）：收 sIMAGE（vkImageView/vkSampler），空纹理退引擎默认白图；blend 选混合管线。
@@ -681,15 +806,15 @@ bool GN_VkLayerDrawPBRImg(const sMAT44 &viewProj, const sMAT44 &model, const sVE
                                                            : GN_Vk.defaultImageView;
     VkSampler ns = (normalTex && normalTex->vkSampler) ? normalTex->vkSampler : GN_Vk.defaultSampler;
     return drawPbrCore(viewProj, model, cameraPos, ambient, lightUBO, lightUBOSize, material, av, as,
-                       nv, ns, vertices, vertexCount, indices, indexCount, blend);
+                       nv, ns, vertices, vertexCount, indices, indexCount, blend, 0);
 }
 
 // 引擎叶绘制入口（B2/B6）：复用当前 PBR pass 已写好的 scene/light UBO（uniformBuffer3D/
 // lightBuffer3D，host-visible），无需上层再传 viewProj/cameraPos/lightUBO。
-bool GN_VkLayerDrawPBRPass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &material,
-                           const sIMAGE *albedoTex, const sIMAGE *normalTex, bool blend,
-                           const void *vertices, uint32_t vertexCount, const uint32_t *indices,
-                           uint32_t indexCount) {
+static bool drawLayerPassCore(const sMAT44 &model, const GN3d::sMATERIAL_UBO &material,
+                              const sIMAGE *albedoTex, const sIMAGE *normalTex, bool blend,
+                              const void *vertices, uint32_t vertexCount, const uint32_t *indices,
+                              uint32_t indexCount, int passKind) {
     if(!GN_Vk.initialized || !GN_Vk.in3DPass) return false;
     if(!GN_Vk.uniformBuffer3D || !GN_Vk.lightBuffer3D) return false;
     VkSceneUBO scene{};
@@ -713,7 +838,33 @@ bool GN_VkLayerDrawPBRPass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &mater
                                                            : GN_Vk.defaultImageView;
     VkSampler ns = (normalTex && normalTex->vkSampler) ? normalTex->vkSampler : GN_Vk.defaultSampler;
     return drawPbrCore(vp, model, eye, scene.ambientLight, &light, sizeof(light), material, av, as,
-                       nv, ns, vertices, vertexCount, indices, indexCount, blend);
+                       nv, ns, vertices, vertexCount, indices, indexCount, blend, passKind);
+}
+
+// 两个入口共用同一份 set0/set1 绑定与材质槽；仅片元管线不同。
+bool GN_VkLayerDrawPBRPass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &material,
+                           const sIMAGE *albedoTex, const sIMAGE *normalTex, bool blend,
+                           const void *vertices, uint32_t vertexCount, const uint32_t *indices,
+                           uint32_t indexCount) {
+    return drawLayerPassCore(model, material, albedoTex, normalTex, blend, vertices, vertexCount,
+                             indices, indexCount, 0);
+}
+
+// NonToon P1（lilxyzw, zlib）：片元着色器 gn3d_nontoon.frag，其余契约与 PBR 相同。
+bool GN_VkLayerDrawNonToonPass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &material,
+                               const sIMAGE *albedoTex, const sIMAGE *normalTex, bool blend,
+                               const void *vertices, uint32_t vertexCount, const uint32_t *indices,
+                               uint32_t indexCount) {
+    return drawLayerPassCore(model, material, albedoTex, normalTex, blend, vertices, vertexCount,
+                             indices, indexCount, 1);
+}
+
+// NonToon 描边 pass（P2）：只画外扩背面，颜色/宽度走 aCustom[4]。
+bool GN_VkLayerDrawOutlinePass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &material,
+                               const void *vertices, uint32_t vertexCount, const uint32_t *indices,
+                               uint32_t indexCount) {
+    return drawLayerPassCore(model, material, nullptr, nullptr, false, vertices, vertexCount,
+                             indices, indexCount, 2);
 }
 
 } // namespace GNg

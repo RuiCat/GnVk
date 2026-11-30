@@ -52,6 +52,8 @@ imoScene::sShadowOptions gShadowOptions;
 GN3d::sAABB gCasterBox;      // 角色世界 AABB（阴影拟合用）
 bool gShadowsReady = false;
 bool gBlobShadowReady = false;
+bool gUseNonToon = false; // NonToon P1 开关：只对角色生效，房间始终 PBR
+bool gUseOutlines = true; // IMO_SCENE_OUTLINE=0 关描边（头发紫色归因的推翻条件截图）
 unsigned int gLastTick = 0;
 // 动画：骨骼 + 绑定顶点在 GPU 上传之后仍要保留，才能每帧重蒙皮写回 cMODEL 顶点。
 imoScene::sSkinRig gSkinRig;
@@ -445,12 +447,18 @@ GN_CALL void AppUnInit() {
 
 GN_CALL void AppDisplay2D(unsigned int nTime) {
     (void)nTime;
-    if (!gLoaded || gLight == 0 || ::GT_MainWindow == 0) {
+    if (!gLoaded || gLight == 0) {
         return;
     }
     int width = 0;
     int height = 0;
-    glfwGetFramebufferSize(::GT_MainWindow, &width, &height);
+    if (::GT_MainWindow != 0) {
+        glfwGetFramebufferSize(::GT_MainWindow, &width, &height);
+    } else {
+        // 无窗口离屏：取离屏目标尺寸（与交换链同源），headless 也能渲染供回读截图。
+        width = static_cast<int>(GNg::GN_Vk.swapchainExtent.width);
+        height = static_cast<int>(GNg::GN_Vk.swapchainExtent.height);
+    }
     if (width <= 0 || height <= 0) {
         return;
     }
@@ -504,12 +512,15 @@ GN_CALL void AppDisplay2D(unsigned int nTime) {
             drawGround();
         }
         if (gRoomLoaded) {
+            GN3d::SetShadingModel(GN3d::eSHADING_PBR); // 房间保持 PBR（NonToon 只作用于角色）
             gRoom.aModel.DrawPBRSorted(eye); // 房间先画（静态背景），角色再叠上去
         }
         if (gBlobShadowReady) {
             imoScene::blobShadowDraw(gBlobShadow, foot.x, foot.z); // 跟着角色走
         }
+        GN3d::SetShadingModel(gUseNonToon ? GN3d::eSHADING_NONTOON : GN3d::eSHADING_PBR);
         gScene.aModel.DrawPBRSorted(eye); // OPAQUE/MASK 先画，BLEND 按网格距离由远到近
+        if (gUseNonToon && gUseOutlines) gScene.aModel.DrawNonToonOutlines(); // 主体画完统一描边
     }
     if (firstFrame) {
         std::fprintf(stderr, "[imoScene] 首帧: 录制完成（此后卡住 = present/swapchain）\n");
@@ -541,6 +552,15 @@ const int inspectCode = runInspectIfRequested();
 if (inspectCode >= 0) {
     std::exit(inspectCode);
 }
+// NonToon P1 移植开关：IMO_SCENE_NONTOON=1 时只让角色走 NonToon（房间保持 PBR）。
+const char *nonToonEnv = std::getenv("IMO_SCENE_NONTOON");
+gUseNonToon = (nonToonEnv != 0 && nonToonEnv[0] == '1');
+const char *outlineEnv = std::getenv("IMO_SCENE_OUTLINE");
+gUseOutlines = !(outlineEnv != 0 && outlineEnv[0] == '0');
+// IMO_SCENE_NT_DEBUG=deep|spec0|deep+spec0：NonToon 推翻条件截图（强制 deep 档 / 关高光）。
+const char *ntDebugEnv = std::getenv("IMO_SCENE_NT_DEBUG");
+GN3d::SetNonToonDebug(ntDebugEnv != 0 && std::strstr(ntDebugEnv, "deep") != 0 ? 1.0f : 0.0f,
+                      ntDebugEnv != 0 && std::strstr(ntDebugEnv, "spec0") != 0 ? 1.0f : 0.0f);
 GN_InitLoadCallBackFunc(AppInit, AppUnInit);
 GN_InitLoopCallBackFunc(AppDisplay2D, AppDisplay3D, AppRun);
 // GN_HEADLESS_FRAMES=N：无窗口跑 N 帧后退出（CI/容器无显示环境的冒烟用；缺模型时不渲染但不崩）。

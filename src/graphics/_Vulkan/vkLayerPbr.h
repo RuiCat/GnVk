@@ -23,6 +23,16 @@ bool GN_VkLayerDrawPBRPass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &mater
                            const sIMAGE *albedoTex, const sIMAGE *normalTex, bool blend,
                            const void *vertices, uint32_t vertexCount, const uint32_t *indices,
                            uint32_t indexCount);
+// NonToon P1（lilxyzw, zlib）移植入口：同 set0/set1 契约，片元换 gn3d_nontoon.frag。
+// 材质参数走 sMATERIAL_UBO.custom[0..3]（约定见 assets/shaders/gn3d_nontoon.frag 头注释）。
+bool GN_VkLayerDrawNonToonPass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &material,
+                               const sIMAGE *albedoTex, const sIMAGE *normalTex, bool blend,
+                               const void *vertices, uint32_t vertexCount, const uint32_t *indices,
+                               uint32_t indexCount);
+// NonToon 描边 pass（P2）：外扩背面 + 深度写关，aCustom[4] = (width, r, g, b)。
+bool GN_VkLayerDrawOutlinePass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &material,
+                               const void *vertices, uint32_t vertexCount, const uint32_t *indices,
+                               uint32_t indexCount);
 void GN_VkLayerPbrShutdown();
 // D0：帧首调用，重置材质槽游标（BeginFrame 已等上一帧 fence，复用安全）。
 void GN_VkLayerPbrFrameReset();
