@@ -50,6 +50,7 @@ level_of_dir() {
 # 格式：<源文件>:<头文件名>  —— 每条都要写清原因，否则不许加。
 # 原因一览（按行）：
 #   GN_3Dmodel.h/.cpp:GN_Vk.h      渲染实体需要后端类型（B2 前既有）
+#   GN_3Dmodel.cpp:vkLayerPbr.h    DrawPBRLevel 分派 canonical PBR（D5 恒 canonical，与 GN_Vk.h 同一接缝）
 #   GN_EngineContext.cpp:GN_Vk.h   引擎门面按设计持有渲染上下文（B7-1）
 #   GN_EngineContext.cpp:GN_InputContext.h / GN_UiBrowserContext.h / GN_SoundContext.h
 #                                  引擎门面按设计持有全部子系统上下文指针（B7-4/B7-6；只取全局实例地址，不调 L5 逻辑）
@@ -59,6 +60,7 @@ level_of_dir() {
 KNOWN_VIOLATIONS='
 src/graphics/GN_3Dmodel.h:GN_Vk.h
 src/graphics/GN_3Dmodel.cpp:GN_Vk.h
+src/graphics/GN_3Dmodel.cpp:vkLayerPbr.h
 src/graphics/GN_EngineContext.cpp:GN_Vk.h
 src/graphics/GN_EngineContext.cpp:GN_InputContext.h
 src/graphics/GN_EngineContext.cpp:GN_UiBrowserContext.h

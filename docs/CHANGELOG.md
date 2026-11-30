@@ -2,6 +2,15 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — lint-strict 门禁修复（canonical PBR 接缝白名单登记）
+
+- `tests/lint/layers.sh`：`GN_3Dmodel.cpp → vkLayerPbr.h` 被 lint-strict 判白名单外越级
+  （include 自 Phase B `f2ff9e3` 引入，一直未登记）。与已白名单的 `GN_3Dmodel.cpp → GN_Vk.h`
+  同一接缝（L2 模型绘制分派 L3 canonical 后端），按规范登记 KNOWN_VIOLATIONS 并写明原因。
+- **验收**：`make ci` 全绿——单测 **1019/0**、smoke **13/0**（gpuCheck **164/0**，含
+  `path.engineCanonical.arenaOverflow`）、lint-strict 越级 **0**、warnings **216<500**、
+  doc-check/spv-check 绿；clothDemo **rc=0**（红 6279/绿 3300/橙 31631 px，动画恢复）。
+
 ## 2026-11-30 — DA-1130-02/03 修复（clothDemo 可见性 mask 计数 + CORNELL_HEADLESS 别名）
 
 - **DA-1130-02**（clothDemo 颜色分类对 canonical IBL 偏严）：可见性统计改按**几何 mask** 计数
