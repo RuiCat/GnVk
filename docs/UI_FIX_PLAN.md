@@ -6,8 +6,9 @@
 ## 0. 范围与诚实性声明
 
 UI 分析（见 CHANGELOG 2026-11-30「分析 2d UI 组件」）初列了 5 项「观察」。逐项核实后：
-**2 项是真实缺陷**（§1），**3 项是架构选择/by-design/理论边界，不算缺陷**（§2，澄清不修）。
-吸取 DA-1130-08 误判教训（曾把已实现的抖动模糊报成空壳），本规划每项都先核实代码行为再定性。
+**1 项是真实缺陷**（UI-A，§1，已修），**4 项非缺陷**（§2 澄清不修，含 UI-B 核实后纠正——
+`texture[]` 在 Vulkan 零引用、跳过合并本就正确）。吸取 DA-1130-08 误判教训（曾把已实现的抖动模糊报成空壳），
+本规划每项都先核实代码行为再定性。
 
 ## 1. 真实缺陷（可修）
 
@@ -19,17 +20,14 @@ UI 分析（见 CHANGELOG 2026-11-30「分析 2d UI 组件」）初列了 5 项�
   回归 `tests/unit/testLayout.cpp` 4 例（小文本回归 + 300 行/300 列/254~257 边界），`make asan` 无越界，单测 1023/0。
 - **中期（可选，未做）**：行数组动态化解除 256×256 限制（宏内数组需重构）。
 
-### UI-B · 文件浏览器图标 Vulkan 适配（DA-M3，🟡 Medium，部分阻塞）
+### UI-B · 文件浏览器图标 Vulkan 适配（DA-M3）—— 核实后非代码缺陷，不修
 
-- **锚点**：`src/ui/GN_UiFBrowser.cpp:593`（「Vulkan: 跳过 OpenGL 纹理合并(texture 数组未使用, 避免 heap corruption)」
-  `(void)_img;`）、`:1465`（`ad->icon.texture[_icon_ids[_i]]` 交换仍引用 texture[]）。
-- **机制**：默认图标图加载成功但**纹理合并被跳过** → `sIMAGE::texture[]` 未填充，而绘制路径仍按 texture[]
-  取子图 → 文件图标渲染缺失/错乱。跳过是为绕开原合并代码在 Vulkan 下的 heap corruption。
-- **修复**：查清原合并 heap corruption 根因，改用 Vulkan 纹理环集（`GN_Vk` 纹理集缓存）正确填充 texture[]，
-  恢复图标合并；不再 `(void)_img` 丢弃。
-- **阻塞**：视觉验收需 `assets/fileicon/` 资产 + 真机 GPU（仓库 `.gitignore` 掉资产）；
-  **代码路径可容器内修 + 单测**（纹理 ID 填充正确性），视觉留 Phase 2。
-- **量级**：中。
+- **核实结论（2026-11-30）**：`sIMAGE::texture[]` 是 OpenGL 遗留字段，**Vulkan 后端零引用**
+  （`rg '->texture[|.texture[' src/graphics/_Vulkan/*.cpp` → 0）。Vulkan 绘制走 `texnum`+texID 图集
+  （`vkDraw2d.cpp:52`）+ `vkImageView`，图标经此路径渲染、**不依赖 texture[]**。
+- 故 `GN_UiFBrowser.cpp:593` 跳过纹理合并是**正确的**（避免对废弃字段做 OpenGL 式合并致 heap corruption）。
+  原「图标因 texture[] 未合并而损坏」前提**不成立**（同 DA-1130-08 抖动模糊误判的教训：先核实再定性）。
+- **处置**：不改代码。仅缺 `assets/fileicon/` 资产做视觉验收（blocked，并入 Phase 2 真机/资产）。
 
 ## 2. 非缺陷（澄清，不修）
 
@@ -41,8 +39,8 @@ UI 分析（见 CHANGELOG 2026-11-30「分析 2d UI 组件」）初列了 5 项�
 
 ## 3. 执行顺序
 
-1. **UI-A 短期守卫**（容器可验，先做）：防栈破坏，ASan 单测。
-2. **UI-B 代码路径**（容器可修）：纹理合并 Vulkan 化 + 单测；视觉验收留真机/资产。
+1. **UI-A 短期守卫** ✅ 已修（2026-11-30）：饱和行计数防栈破坏，ASan 单测 4 例。
+2. **UI-B** 核实后非代码缺陷（texture[] Vulkan 零引用，跳过正确），不改代码；视觉验收留真机/资产。
 3. **UI-A 中期动态化**（可选）：解除 256 限制，按需。
 
 ## 4. 验收门禁

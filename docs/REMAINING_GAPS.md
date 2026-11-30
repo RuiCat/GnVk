@@ -45,7 +45,7 @@
 | B12 | 2D 混合模式补全（DA-1130-07） | ✅ 2026-11-30 补 DST_ALPHA_MASK(14)/BLACK_MASK(5) 两管线 + 修混合逐批正确性（BatchSwitchPipeline + lastBlendMode 帧首重置）；gpuCheck `2d.blend.*` | 余 9 种 Photoshop 类（柔光/反差/强光等）原始公式不可考，需规格或着色器数学，暂 fallback NORMAL | [部分完成] |
 | B13 | 2D 方向性 alpha 渐变（DA-1130-08） | ✅ 2026-11-30 修 Draw2DAlphaDirection（纯色绘制方向 alpha 渐变，UI 透明条/淡入）；gpuCheck `2d.alphaGradient.*`。纠正：公共 ImageDrawDitherBlur 早已实现并被 UI 使用（原报告误判空壳） | vkDraw2d 内 ImageDrawDitherBlur(int)/TextDraw 为无调用者死 stub（保留，ABI） | [已完成] |
 | B14 | ~~UI 排版 256 行/列栈缓冲溢出（DA-1130-09）~~ | ✅ 2026-11-30 修复：行计数改饱和类型 sROW_COUNTER（++/赋值饱和 255，杜绝 uint8 回绕致 jnums2[jnum-1] 下溢）；≤255 行逐位不变。testLayout 4 例 + make asan 无越界，单测 1023/0 | 中期动态化解除 256 限制可选（UI_FIX_PLAN） | [已完成] |
-| B15 | UI 文件浏览器图标 Vulkan 适配（DA-M3） | `GN_UiFBrowser.cpp:593` 跳过纹理合并（避免 heap corruption）→ texture[] 未填充，图标渲染缺失 | 代码路径可容器内修+单测；视觉需 fileicon 资产+真机。见 `UI_FIX_PLAN.md` UI-B | [部分阻塞] |
+| B15 | UI 文件浏览器图标（DA-M3） | 核实纠正（2026-11-30）：texture[] 是 OpenGL 遗留字段、Vulkan 零引用，绘制走 texnum+texID 图集；GN_UiFBrowser.cpp:593 跳过合并本就正确，非代码缺陷 | 仅缺 fileicon 资产做视觉验收（并入 Phase 2） | [非缺陷·需资产] |
 
 ## C. 场景 / 物理 / 角色
 

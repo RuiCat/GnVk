@@ -2,6 +2,16 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — DA-M3 核实纠正：文件浏览器图标非代码缺陷
+
+- **核实**：`sIMAGE::texture[]` 是 OpenGL 遗留字段，Vulkan 后端**零引用**
+  （`rg '->texture[|.texture[' src/graphics/_Vulkan/*.cpp` → 0）；绘制走 `texnum`+texID 图集
+  （`vkDraw2d.cpp:52`）+ `vkImageView`，图标不依赖 texture[]。
+- **结论**：`GN_UiFBrowser.cpp:593` 跳过纹理合并**本就正确**（避免对废弃字段做 OpenGL 式合并致 heap corruption）。
+  原 DA-M3「图标因 texture[] 未合并而损坏」前提不成立 → 重分类为 🟢 非代码缺陷，仅缺 fileicon 资产视觉验收。
+- 不改代码。`UI_FIX_PLAN.md` UI-B / `REMAINING_GAPS` B15 / `DEFECT_ANALYSIS` DA-M3 同步纠正。
+  （同 DA-1130-08 教训：先核实代码行为再定性，不制造无依据修复。）
+
 ## 2026-11-30 — UI 排版栈溢出修复（DA-1130-09 / UI_FIX_PLAN UI-A）
 
 - **DA-1130-09**（🟠 High，ASan 实证）：`ComputeArrangeRangeData` 的 `uint8 jnum` 超 255 **回绕到 0**，
