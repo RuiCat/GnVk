@@ -863,11 +863,11 @@ bool GN_VkLayerDrawNonToonPass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &m
                              indices, indexCount, 1);
 }
 
-// NonToon 描边 pass（P2）：只画外扩背面，颜色/宽度走 aCustom[4]。
+// NonToon 描边 pass（P2）：只画外扩背面，颜色/宽度走 aCustom[4]；albedo 供 MASK alpha test。
 bool GN_VkLayerDrawOutlinePass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &material,
-                               const void *vertices, uint32_t vertexCount, const uint32_t *indices,
-                               uint32_t indexCount) {
-    return drawLayerPassCore(model, material, nullptr, nullptr, false, vertices, vertexCount,
+                               const sIMAGE *albedoTex, const void *vertices, uint32_t vertexCount,
+                               const uint32_t *indices, uint32_t indexCount) {
+    return drawLayerPassCore(model, material, albedoTex, nullptr, false, vertices, vertexCount,
                              indices, indexCount, 2);
 }
 

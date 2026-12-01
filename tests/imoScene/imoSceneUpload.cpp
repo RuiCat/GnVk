@@ -51,6 +51,11 @@ void applyNonToonPolicy(GN3d::sMESH &mesh, const sMaterialData &material) {
         mesh.aOutlineWidthPx = 0.0f; // 脸部贴片（腮红等）不描边
     } else if (std::strstr(lower, "skin") != 0 || std::strstr(lower, "face") != 0) {
         mesh.aNonToonRow = 0;
+        // 衣服下的身体皮肤不描边：其壳会透过上衣 MASK 镂空投到手臂上成厚块；
+        // 脸部（FaceMouth 等）保留描边。
+        if (std::strstr(lower, "body") != 0 && std::strstr(lower, "skin") != 0) {
+            mesh.aOutlineWidthPx = 0.0f;
+        }
     } else if (std::strstr(lower, "clo_") != 0) {
         mesh.aNonToonRow = 1;
     }

@@ -373,6 +373,8 @@ void cMODEL::DrawNonToonOutlines() const {
     for(uint32_t i = 0; i < aMeshCount; ++i) {
         const sMESH &mesh = aMeshes[i];
         if(!mesh.aVisible || mesh.aVertexCount == 0) continue;
+        // BLEND 不描边（半透明壳盖住本体）；MASK 保留描边但片元做同款 alpha test，
+        // 单片布背面壳由片元朝向带剔除（|dot(N,V)| 小的掠射带才是轮廓）。
         if(mesh.aMaterial != 0 && mesh.aMaterial->aAlphaMode == eALPHA_BLEND) continue;
         GN3d::sMATERIAL_UBO mat;
         std::memset(&mat, 0, sizeof(mat));
@@ -382,14 +384,31 @@ void cMODEL::DrawNonToonOutlines() const {
         static const float kWidthPx[4] = {1.5f, 2.5f, 0.0f, 2.0f};
         const int row = (mesh.aNonToonRow >= 0 && mesh.aNonToonRow <= 3)
                             ? mesh.aNonToonRow : nonToonRampRowForName(mesh.aName);
-        const float widthPx = mesh.aOutlineWidthPx >= 0.0f ? mesh.aOutlineWidthPx : kWidthPx[row];
+        float widthPx = mesh.aOutlineWidthPx >= 0.0f ? mesh.aOutlineWidthPx : kWidthPx[row];
+        // 调试：IMO_SCENE_OUTLINE_WIDTH=<px> 全局覆盖宽度（厚块归因用）。
+        static const float kWidthOverride = []{
+            const char *e = std::getenv("IMO_SCENE_OUTLINE_WIDTH");
+            return e != 0 ? (float)std::atof(e) : -1.0f;
+        }();
+        if(kWidthOverride >= 0.0f) widthPx = kWidthOverride;
         if(widthPx <= 0.0f) continue;
+        // 调试：IMO_SCENE_OUTLINE_ROW=<0..3> 只画指定类别的描边（厚块归因取证用）。
+        static const int kOnlyRow = []{
+            const char *e = std::getenv("IMO_SCENE_OUTLINE_ROW");
+            return e != 0 ? std::atoi(e) : -1;
+        }();
+        if(kOnlyRow >= 0 && row != kOnlyRow) continue;
         mat.aCustom[4][0] = widthPx;
         // 中性近黑线稿色：旧深紫 (0.10,0.08,0.10) 与头发/布料阴影混成一片。
         mat.aCustom[4][1] = 0.05f;
         mat.aCustom[4][2] = 0.05f;
         mat.aCustom[4][3] = 0.055f;
-        GNg::GN_VkLayerDrawOutlinePass(aTransform, mat, mesh.aVertices, mesh.aVertexCount,
+        // MASK 材质：描边做同款 alpha test（镂空处本体不写深度，壳若不 discard 会填成厚块）。
+        const bool masked = mesh.aMaterial != 0 && mesh.aMaterial->aAlphaMode == eALPHA_MASK;
+        mat.aAlbedo[3] = masked ? mesh.aMaterial->aAlphaCutoff : 0.0f;
+        const GNg::sIMAGE *alb = mesh.aAlbedoTex != 0 ? mesh.aAlbedoTex
+                               : (mesh.aMaterial != 0 ? mesh.aMaterial->aAlbedoTex : 0);
+        GNg::GN_VkLayerDrawOutlinePass(aTransform, mat, alb, mesh.aVertices, mesh.aVertexCount,
                                        mesh.aIndices, mesh.aIndexCount);
     }
 #endif

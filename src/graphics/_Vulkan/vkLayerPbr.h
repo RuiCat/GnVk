@@ -29,10 +29,11 @@ bool GN_VkLayerDrawNonToonPass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &m
                                const sIMAGE *albedoTex, const sIMAGE *normalTex, bool blend,
                                const void *vertices, uint32_t vertexCount, const uint32_t *indices,
                                uint32_t indexCount);
-// NonToon 描边 pass（P2）：外扩背面 + 深度写关，aCustom[4] = (width, r, g, b)。
+// NonToon 描边 pass（P2）：外扩背面 + 深度写关，aCustom[4] = (widthPx, r, g, b)。
+// albedoTex 供 MASK 材质在描边里做同款 alpha test（镂空处不画壳，否则厚块）；空=白图。
 bool GN_VkLayerDrawOutlinePass(const sMAT44 &model, const GN3d::sMATERIAL_UBO &material,
-                               const void *vertices, uint32_t vertexCount, const uint32_t *indices,
-                               uint32_t indexCount);
+                               const sIMAGE *albedoTex, const void *vertices, uint32_t vertexCount,
+                               const uint32_t *indices, uint32_t indexCount);
 void GN_VkLayerPbrShutdown();
 // D0：帧首调用，重置材质槽游标（BeginFrame 已等上一帧 fence，复用安全）。
 void GN_VkLayerPbrFrameReset();
