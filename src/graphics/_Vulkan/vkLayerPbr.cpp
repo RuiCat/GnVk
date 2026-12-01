@@ -438,6 +438,10 @@ bool ensurePbrReady() {
             }
         }
         GN3d::sTEXTURE_SAMPLER samp;
+        // ramp 必须 CLAMP_TO_EDGE：默认 REPEAT 会让 shade=0/1 两端都绕回对端 texel，
+        // 最亮处采到 (lit+deep)/2、最暗处同样——高光与阴影看起来反了。
+        samp.aWrapS = 33071; // GL_CLAMP_TO_EDGE
+        samp.aWrapT = 33071;
         if(!GN_VkCreateTextureRGBA8(px, 64, 4, samp, s_rampTexture))
             std::fprintf(stderr, "[GN_VkLayerPbr] 警告: NonToon ramp 纹理创建失败，回退 UBO 梯度\n");
     }
