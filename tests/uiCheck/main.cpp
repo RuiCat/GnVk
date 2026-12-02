@@ -53,6 +53,12 @@ void scrollDraw9(int x, int y, int w, int h, unsigned int color, unsigned int zi
     if (us_arg) *(int *)us_arg = 1;
     GNg::ImageDraw(0, x, y, w, h, color, 0, 0, 0, 0, 0, 0);
 }
+// 固定洋红填充：位置契约站点用，不依赖框架传入的区域底色（那些值会随弹出动画变化）
+void scrollDrawSolid(int x, int y, int w, int h, unsigned int color, unsigned int zid,
+                     unsigned int vid, bool has_focus) {
+    (void)color; (void)zid; (void)vid; (void)has_focus;
+    GNg::ImageDraw(0, x, y, w, h, 0xFFE020E0u, 0, 0, 0, 0, 0, 0);
+}
 void scrollDraw8(int x, int y, int w, int h, unsigned int color, unsigned int zid,
                  unsigned int vid, bool has_focus) {
     (void)zid; (void)vid; (void)has_focus;
@@ -63,7 +69,11 @@ void scrollDraw8(int x, int y, int w, int h, unsigned int color, unsigned int zi
 GNu::cSLIDER gSlider;
 GNu::cSELECT_CALL gSelect;
 GNu::cSCROLL_LIST gScroll;
+GNu::cSCROLL_LIST gScrollPos; // F5 位置契约：位置只来自 InitStyleToData/SetPos，parent 不参与定位
+bool gScrollPosDone = false;
 GNu::cUI_GROUP gGroup;
+GNg::sIMAGE gLazyDsImg; // F3 回归用：人为清掉描述符集，验证 2D 绘制会惰性补建而不是画成白块
+bool gLazyDsDone = false;
 bool gLogicDone = false;
 bool gSelectDone = false;
 bool gScrollDone = false;
@@ -111,10 +121,31 @@ void onFrame(int index) {
     // 选择联第 2 项矩形区 (40..60, 10..30)：选中项关注度收敛后绘制为绿色。
     const unsigned char *q = rgba + ((size_t)15 * w + 45) * 4u;
     report("ui.select.pixels", q[1] > 120 && q[0] < 150, "选中项绘制为绿色");
+    // F5 回归：列表行在 (100,240) 处（白行），父组那边 (510,10) 必须是背景。
+    const unsigned char *sp = rgba + ((size_t)250 * w + 110) * 4u;
+    const unsigned char *sp2 = rgba + ((size_t)10 * w + 510) * 4u;
+    char posbuf[160];
+    std::snprintf(posbuf, sizeof(posbuf), "位于(110,250)处像素=(%d,%d,%d)，父组处=(%d,%d,%d)",
+                  sp[0], sp[1], sp[2], sp2[0], sp2[1], sp2[2]);
+    report("ui.scrolllist.posContract",
+           sp[0] > 150 && sp[2] > 150 && sp[1] < 100 && (int)sp2[0] + sp2[1] + sp2[2] < 60,
+           posbuf);
+    // F6/A7 回归：超出列表下边界的行必须被剪裁掉（父组处也必须是背景）。
+    const unsigned char *cp = rgba + ((size_t)290 * w + 110) * 4u;
+    char clipbuf[128];
+    std::snprintf(clipbuf, sizeof(clipbuf), "框外(110,290)像素=(%d,%d,%d)", cp[0], cp[1], cp[2]);
+    report("ui.scrolllist.clip", (int)cp[0] + cp[1] + cp[2] < 60, clipbuf);
+    // F3 回归：红图必须采样出红色（修复前是 defaultDS 白 → g/b 都很亮）。
+    const unsigned char *lp = rgba + ((size_t)270 * w + 520) * 4u;
+    char lbuf[96];
+    std::snprintf(lbuf, sizeof(lbuf), "图(520,270)像素=(%d,%d,%d)", lp[0], lp[1], lp[2]);
+    report("ui.image.lazyDS", lp[0] > 150 && lp[1] < 100 && lp[2] < 100, lbuf);
     // DA-1130-13 回归：文本前后的两个矩形都必须呈现（剪裁区不得泄漏到整帧）。
     const unsigned char *rp = rgba + ((size_t)320 * w + 40) * 4u;
     const unsigned char *gp = rgba + ((size_t)320 * w + 440) * 4u;
-    report("ui.scissor.beforeText", rp[0] > 150 && rp[0] > rp[1] + 40, "文本前的红矩形未被剪裁泄漏吞掉");
+    char rbuf[128];
+    std::snprintf(rbuf, sizeof(rbuf), "红矩形(40,320)像素=(%d,%d,%d) 绿=(%d,%d,%d)", rp[0], rp[1], rp[2], gp[0], gp[1], gp[2]);
+    report("ui.scissor.beforeText", rp[0] > 150 && rp[0] > rp[1] + 40, rbuf);
     report("ui.scissor.afterText", gp[1] > 150 && gp[1] > gp[0] + 40, "文本后的绿矩形未被剪裁泄漏吞掉");
     GN_GrabFrameFree(rgba);
 }
@@ -170,6 +201,34 @@ GN_CALL void AppDisplay2D(uint nTime) {
         report("ui.scrolllist.dispatch", gScrollDrawCalls > 0 && gScrollMarker == 1,
                "9参回调被调用且用户参数命中");
         gScrollDone = true;
+    }
+
+    // F3 回归（UI_REFACTOR_PLAN §3 A3）：有 vkImageView 但 vkDescriptorSet 为空的图，
+    // 2D 绘制必须惰性补建描述符集、采样图片自身内容；修复前会退回 GN_Vk.defaultDS
+    // （1×1 纯白）→ 整块实心白（「首笔可见字形成实心块」的同一机制）。
+    if (!gLazyDsDone) {
+        unsigned char px[8 * 8 * 4];
+        for (int i = 0; i < 8 * 8; ++i) {
+            px[i * 4 + 0] = 0xE0; px[i * 4 + 1] = 0x20; px[i * 4 + 2] = 0x20; px[i * 4 + 3] = 0xFF;
+        }
+        gLazyDsImg.CreateEmptyToData(8, 8, 1, GNg::CR_RGBA, 1, false, false);
+        gLazyDsImg.DataFill(px, GNg::CR_RGBA, 8, 8, 0, 0, nullptr, false);
+        gLazyDsImg.vkDescriptorSet = VK_NULL_HANDLE; // 模拟「集还没建/换图后悬垂」
+        GNg::ImageDraw(&gLazyDsImg, 500, 250, 40, 40, 0xFFFFFFFFu, 0, 1, 0, 0, 0, 0);
+        gLazyDsDone = true;
+    }
+    GNg::ImageDraw(&gLazyDsImg, 500, 250, 40, 40, 0xFFFFFFFFu, 0, 1, 0, 0, 0, 0);
+
+    // F5/F6 回归：列表初始化在 (100,240)、父组摆在 (500,0)，4 项 × 20px 内容超 40px 视口。
+    // 列表必须画在 (100,240)，不能被父组的坐标拽走（旧示例就是这么把列表画到原点的）。
+    if (!gScrollPosDone) {
+        gScrollPos.InitStyleToData(scrollDrawSolid, 100, 240, 60, 40, false, 60, 20, 4, 0xffffffff, 0);
+        gScrollPosDone = true;
+    }
+    {
+        GNu::sUI_LEVEL lv;
+        makeLevel(lv, &gGroup, 500, 0, 60, 40);
+        gScrollPos.UpdateRun(16, &lv);
     }
 
     if (!gSliderDone) {

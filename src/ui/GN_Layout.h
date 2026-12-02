@@ -51,7 +51,9 @@ struct GN_API sARRANGE_FMT //排列格式 [][][][]
     bool erect_print; //是否竖向排列
     bool overturn_print; //是否反向排列 如汉字古文从右到左
 
-    sARRANGE_FMT() {}
+    // 默认构造 = 与全局默认 ArrangeFmt(false) 逐位等价（F4：此前十个成员全未初始化，
+    // 任何 sARRANGE_FMT 局部变量在 Init 之前被读取都是未定义行为）。
+    sARRANGE_FMT() : rect_fill(false), near_pointU(0.0f), near_pointV(0.0f), i_compartment(0), j_compartment(0), width(0), height(0), auto_enter(eENTER_NULL), erect_print(false), overturn_print(false) {}
 
     //构造排列格式(是否填满矩形筐, 水平靠位0.0f-1.0f, 垂直靠位0.0f-1.0f, 横间距, 行间距, 宽度, 高度, 自动换行类型, 是否竖向排列, 是否反向排列)
     sARRANGE_FMT(bool _rect_fill, float _near_pointU = 0.0f, float _near_pointV = 0.0f, short _i_compartment = 0, short _j_compartment = 0, short _width = 0, short _height = 0, unsigned char _auto_enter = eENTER_NULL, bool _erect_print = 0, bool _overturn_print = 0) : rect_fill(_rect_fill), near_pointU(_near_pointU), near_pointV(_near_pointV), i_compartment(_i_compartment), j_compartment(_j_compartment), width(_width), height(_height), auto_enter(_auto_enter), erect_print(_erect_print), overturn_print(_overturn_print) {}

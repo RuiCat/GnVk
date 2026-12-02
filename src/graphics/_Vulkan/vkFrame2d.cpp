@@ -17,15 +17,36 @@ namespace GNg {
 
 // ── 顶点批状态：GN_Vk.s2DRes.vbuf/vmax/vcnt/lastDS/batch* ───
 
+namespace {
+bool SameScissorRect(const VkRect2D &a, const VkRect2D &b) {
+    return a.offset.x == b.offset.x && a.offset.y == b.offset.y &&
+           a.extent.width == b.extent.width && a.extent.height == b.extent.height;
+}
+} // namespace
+
+// 给已排队的顶点封批：它们属于**旧**剪裁矩形，之后改矩形不能连带改它们。
+// 与 BatchSwitch（描述符集边界）同构，但不碰 lastDS——否则下一批会拿到空描述符集。
+void BatchSwitchScissor() {
+    if(GN_Vk.vcnt == 0) return;
+    GN_Vk.s2DDyn.batchEnd.push_back(GN_Vk.vcnt);
+    GN_Vk.s2DDyn.batchDS.push_back(GN_Vk.lastDS);
+    GN_Vk.s2DDyn.batchPipe.push_back(GN_Vk.lastPipeline);
+    GN_Vk.s2DDyn.batchScissor.push_back(GN_Vk.scissorRect);
+}
+
 void GN_VkSetScissor(int x, int y, int w, int h, bool enable) {
-    GN_Vk.scissorEnabled = enable;
+    VkRect2D nr;
     if(enable) {
-        GN_Vk.scissorRect.offset = {x, y};
-        GN_Vk.scissorRect.extent = {(uint32_t)w, (uint32_t)h};
+        nr.offset = {x, y};
+        nr.extent = {(uint32_t)w, (uint32_t)h};
     } else {
-        GN_Vk.scissorRect.offset = {0, 0};
-        GN_Vk.scissorRect.extent = GN_Vk.swapchainExtent;
+        nr.offset = {0, 0};
+        nr.extent = GN_Vk.swapchainExtent;
     }
+    GN_Vk.scissorEnabled = enable;
+    if(SameScissorRect(nr, GN_Vk.scissorRect)) return; // 同矩形：不封批、不置脏
+    BatchSwitchScissor();
+    GN_Vk.scissorRect = nr;
     GN_Vk.scissorDirty = true;
 }
 
@@ -36,6 +57,7 @@ void BatchSwitch(VkDescriptorSet ds) {
         GN_Vk.s2DDyn.batchEnd.push_back(GN_Vk.vcnt);
         GN_Vk.s2DDyn.batchDS.push_back(GN_Vk.lastDS);
         GN_Vk.s2DDyn.batchPipe.push_back(GN_Vk.lastPipeline);
+        GN_Vk.s2DDyn.batchScissor.push_back(GN_Vk.scissorRect);
     }
     GN_Vk.lastDS = ds;
 }
@@ -48,20 +70,16 @@ void BatchSwitchPipeline(VkPipeline pipe) {
         GN_Vk.s2DDyn.batchEnd.push_back(GN_Vk.vcnt);
         GN_Vk.s2DDyn.batchDS.push_back(GN_Vk.lastDS);
         GN_Vk.s2DDyn.batchPipe.push_back(GN_Vk.lastPipeline);
+        GN_Vk.s2DDyn.batchScissor.push_back(GN_Vk.scissorRect); // 四张表必须同步 push
     }
     GN_Vk.lastPipeline = pipe;
 }
 
 // Flush current batch and apply new scissor if it changed
+// F6/A7：批边界已在 GN_VkSetScissor 里封好（每批带自己的矩形），这里只需把矩形落地。
+// 保留函数是给既有调用点用的（ImageDraw 等），语义降级为「应用待生效的 scissor」。
 void FlushBatchIfScissorDirty() {
     if(!GN_Vk.scissorDirty) return;
-    // Force batch boundary before scissor change
-    if(GN_Vk.vcnt > 0 && GN_Vk.lastDS != VK_NULL_HANDLE) {
-        GN_Vk.s2DDyn.batchEnd.push_back(GN_Vk.vcnt);
-        GN_Vk.s2DDyn.batchDS.push_back(GN_Vk.lastDS);
-        GN_Vk.s2DDyn.batchPipe.push_back(GN_Vk.lastPipeline);
-        GN_Vk.lastDS = VK_NULL_HANDLE; // force new batch
-    }
     vkCmdSetScissor(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1, &GN_Vk.scissorRect);
     GN_Vk.scissorDirty = false;
 }
@@ -77,11 +95,12 @@ void FlushVertexBatch() {
         vkCmdSetScissor(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1, &GN_Vk.scissorRect);
         GN_Vk.scissorDirty = false;
     }
-    if(GN_Vk.lastDS != VK_NULL_HANDLE) {
-        GN_Vk.s2DDyn.batchEnd.push_back(GN_Vk.vcnt);
-        GN_Vk.s2DDyn.batchDS.push_back(GN_Vk.lastDS);
-        GN_Vk.s2DDyn.batchPipe.push_back(GN_Vk.lastPipeline);
-    }
+    // 无条件封最后一批：批次表(batchEnd/DS/Pipe/Scissor)必须一一对齐，
+    // 旧实现在 lastDS 为空时跳过 push，会让三张表长度不一致（flush 时越界读/丢几何）。
+    GN_Vk.s2DDyn.batchEnd.push_back(GN_Vk.vcnt);
+    GN_Vk.s2DDyn.batchDS.push_back(GN_Vk.lastDS);
+    GN_Vk.s2DDyn.batchPipe.push_back(GN_Vk.lastPipeline);
+    GN_Vk.s2DDyn.batchScissor.push_back(GN_Vk.scissorRect);
     void *d;
     vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory, 0, GN_Vk.vcnt * sizeof(VkVertex), 0, &d);
     memcpy(d, GN_Vk.vbuf, GN_Vk.vcnt * sizeof(VkVertex));
@@ -94,6 +113,9 @@ void FlushVertexBatch() {
         if(GN_Vk.s2DDyn.batchPipe[i] != VK_NULL_HANDLE)
             vkCmdBindPipeline(GN_Vk.commandBuffers[GN_Vk.currentFrame],
                               VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.s2DDyn.batchPipe[i]);
+        // F6/A7：本批按自己的剪裁矩形绘制（矩形在封批时记录）。
+        if(i < GN_Vk.s2DDyn.batchScissor.size())
+            vkCmdSetScissor(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1, &GN_Vk.s2DDyn.batchScissor[i]);
         vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame],
                                 VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &GN_Vk.s2DDyn.batchDS[i], 0, 0);
         VkDeviceSize offs[] = {prevEnd * sizeof(VkVertex)};
@@ -105,6 +127,7 @@ void FlushVertexBatch() {
     GN_Vk.s2DDyn.batchEnd.clear();
     GN_Vk.s2DDyn.batchDS.clear();
     GN_Vk.s2DDyn.batchPipe.clear();
+    GN_Vk.s2DDyn.batchScissor.clear();
     GN_Vk.lastDS = VK_NULL_HANDLE;
 }
 
@@ -215,13 +238,18 @@ bool GN_VkBeginFrame() {
     vkCmdBindPipeline(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipeline);
     GN_Vk.lastPipeline = GN_Vk.pipeline;
     GN_Vk.lastBlendMode = 1; // DA-1130-05：与帧首绑定的 NORMAL 管线同步，防跨帧 stale 跳过绑管线
-    // 初始化动态 scissor 为全视口
+    // 初始化动态 scissor 为全视口。
+    // 注意：F6/A7 起每批在封批时记录自己的矩形，CPU 侧的 scissorRect 必须与命令缓冲一致，
+    // 否则帧首那批会带上 NSDMI 的零矩形（= 全裁掉，画面上什么都没有）。
     {
         VkRect2D fs;
         fs.offset.x = 0;
         fs.offset.y = 0;
         fs.extent = GN_Vk.swapchainExtent;
         vkCmdSetScissor(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1, &fs);
+        GN_Vk.scissorRect = fs;
+        GN_Vk.scissorEnabled = false;
+        GN_Vk.scissorDirty = false;
     }
     VkUBO ubo;
     float L = 0, R = (float)GN_Vk.swapchainExtent.width, T = (float)GN_Vk.swapchainExtent.height, B = 0;
@@ -236,6 +264,7 @@ bool GN_VkBeginFrame() {
     GN_Vk.s2DDyn.batchEnd.clear();
     GN_Vk.s2DDyn.batchDS.clear();
     GN_Vk.s2DDyn.batchPipe.clear();
+    GN_Vk.s2DDyn.batchScissor.clear();
     GN_Vk.lastDS = VK_NULL_HANDLE; // reset for new frame
     return true;
 }

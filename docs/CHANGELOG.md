@@ -2,6 +2,52 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-02 — UI 修复段 A1/A2/A3/A6 落地 + 揪出并修掉 4 条渲染/排版缺陷（DA-1202 批）
+
+- **A1 文档漂移**：`tests/uiCheck/README.md` 站点表 10→12 补齐两条 scissor 回归（实际早已存在）。
+- **A2 `sARRANGE_FMT` 默认构造十个成员未初始化**（F4/UB）：改为与全局 `ArrangeFmt(false)` 逐位等价的初始化列表；
+  单测 +1（`layoutArrangeFmtDefaultInit`，1023→1024）。**该修复立即暴露一条长期潜伏的崩溃**：
+  `ComputeArrangeRangeData` 对 `i_compartment/j_compartment==0`（注释写「0:自动间距」=合法值）做整数除法 →
+  SIGFPE 进程退出（DA-1202-01，此前被未初始化脏值掩盖）。函数入口对 0 做局部规整（0→1）后不再崩。
+- **A3 首笔字形白块**（F3）：根因不在字体，而在 2D 绘制「有 `vkImageView` 无 `vkDescriptorSet`」时静默退回
+  `GN_Vk.defaultDS`（1×1 纯白）→ 整块实心白（DA-1202-04）。新增 `EnsureImageDescriptorSet` 惰性补建 +
+  `ResolveDrawDescriptorSet` 统一取集；有图建不出集时不画（宁缺不画白块）。uiCheck 新增 `ui.image.lazyDS`（双向验证过）。
+- **A6 `cSCROLL_LIST` 位置双来源**（F5）：契约写进 `GN_UiBase.h` 的 `SetPos` 注释与 `UpdateRun` 实现（GN_DEBUG 提示）；
+  `examples/uiShowcase` 修正为 `InitStyleToData(...,660,150,...)`——此前传 (0,0) 却指望 parent 定位，
+  24 项列表全画在画面左上角盖住其它面板（视觉验收截图可见）。uiCheck 新增 `ui.scrolllist.posContract`。
+- **A7 剪裁真失效**（F6，原标「待核实」）：**核实为真缺陷**——顶点批攒到帧末才 draw，一次 flush 里所有批共用
+  最后一次 `vkCmdSetScissor`；滚列表画完 `ScissorRectRemove` 恢复全视口后，先前那批按全视口画 → 内容溢出边框
+  （`uiShowcase` 里 Item 8/9 画到面板外）。改为**批级 scissor**（`GN_Vk.s2DDyn.batchScissor`，flush 逐批设置），
+  `GN_VkSetScissor` 矩形真变时封上一批；并修帧首 CPU 侧矩形未同步（否则帧首批带零矩形=全黑）与批表错位
+  （`BatchSwitchPipeline` 漏 push、帧末 `lastDS` 为空时少 push，DA-1202-02/03）。uiCheck 新增 `ui.scrolllist.clip`。
+- **验收**：单测 **1024/0**（+1）、uiCheck **15/0**（+3）、gpuCheck **172/0**、smoke **14/0**；`uiShowcase` 重出帧，
+  右侧列表回到面板内且不再溢出。
+- **已知边界（如实记录）**：本容器无 CJK/DejaVu 字体，FreeType 路径不可达（`zFontMapFormat==1` 走内建位图字库），
+  故 DA-1202-04 修的是「静默用错纹理」机制而非字体图集本身，字体场景无法在此复现验证。
+- **B0 实测后扩大范围（未动手）**：UI 的 10 个头里只有 3 个本来自含，其余失败源于**上游 7 个头**
+  （`GN_Base/GN_Format/GN_2Dmath/GN_2Dtype/GN_Frame/GN_2D/GN_Font`）也不自含，故 B0 拆为 B0a（上游）+ B0b（UI），
+  见 `docs/UI_REFACTOR_PLAN.md` §4.3。
+
+## 2026-12-02 — UI 修复与分层分离规划（`docs/UI_REFACTOR_PLAN.md`，只出规划不动代码）
+
+- **审计基线（实测）**：`src/ui/` 32 文件 / 16388 行；10 个头文件**全部不自含**（单独 `-fsyntax-only` 报
+  `GNg` 未声明等 4 类错误，现全靠 `GN.h` 先行包含）；对外依赖干净——`GN_Vk` 直引 0 处（2 处命中是注释里的「仿 GN_Vk」），
+  直读鼠标 58 处 / 13 文件；门禁基线 单测 1023/0、uiCheck 12/0、gpuCheck 172/0、smoke 14/0。
+- **问题分九类定性（不混着修）**：F1 混合模式 15 只实现 6 且静默回退；F2 `TextDraw` 空实现 /
+  `ImageDrawDitherBlur` 丢弃 blur；F3 首笔字形落 `defaultDS` 白纹理（warmup 依赖，真缺陷）；
+  F4 `sARRANGE_FMT()` 十成员未初始化（UB 候选，待实测）；F5 `cSCROLL_LIST` 位置双来源（契约陷阱，
+  uiShowcase 踩中：列表全画在原点）；F6 `aShowInFrame` 裁剪待核实（**不预设是 bug**）；F7 排版 256 上限；
+  F8 uiCheck README 写 10 站点的漂移；F9 headless 下滚动偏移恒 0（DA-1130-14 未定位）。
+- **分层方案**：U0 `base/`（uiTypes + uiLayout，零绘制零 ViewCur）、U1 `widgets/`（组/指针/场景 + 8 个基础控件 `.inc`）、
+  U2 `composite/`（浏览器/树/输入/对话框 + `uiRegistry.cpp`）、`editor/`（唯一的插件耦合点）。
+  分层**只做 move-only**：符号零变化、ABI 4217 符号不变，**不允许破坏性重命名**（`.gui` 存档带类名与 `eUI_TYPE` 值，
+  与 vk 那轮口径相反）。前置条件是 B0 头自含 + `tests/lint/ui_headers.sh`，否则按层编 `.a` 必失败。
+- **顺序**：阶段 A 修复先做并顺手补 uiCheck 站点（12→17）当护栏 → B0 头自含 → B1 拆注册表 → B2 move-only 建层
+  → B3 三个 `.a` + 每层 Makefile → B4 `ui_layers.sh` 进门禁 → B5 文档收尾；阶段 C（样式层/UI 缩放/绘制 seam/排版动态化）
+  标注为**需裁决、默认不做**。
+- **不做的四件事**：输入直读重构（by-design 已裁决）、保留式→即时式重写、`.gui` 格式变更、预实现 9 种 Photoshop 混合公式。
+- **门禁**：`make doc-check` 全绿（索引 51 条 / 磁盘 15 份，状态行一致）；本轮仅文档，未动 `src/`，单测与 uiCheck 未重跑。
+
 ## 2026-11-30 — UI 组件视觉验收 examples/uiShowcase + 修复文本剪裁区泄漏（DA-1130-13）
 
 - **新增 `examples/uiShowcase/`**：一屏 UI 组件（cSLIDER/cSELECT_CALL/cSCROLL_LIST/色谱）面板化 + 时间动画

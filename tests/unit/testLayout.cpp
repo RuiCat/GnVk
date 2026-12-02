@@ -73,3 +73,30 @@ TEST_CASE(layoutRowBoundaryNoOverflow) {
         CHECK((int)row_num <= 255);
     }
 }
+// F4 回归（UI_REFACTOR_PLAN §3 A2）：sARRANGE_FMT 默认构造必须与全局默认
+// ArrangeFmt(false) 逐位等价。此前默认构造是空实现，十个成员全未初始化，
+// 任何局部 fmt 在 Init() 之前被读取都是 UB（ASan/UBSan 下表现为随机行为）。
+TEST_CASE(layoutArrangeFmtDefaultInit) {
+    GNg::sARRANGE_FMT a;
+    const GNg::sARRANGE_FMT &g = GNg::ArrangeFmt; // 全局默认 ArrangeFmt(false)
+    CHECK(a.rect_fill == false);
+    CHECK(a.rect_fill == g.rect_fill);
+    CHECK(a.near_pointU == g.near_pointU);
+    CHECK(a.near_pointV == g.near_pointV);
+    CHECK(a.i_compartment == g.i_compartment);
+    CHECK(a.j_compartment == g.j_compartment);
+    CHECK(a.width == g.width);
+    CHECK(a.height == g.height);
+    CHECK(a.auto_enter == g.auto_enter);
+    CHECK(a.erect_print == g.erect_print);
+    CHECK(a.overturn_print == g.overturn_print);
+    // 构造后立刻参与排版（i/j_compartment 均为 0）。DA-1202-01：这里此前会 SIGFPE
+    // （615/616 处 `ww / parm->i_compartment` 整数除零，被未初始化脏值掩盖至今）。
+    std::vector<char> t = makeText(3, 4);
+    unsigned char row_num = 0; short tw = 0, th = 0;
+    GNg::sDRAW_RANGE *buf = nullptr; int buf_count = 0; unsigned short row_sids[256] = {};
+    int n = GNg::ComputeArrangeRangeData(&buf, buf_count, t.data(), 0, 0, 0, 60, 40, 0, 0, &a,
+                                        0, 1.0f, 1.0f, row_sids, &row_num, &tw, &th);
+    CHECK(n >= 0);
+    delete[] buf;
+}

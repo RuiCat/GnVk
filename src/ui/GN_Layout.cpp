@@ -126,6 +126,18 @@ GNg::sDRAW_RANGE *GT_CheckAndReNewDrawRanges1(GNg::sDRAW_RANGE *_rng_data, int &
 
 int GNg::ComputeArrangeRangeData(sDRAW_RANGE **data_out, int &buf_count, char *text, unsigned short count, int x, int y, int w, int h, int text_ofs_x, int text_ofs_y,
                                  const sARRANGE_FMT *parm, uint8 mode, float tu_w, float tv_h, unsigned short *row_hids_out, unsigned char *row_count_out, short *text_w_out, short *text_h_out) {
+    // DA-1202-01（随 F4 暴露）：i_compartment / j_compartment 的声明语义是「0:自动合适的间距」，
+    // 但本函数多处对它们做整数除法（615/616、736、890、907、1001），值为 0 时直接 SIGFPE。
+    // 本函数并没有「自动间距」算法，故把 0 规整为 1：不崩、不越界，只影响本条未实现的分支。
+    // 用局部副本 re-point，避免改动调用方传入的格式对象。
+    sARRANGE_FMT parm_fixed;
+    if(parm->i_compartment <= 0 || parm->j_compartment <= 0) {
+        parm_fixed = *parm;
+        if(parm_fixed.i_compartment <= 0) parm_fixed.i_compartment = 1;
+        if(parm_fixed.j_compartment <= 0) parm_fixed.j_compartment = 1;
+        parm = &parm_fixed;
+    }
+
     unsigned short t_count; //统计字数用
     unsigned short ti, tj, ti2;
     unsigned short id = 0; //统计已处理字数 并返回

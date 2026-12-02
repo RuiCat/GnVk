@@ -323,7 +323,57 @@ rg -n '^[A-Za-z_][A-Za-z0-9_:<>]*[ \*]+(GT_|z)[A-Za-z0-9_]+(\[[^]]*\])?\s*(=|;)'
   自动滚动动画待后续排查滚动输入路径后补。
 - **复算**：`make ci` 全绿；SetOffsetRatio 重排修复不影响既有单测/冒烟。
 
-## 6. 相关台账
+## 6. 2026-12-02 批（UI 修复段 A1–A7）
+
+> 背景：`docs/UI_REFACTOR_PLAN.md` 的修复段。四条都是「先修/先定性、再改代码」，每条都带 uiCheck 回归站点。
+> 门禁：单测 1024/0（+1）、uiCheck 15/0（+3）、gpuCheck 172/0、smoke 14/0。
+
+#### DA-1202-01 `ComputeArrangeRangeData` 在 i/j_compartment==0 时整数除零 SIGFPE（已修）
+
+- **判定：已修复**　**严重度：🟠 High**　**锚点**：`src/ui/GN_Layout.cpp:615-616`（`ww / parm->i_compartment`），另 736/890/907/1001 行同类。
+- **机制**：`i_compartment`/`j_compartment` 的注释写着「值0:自动合适的间距」，即 0 是合法值，但本函数多处对它们做**整数**除法；
+  0 直接 SIGFPE（进程异常退出，不是画错）。长期没暴露是因为 `sARRANGE_FMT()` 默认构造是空实现（F4），
+  局部变量里的值是不确定的脏数据，碰巧非 0 掩盖了除零。
+- **触发条件**：修掉 F4（默认构造初始化）后立即复现——`tests/unit/testLayout.cpp` 新增 `layoutArrangeFmtDefaultInit`
+  第一次跑就 `Floating point exception (core dumped)`（exit=136）。
+- **修复**：函数入口对 0 做局部规整（`parm_fixed` 副本，0→1），不修改调用方对象；本函数没有「自动间距」算法，按 1 处理是唯一不崩且不越界的解。
+- **复算**：`./build-cmake/unit_tests` → `layoutArrangeFmtDefaultInit` PASS；全量 1024 cases / 0 failed。
+
+#### DA-1202-02 顶点批跨 scissor 共用最后矩形：剪裁区中途恢复后内容溢出边框（已修）
+
+- **判定：已修复**　**严重度：🔴 High（视觉）**　**锚点**：`src/graphics/_Vulkan/vkFrame2d.cpp`（`GN_VkSetScissor` / `FlushBatchIfScissorDirty` / `FlushVertexBatch`）。
+- **机制**：2D 顶点一路攒到帧末才 `vkCmdDraw`，而 scissor 是命令缓冲状态 → 一次 flush 里**所有批共用最后一次设置的矩形**。
+  `cSCROLL_LIST` 画自己的行时设了包围框剪裁、画完 `ScissorRectRemove` 恢复全视口，于是先前那批本该被裁的行
+  按全视口绘制：视觉验收里 `examples/uiShowcase` 的 Item 8/9 直接画到面板外（截图可见）。
+- **修复**：批边界记录**每批自己的矩形**（`GN_Vk.s2DDyn.batchScissor`），flush 时逐批 `vkCmdSetScissor` 再 draw。
+  `GN_VkSetScissor` 在矩形真正变化时封上一批（`BatchSwitchScissor`），不再需要帧中强制 flush。
+  附带修：帧首必须把 CPU 侧 `GN_Vk.scissorRect` 同步为全视口（否则帧首那批带 NSDMI 零矩形=全裁掉，画面全黑）。
+- **复算**：`uiCheck` 新增 `ui.scrolllist.clip`（4 项×20px 内容塞进 40px 视口，框外像素必须为背景）——
+  修复前 FAIL（重叠色 241,99,241）、修复后 PASS（0,0,0）；`uiShowcase` 重出帧，溢出消失。
+
+#### DA-1202-03 批表三张数组与顶点批可能错位（已修）
+
+- **判定：已修复**　**严重度：🟠 High**　**锚点**：`vkFrame2d.cpp` `BatchSwitchPipeline`（原只 push End/DS/Pipe 三张，漏 Scissor）、
+  `FlushVertexBatch` 帧末（原 `if(lastDS != VK_NULL_HANDLE)` 才 push，lastDS 为空时跳过）。
+- **机制**：flush 用 `batchEnd[i]` 和 `batchPipe[i]` 按下标配对；任一张表少 push 一条，后面所有批的管线/描述符/scissor 全部错位一格。
+  DA-1202-02 引入第四张表（scissor）后先暴露为「红矩形被裁成文本框」；追到根因是 `BatchSwitchPipeline` 漏 push。
+- **修复**：四条 push 收进同一处（`BatchSwitchScissor` 与各 switch 函数），帧末无条件封批；flush 时下标统一。
+- **复算**：uiCheck 15/0（`ui.scissor.beforeText` 从 FAIL 转 PASS 即为该条修复的证据）。
+
+#### DA-1202-04 2D 绘制对「有视图无描述符集」的图静默退回白纹理（已修）
+
+- **判定：已修复**　**严重度：🟠 High（视觉）**　**锚点**：`src/graphics/_Vulkan/vkDraw2d.cpp` 四处取描述符集
+  （原 `img && img->vkDescriptorSet ? ... : GN_Vk.defaultDS`）。
+- **机制**：`defaultDS` 是 1×1 纯白。图有 `vkImageView` 但描述符集还没建（字体图集在 Vulkan 就绪前创建、`GrowAtlas` 换图后旧集悬垂）
+  时，整块被画成实心白——这正是 `examples/uiShowcase` 里「首笔可见字形成实心块、必须屏外 warmup」的机制。
+- **修复**：新增 `EnsureImageDescriptorSet`（有视图无集时惰性补建）+ `ResolveDrawDescriptorSet` 统一取集；
+  有图却建不出集时**不画**（宁缺也不画白块），`img==nullptr` 的纯色绘制仍走 `defaultDS`。
+- **复算**：`uiCheck` 新增 `ui.image.lazyDS`（人为清空描述符集后绘制红图，回读必须是红 241,99,99 而非白）——
+  修复前 FAIL、修复后 PASS（已双向验证：撤掉修复即 FAIL）。
+- **未覆盖**：本容器无 CJK/DejaVu 字体，FreeType 路径不可达（`aFont.zFontMapFormat==1`，走内建位图字库），
+  故「字体图集」这一具体场景无法在此复现；本条修的是**机制**（静默用错纹理），与字体无关。
+
+## 7. 相关台账
 
 - `docs/DEFECT_AUDIT_2026-11-21.md` — B5e 逐条复核（判定、锚点、17 条差集、越界发现）。
 - `docs/STRCPY_AUDIT_2026-11-21.md` — 71 处裸 `strcpy`/`strcat` 逐处登记（加固 9 / 契约 22 / 已核 39 / 非代码 1）。

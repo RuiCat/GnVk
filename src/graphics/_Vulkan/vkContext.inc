@@ -18,6 +18,10 @@ struct s2DDynRes {
     std::vector<uint32_t> batchEnd;       // 各批末顶点（累积计数）
     std::vector<VkDescriptorSet> batchDS; // 各批描述符集
     std::vector<VkPipeline> batchPipe;    // 各批管线
+    // F6/A7（UI_REFACTOR_PLAN）：每批自己的剪裁矩形。scissor 是命令缓冲状态、批却一路攒到帧末
+    // 才 vkCmdDraw，共用「最后一次」矩形会把帧中途被改回的剪裁（滚列表画完自己恢复全视口）
+    // 用到先前那批顶点上 → 列表内容溢出边框。逐批记录矩形、flush 时逐批设置即可。
+    std::vector<VkRect2D> batchScissor;
     // 顶点缓冲扩容退休表（同 aRetired3DBuffers）：旧缓冲可能仍被当前帧已录制命令引用，
     // 立即销毁会 UAF；只在 BeginFrame fence 等待后释放。
     std::vector<sRETIRED_3D_BUFFER> aRetired2DBuffers;

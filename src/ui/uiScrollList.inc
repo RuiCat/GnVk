@@ -2,6 +2,20 @@
 // 2026-11-26 自 GN_UiBase.cpp 第 192-462 行 move-only 拆出（REFACTOR_PLAN §13 B4）。
 // 由 GN_UiBase.cpp 按原顺序包含（单编译单元，static/宏语义不变）；不是独立头文件。
 /***************************************************** cSCROLL_LIST **************************************************************/
+
+// F5 调试提示：列表留在原点而父组已偏移时，提醒调用方「位置不由 parent 决定」。
+// 只在 GN_DEBUG 下编译；命中条件保守（原点 + 父组有偏移），正常调用不会触发。
+#ifdef GN_DEBUG
+#define GN_DEBUG_SCROLL_POS_HINT                                                                     \
+    if(parent && zFFrames && (short)zFFrames->aGenRngX == 0 && (short)zFFrames->aGenRngY == 0 &&      \
+       (parent->x || parent->y)) {                                                                   \
+        GN_Log("cSCROLL_LIST::UpdateRun: 列表仍在原点，但父组在 (%d,%d)。位置只由 "                    \
+               "InitStyleToData(x,y) / SetPos(...) 决定，parent 不参与定位。\n",                       \
+               (int)parent->x, (int)parent->y);                                                      \
+    }
+#else
+#define GN_DEBUG_SCROLL_POS_HINT
+#endif
 P<GNg::cFRAME> GNu::cSCROLL_LIST::zDefaultFrameAct;
 GNg::sIMAGE *GNu::cSCROLL_LIST::zInternalImg = 0;
 unsigned short GNu::cSCROLL_LIST::zCreateTotalNum = 0;
@@ -223,6 +237,10 @@ GT_TMP_UI_SCROLL_VIEW(0, add_row, zZoningNum, if(zOnAddScroolOffset(move_dist));
 return zReArrange ? 1 : ret;
 }
 void GNu::cSCROLL_LIST::UpdateRun(unsigned int updatetime, sUI_LEVEL *parent){
+    // 位置契约（F5）：绘制原点只来自 InitStyleToData(_x,_y) 或 SetPos(...)；parent 在这里
+    // 只用于取父组颜色，**不会**把列表挪到父组位置上。常见坑：InitStyleToData 传 (0,0)、
+    // 却以为 parent 的坐标会生效 → 列表整块画到画面原点（uiShowcase 曾踩中）。
+    GN_DEBUG_SCROLL_POS_HINT
     GT_TMP_SCROLL_LIST_UPDATE(UpdateRun(updatetime, true, parent -> c), )} P<GNu::iUI_OBJECT> GNu::cSCROLL_LIST::Clone() {
     P<cSCROLL_LIST> ui_scr_list(1);
     *ui_scr_list = *this;

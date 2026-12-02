@@ -2,7 +2,7 @@
 
 `docs/` 按「是否还要照着做」分成两层：
 
-- **顶层 `docs/*.md`（13 份）**：✅ 现行口径 + 🚧 进行中的规划——改代码前要看、或仍在推进的。
+- **顶层 `docs/*.md`（14 份）**：✅ 现行口径 + 🚧 进行中的规划——改代码前要看、或仍在推进的。
 - **归档 `docs/archive/`（36 份）**：已完成工作记录、被取代的历史设计、定日审计快照——
   只作背景资料追溯，**不要照着做**。按类型分三个子目录：
   - `archive/plans/`（18）：📋/✅ 已完成的工作记录与落地账本（设计依据仍可参考）。
@@ -72,6 +72,7 @@
 | [GI_RT_TYNDALL_PLAN.md](GI_RT_TYNDALL_PLAN.md) | 🚧 规划 | 光追 GI + 丁达尔；**无对应着色器，未实现** |
 | [ENGINE_BUSINESS_SPLIT_PLAN.md](ENGINE_BUSINESS_SPLIT_PLAN.md) | ✅ 现行 | 引擎/业务边界口径：examples/ 目录 + GN_VkApi.h 公共面 + L6 门禁（public_headers.txt）；S4 拆库可选未启动 |
 | [VK_LAYER_SPLIT.md](VK_LAYER_SPLIT.md) | ✅ 现行 | vk 三层架构与门禁：V0 base / V1 modules（15 模块）/ V2 根；分层编译（每层 Makefile→.a→whole-archive）+ vk_layers.sh；69 上下文字段迁出，B4-a/c 维持 V2 |
+| [UI_REFACTOR_PLAN.md](UI_REFACTOR_PLAN.md) | 🚧 规划 | UI 修复与分层：F1–F9 逐项定性（真缺陷/契约陷阱/文档漂移）+ U0 base / U1 widgets / U2 composite 三层与 ui_headers/ui_layers 门禁；代码未动 |
 
 ---
 

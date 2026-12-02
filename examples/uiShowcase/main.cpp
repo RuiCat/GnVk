@@ -176,10 +176,13 @@ GN_CALL void AppDisplay2D(uint nTime) {
     panel(640, 110, 600, 480, "ScrollList  cSCROLL_LIST");
     if (gFrame == 0) {
         // 24 项 × 48px = 1152px 内容 > 420px 视口 → 真实可滚动（带滚动条）。
-        gScroll.InitStyleToData(scrollDraw8, 0, 0, 560, 420, false, 560, 48, 24, 0xffffffff, 0);
+        // 位置契约（F5）：列表框的原点来自这里或 SetPos，**不是** UpdateRun 的 parent。
+        // 此前传 (0,0) 却指望下面的 level(660,150) 生效，24 项全画在画面左上角盖住其它面板。
+        gScroll.InitStyleToData(scrollDraw8, 660, 150, 560, 420, false, 560, 48, 24, 0xffffffff, 0);
         gScroll.SetZoningDrawCall(scrollDraw9, nullptr);
     }
     {
+        // level 只用于取父组颜色（parent->c），不参与定位。
         GNu::sUI_LEVEL lv; makeLevel(lv, 660, 150, 560, 420);
         gScroll.x = 0; gScroll.y = 0;
         // 24 项 × 48px 超出 420px 视口 → 带滚动条的滚动容器（首屏显示前 ~8 项，Item 0..7）。

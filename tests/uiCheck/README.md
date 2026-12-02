@@ -13,7 +13,7 @@ make uiCheck                 # 构建并运行（退出码 = 失败站点数，0
 make smoke                   # 已并入冒烟门禁（run_one uiCheck）
 ```
 
-## 验收站点（10 项）
+## 验收站点（15 项）
 
 | 站点 | 验什么 |
 |---|---|
@@ -25,6 +25,11 @@ make smoke                   # 已并入冒烟门禁（run_one uiCheck）
 | ui.group.area | `cUI_GROUP::UpdateRun` 后 `GetDrawArea` 有效 |
 | ui.text.pixels | 默认字库 `OutText` 区域回读非空（文本绘制真发生） |
 | ui.select.pixels | 选中项矩形回读为绿色（关注度动画收敛后） |
+| ui.scissor.beforeText | 文本前的红矩形未被「文本剪裁区泄漏」吞掉（DA-1130-13 回归） |
+| ui.scissor.afterText | 文本后的绿矩形未被剪裁泄漏吞掉（DA-1130-13 回归） |
+| ui.image.lazyDS | 描述符集为空的图按**自身纹理**绘制，不退回白纹理（F3/A3，DA-1202-04 回归） |
+| ui.scrolllist.posContract | 列表按 `InitStyleToData/SetPos` 定位，不被 `UpdateRun` 的 parent 拽走（F5/A6） |
+| ui.scrolllist.clip | 超出列表边界的行被裁掉，不溢出边框（F6/A7，DA-1202-02 回归） |
 
 ## 实现要点 / 已知约定
 
@@ -37,5 +42,7 @@ make smoke                   # 已并入冒烟门禁（run_one uiCheck）
   绘制位置 = 组件 x + 父 x）。
 - **字体先行**：每帧先 `OutText` 再画 UI 组件。实测 null-img `ImageDraw` 需字体图集/
   2D 默认纹理先初始化才出像素（真实应用 likewise 先备好字库）；故文本绘制放在组件绘制之前。
+  这条是 F3（首笔字形落到 `defaultDS` 白纹理）的绕法，见 `docs/UI_REFACTOR_PLAN.md` §3 A3；
+  该缺陷修好后本约定可取消（届时 `ui.text.firstGlyph` 站点会守住修复不回退）。
 - 选择联每帧都驱动（首帧 cp=true 注入点击，后续 cp=false 保持选中并让关注度动画收敛），
   保证末帧回读时矩形仍在画面上。

@@ -8,6 +8,54 @@
 
 namespace GNg {
 
+namespace {
+
+// F3（UI_REFACTOR_PLAN §3 A3）：2D 绘制只认 `img->vkDescriptorSet`，取不到就退回
+// `GN_Vk.defaultDS`（1×1 纯白纹理）。于是「有 vkImageView 但描述符集还没建」的图
+// （最典型：字体图集在 Vulkan 就绪前创建、或 GrowAtlas 换图后旧集悬垂）会被当成白图，
+// 表现为整块实心白——这正是「首笔可见字形渲染成实心块」的机制。
+// 这里补上惰性补建，避免静默用错纹理；建不出来就不画（img==nullptr 的纯色绘制仍走 defaultDS）。
+void EnsureImageDescriptorSet(sIMAGE *img) {
+    if(!img || img->vkDescriptorSet || !img->vkImageView || !img->vkSampler) return;
+    if(!GN_Vk.device || !GN_Vk.descriptorPool) return;
+    VkDescriptorSetAllocateInfo dsai{};
+    dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    dsai.descriptorPool = GN_Vk.descriptorPool;
+    dsai.descriptorSetCount = 1;
+    dsai.pSetLayouts = &GN_Vk.descriptorLayout;
+    VkDescriptorSet ds = VK_NULL_HANDLE;
+    if(vkAllocateDescriptorSets(GN_Vk.device, &dsai, &ds) != VK_SUCCESS) return;
+    VkDescriptorBufferInfo dbi = {GN_Vk.uniformBuffer, 0, sizeof(VkUBO)};
+    VkDescriptorImageInfo dii = {img->vkSampler, img->vkImageView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet wds[2]{};
+    wds[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    wds[0].dstSet = ds;
+    wds[0].dstBinding = 0;
+    wds[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    wds[0].descriptorCount = 1;
+    wds[0].pBufferInfo = &dbi;
+    wds[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    wds[1].dstSet = ds;
+    wds[1].dstBinding = 1;
+    wds[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    wds[1].descriptorCount = 1;
+    wds[1].pImageInfo = &dii;
+    vkUpdateDescriptorSets(GN_Vk.device, 2, wds, 0, 0);
+    img->vkDescriptorSet = ds;
+}
+
+// 统一取绘制用描述符集：图片自有集 → 惰性补建 → defaultDS（仅 img==nullptr 的纯色绘制）。
+VkDescriptorSet ResolveDrawDescriptorSet(sIMAGE *img) {
+    if(img) {
+        if(!img->vkDescriptorSet) EnsureImageDescriptorSet(img);
+        if(img->vkDescriptorSet) return img->vkDescriptorSet;
+        return VK_NULL_HANDLE; // 有图却建不出集：宁可不画，也不画成白块
+    }
+    return GN_Vk.defaultDS;
+}
+
+} // namespace
+
 // 2D 绘制
 void ImageDraw(sIMAGE *img, int x, int y, int w, int h, unsigned int color, unsigned short texID, unsigned short blendmode, float u1, float v1, float u2, float v2) {
     if(!GN_Vk.initialized) return;
@@ -18,10 +66,8 @@ void ImageDraw(sIMAGE *img, int x, int y, int w, int h, unsigned int color, unsi
         GN_Vk.vbuf = new VkVertex[GN_Vk.vmax];
     }
     FlushBatchIfScissorDirty();
-    VkDescriptorSet ds;
-    if(img && img->vkDescriptorSet) ds = img->vkDescriptorSet;
-    else if(GN_Vk.defaultDS) ds = GN_Vk.defaultDS;
-    else return;
+    VkDescriptorSet ds = ResolveDrawDescriptorSet(img);
+    if(ds == VK_NULL_HANDLE) return;
     BatchSwitch(ds);
     vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &ds, 0, 0);
     // Select blend pipeline per draw call
@@ -130,10 +176,8 @@ void ImageDraw4P(sIMAGE *img, int x, int y, int w, int h,
         GN_Vk.vbuf = new VkVertex[GN_Vk.vmax];
     }
     FlushBatchIfScissorDirty();
-    VkDescriptorSet ds;
-    if(img && img->vkDescriptorSet) ds = img->vkDescriptorSet;
-    else if(GN_Vk.defaultDS) ds = GN_Vk.defaultDS;
-    else return;
+    VkDescriptorSet ds = ResolveDrawDescriptorSet(img);
+    if(ds == VK_NULL_HANDLE) return;
 
     BatchSwitch(ds);
     vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &ds, 0, 0);
@@ -166,10 +210,8 @@ void ImageDraw4P(sIMAGE *img, float *vt, unsigned int color, unsigned short texI
         GN_Vk.vbuf = new VkVertex[GN_Vk.vmax];
     }
     FlushBatchIfScissorDirty();
-    VkDescriptorSet ds;
-    if(img && img->vkDescriptorSet) ds = img->vkDescriptorSet;
-    else if(GN_Vk.defaultDS) ds = GN_Vk.defaultDS;
-    else return;
+    VkDescriptorSet ds = ResolveDrawDescriptorSet(img);
+    if(ds == VK_NULL_HANDLE) return;
     (void)texID;
 
     BatchSwitch(ds);
@@ -210,7 +252,7 @@ void ImageDrawRot(sIMAGE *img, int x, int y, int w, int h,
     }
     // DA-1130-05：统一走批表（BatchSwitch + 帧末 flush），不再自行立即 flush，
     // 避免绕过批边界表导致与 scissor/混合状态错位。
-    VkDescriptorSet ds = (img && img->vkDescriptorSet) ? img->vkDescriptorSet : GN_Vk.defaultDS;
+    VkDescriptorSet ds = ResolveDrawDescriptorSet(img);
     if(ds != VK_NULL_HANDLE) {
         BatchSwitch(ds);
         vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &ds, 0, 0);

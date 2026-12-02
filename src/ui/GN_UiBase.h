@@ -173,7 +173,10 @@ class GN_API cSCROLL_LIST : public cUI_NEAR_OBJECT, public cSCROLL_CTRL //★滚
     void RePos(); //滚动归位
     void Transpose(); //使区域分块横竖排列摆向更变
 
-    void SetPos(short x, short y, short w, short h); //设置显示位置大小(左上位置X, 左上位置Y, 筐宽, 筐高)
+    //设置显示位置大小(左上位置X, 左上位置Y, 筐宽, 筐高)
+    //!位置契约：列表框的绘制原点**只**来自这里或 InitStyleToData 的 (x,y)；UpdateRun 的
+    //! parent 参数只用于取父组颜色，不会按父组位置平移。想跟随父组就自己算坐标传进来。
+    void SetPos(short x, short y, short w, short h);
     void GetPos(short *x, short *y, short *w, short *h); //获得显示位置大小(左上位置X输出, 左上位置Y输出, 宽输出, 高输出)
     void SetPos(GNg::sRECT2 &range); //设置显示位置范围(范围矩型)
     void GetPos(GNg::sRECT2 &range_out); //获得显示位置范围(范围矩型输出)
