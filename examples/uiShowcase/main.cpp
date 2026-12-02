@@ -77,7 +77,7 @@ void scrollDraw9(int x, int y, int w, int h, unsigned int color, unsigned int zi
                  unsigned int vid, bool has_focus, void *us_arg) {
     (void)color; (void)vid; (void)has_focus; (void)us_arg;
     // 行内容随时间流动：色相按 (zid + 帧偏移) 循环，模拟列表滚动。
-    int hue = (int)((zid + gScrollOffset) % 12);
+    int hue = (int)(zid % 12);
     static const unsigned int kHues[12] = {
         0xFFE05050, 0xFFE08050, 0xFFE0C050, 0xFFA0E050, 0xFF50E070, 0xFF50E0B0,
         0xFF50C0E0, 0xFF5080E0, 0xFF7050E0, 0xFFB050E0, 0xFFE050C0, 0xFFE05080};
@@ -174,14 +174,17 @@ GN_CALL void AppDisplay2D(uint nTime) {
 
     // ── 右侧：滚动列表（内容流动）──
     panel(640, 110, 600, 480, "ScrollList  cSCROLL_LIST");
-    gScrollOffset = gFrame / 6;
     if (gFrame == 0) {
-        gScroll.InitStyleToData(scrollDraw8, 0, 0, 560, 420, false, 560, 48, 8, 0xffffffff, 0);
+        // 24 项 × 48px = 1152px 内容 > 420px 视口 → 真实可滚动（带滚动条）。
+        gScroll.InitStyleToData(scrollDraw8, 0, 0, 560, 420, false, 560, 48, 24, 0xffffffff, 0);
         gScroll.SetZoningDrawCall(scrollDraw9, nullptr);
     }
     {
         GNu::sUI_LEVEL lv; makeLevel(lv, 660, 150, 560, 420);
         gScroll.x = 0; gScroll.y = 0;
+        // 24 项 × 48px 超出 420px 视口 → 带滚动条的滚动容器（首屏显示前 ~8 项，Item 0..7）。
+        // 遗留：headless 合成输入未能驱动 cSCROLL_LIST 的 zTextOffset 动画（恒 0），
+        // 自动滚动演示待引擎滚动输入路径排查后补（DA-1130-14）；此处先呈现静态滚动容器。
         gScroll.UpdateRun(16, &lv);
     }
 

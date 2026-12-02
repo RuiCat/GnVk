@@ -10,10 +10,14 @@
 - **修复 DA-1130-13（🔴 Critical）**：`cTEXT_ART::Show` 收尾 `ScissorRectRemove` 只置 scissorDirty，
   真正 vkCmdSetScissor 推迟到下次绘制；2D 帧末统一 FlushVertexBatch，文本若是最后一笔则整帧被裁到文本区，
   后续图像全消失（视觉验收「只剩矩形/脚注」的根因）。修复：FlushVertexBatch 绘制前补记待应用 scissor。
+- **部分修复 DA-1130-14（🟠 High）**：cSCROLL_LIST::SetOffsetRatio 设偏移后未置 zReArrange→画面不重排，已补。
 - **回归**：tests/uiCheck 新增 `ui.scissor.beforeText`/`ui.scissor.afterText`（图像→文本→图像三者都呈现），
   修复前 FAIL 修复后 PASS；uiCheck 10→12 站点全过。
-- **已知遗留（如实记录，未根因）**：大字号标题在视口顶部 y≈24 渲染成实心填充块、同参数在底部 y≈660 正常——
-  疑似字体绘制 y 相关缺陷，演示可读标题暂放底部文本带，待后续单独排查（已登记 DEFECT_ANALYSIS DA-1130-13 遗留段）。
+- **已知遗留（如实记录，未根因，不掩饰）**：
+  1. 大字号标题在视口顶部 y≈24 渲染成实心填充块、同参数底部 y≈660 正常——字体绘制 y 相关缺陷；
+  2. 滚动列表自动滚动：headless 下 SetOffsetRatio/合成滚轮/拖动/RecvInputUiObject 均未能驱动 zTextOffset
+     （GetOffsetRatio 恒 0，GetTotalOffset=-1224 正常），列表版滚动偏移动画路径待排查。
+  演示先呈现静态滚动容器（24 项+滚动条，首屏 Item 0..7）+ 底部可读标题；两项登记 DEFECT_ANALYSIS 待后续排查。
 - **验收**：make ci 全绿（单测 1023/0、smoke 14/0、gpuCheck 172/0、uiCheck 12/0、warnings 206<500）。
 
 ## 2026-11-30 — 新建 UI 组件测试项目 tests/uiCheck（10 站点，并入冒烟门禁）

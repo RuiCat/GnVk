@@ -309,6 +309,20 @@ rg -n '^[A-Za-z_][A-Za-z0-9_:<>]*[ \*]+(GT_|z)[A-Za-z0-9_]+(\[[^]]*\])?\s*(=|;)'
 - **遗留**：大字号标题文本在视口顶部（y≈24）渲染成实心填充块、同字体同参数在底部（y≈660）正常——疑似字体绘制
   另一处 y 相关缺陷，未根因定位，视觉验收暂以底部文本带承载可读标题；待后续单独排查（不属本条 scissor 修复范围）。
 
+#### DA-1130-14 cSCROLL_LIST::SetOffsetRatio 手动偏移不触发重排（已修）+ headless 滚动输入待排查
+
+- **判定：部分修复（2026-11-30）**　**严重度：🟠 High**　**锚点**：`src/ui/uiScrollList.inc:243`（`SetOffsetRatio`）、`src/ui/uiScrollCtrl.inc`（滚动输入/偏移动画）。
+- **已修部分**：`SetOffsetRatio` 设 `zTextOffsettg`/`zTextOffset` 后**未置 `zReArrange=true`**，绘制区位置不随偏移重排——
+  手动设偏移比率后画面不更新。修复：末尾补 `zReArrange = true`（与 `RePos` 一致）。
+- **待排查部分（如实记录，未根因）**：视觉验收里想驱动滚动列表自动滚动，实测 headless 下
+  `SetOffsetRatio`（每帧往复）、合成滚轮 `Mouse1[GM_TOP/GM_BOTTOM]`、左键拖动 `mouseMSY`、
+  乃至置 `RecvInputUiObject=&list`，`GetOffsetRatio()` 始终为 0（`zTextOffset` 不动）。
+  `GetTotalOffset()=-1224`（24 项可滚动范围正常）。疑似 `cSCROLL_LIST::UpdateRun(dt,parent)` 的滚动偏移
+  动画路径与 `cSCROLL_RECT` 不同（后者在单参 `UpdateRun(dt)` 里做 `zTextOffset += (tg-cur)*zOffsetSheep*TimeRatioL`），
+  列表版可能需另走的重排/动画触发。**未定位根因**，演示先呈现静态滚动容器（24 项 + 滚动条，首屏 Item 0..7），
+  自动滚动动画待后续排查滚动输入路径后补。
+- **复算**：`make ci` 全绿；SetOffsetRatio 重排修复不影响既有单测/冒烟。
+
 ## 6. 相关台账
 
 - `docs/DEFECT_AUDIT_2026-11-21.md` — B5e 逐条复核（判定、锚点、17 条差集、越界发现）。

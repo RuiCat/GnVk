@@ -245,6 +245,7 @@ void GNu::cSCROLL_LIST::SetOffsetRatio(float value, float flow_r) {
     GN_ValueClamp(value, 0.0f, 1.0f);
     zTextOffsettg = (float)GetTotalOffset() * value;
     if(flow_r) zTextOffset += (zTextOffsettg - zTextOffset) * flow_r;
+    zReArrange = true; // DA-1130-14：手动设偏移后必须触发重排，否则绘制区位置不随偏移更新（看起来不滚动）
 }
 void GNu::cSCROLL_LIST::RePos() {
     zTextOffset = 0.0f;

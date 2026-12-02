@@ -30,6 +30,10 @@ ffmpeg -y -framerate 30 -i .local/video/uiShowcase-frames/frame_%05d.png \
    `scissorDirty`，真正 `vkCmdSetScissor` 推迟到下次绘制；2D 帧末统一 flush，若文本是最后一笔，
    整帧会被裁到文本区——后续图像全消失。修复：`FlushVertexBatch` 绘制前补记待应用的 scissor。
    修复后文本与图像可自由混排（`tests/uiCheck` 有回归站点）。
-4. **已知遗留（未根因）**：大字号标题在视口顶部（y≈24）渲染成实心填充块，同字体同参数在底部
-   （y≈660）正常呈现字形——疑似字体绘制的 y 相关缺陷。本演示的可读标题/脚注放在底部文本带，
-   顶部用色条标记；组件内文本（选择联项号、滚动列表 Item N）正常。待后续单独排查。
+4. **已知遗留（未根因，如实记录）**：
+   - 大字号标题在视口顶部（y≈24）渲染成实心填充块，同字体同参数在底部（y≈660）正常——疑似字体绘制 y 相关缺陷。
+     演示可读标题/脚注放底部文本带，顶部用色条标记。
+   - 滚动列表自动滚动：headless 下 SetOffsetRatio / 合成滚轮 / 拖动 / RecvInputUiObject 均未能驱动
+     `zTextOffset`（GetOffsetRatio 恒 0，GetTotalOffset=-1224 正常）。已修 SetOffsetRatio 缺 zReArrange（DA-1130-14），
+     但列表版滚动偏移动画路径仍待排查。演示先呈现静态滚动容器（24 项 + 滚动条，首屏 Item 0..7）。
+   两项均登记 DEFECT_ANALYSIS，待后续单独排查，不掩饰为「已完成」。
