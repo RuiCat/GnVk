@@ -263,14 +263,14 @@ UNIT_DIR   := tests/unit
 # 保证"改绑定表"与"跑绑定用例"永远是同一份代码。
 # imoScene 的"规则表/解析"这几个文件不碰 GPU、不碰 cMODEL 的绘制路径，
 # 单独列出来让单测直接链接（否则换装规则只能靠看画面验证）。
-UNIT_DEMO_SRC := tests/mmdViewer/mmdViewerActions.cpp tests/imoScene/imoSceneActions.cpp \
-                 tests/imoScene/imoSceneOutfitConfig.cpp tests/imoScene/imoSceneOutfit.cpp
+UNIT_DEMO_SRC := examples/mmdViewer/mmdViewerActions.cpp examples/imoScene/imoSceneActions.cpp \
+                 examples/imoScene/imoSceneOutfitConfig.cpp examples/imoScene/imoSceneOutfit.cpp
 # 程序化测试资产（P1）：单测与 `make fixtures` 共用同一份生成器。
 UNIT_FIXTURE_SRC := tests/fixtures/fixtures.cpp
 UNIT_SRC   := $(wildcard $(UNIT_DIR)/*.cpp) $(UNIT_DEMO_SRC) $(UNIT_FIXTURE_SRC)
 UNIT_BIN   := build/unit_tests
 # 单测要复用两个示例的键位绑定表（P0）与程序化资产生成器（P1）：把它们所在目录加进 include 路径
-UNIT_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) -I$(UNIT_DIR) -Itests/mmdViewer -Itests/imoScene -Itests/fixtures $(INCLUDES)
+UNIT_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) -I$(UNIT_DIR) -Iexamples/mmdViewer -Iexamples/imoScene -Itests/fixtures $(INCLUDES)
 
 # ── 程序化测试资产（P1）：仓库不含 PMX/GLB，所以骨架/蒙皮资产由代码生成 ──
 FIXTURE_SRC   := $(wildcard tests/fixtures/*.cpp)
@@ -336,7 +336,7 @@ $(HEADLESS_BIN): $(HEADLESS_SRC) $(TARGET)
 	$(CXX) $(HEADLESS_FLAGS) $(HEADLESS_SRC) $(TEST_LIBS) -o $(HEADLESS_BIN)
 
 # ── 物理场景验收（P4：20 个箱子堆叠 + 球撞倒；纯 CPU，不需要 GPU/窗口）──
-PHYSICS_BOXES_SRC   := $(wildcard tests/physicsBoxes/*.cpp)
+PHYSICS_BOXES_SRC   := $(wildcard examples/physicsBoxes/*.cpp)
 PHYSICS_BOXES_BIN   := build/physicsBoxes
 PHYSICS_BOXES_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES)
 
@@ -351,7 +351,7 @@ $(PHYSICS_BOXES_BIN): $(PHYSICS_BOXES_SRC) $(TARGET)
 	$(CXX) $(PHYSICS_BOXES_FLAGS) $(PHYSICS_BOXES_SRC) $(TEST_LIBS) -o $(PHYSICS_BOXES_BIN)
 
 # ── 角色场景验收（P5：台阶 + 斜坡 + 跳跃；纯 CPU，不需要 GPU/窗口）──
-CHARACTER_DEMO_SRC   := $(wildcard tests/characterDemo/*.cpp)
+CHARACTER_DEMO_SRC   := $(wildcard examples/characterDemo/*.cpp)
 CHARACTER_DEMO_BIN   := build/characterDemo
 CHARACTER_DEMO_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES)
 
@@ -367,7 +367,7 @@ $(CHARACTER_DEMO_BIN): $(CHARACTER_DEMO_SRC) $(TARGET)
 
 # ── 物理场景视频（P0–P6 综合演示）：逐帧离屏渲染 → ffmpeg 编码 ──
 # 需要 Vulkan 设备（容器里用 lavapipe）与 ffmpeg（不在 PATH 时可用 FFMPEG=... 指定）。
-PHYSICS_VIDEO_SRC   := $(wildcard tests/physicsVideo/*.cpp)
+PHYSICS_VIDEO_SRC   := $(wildcard examples/physicsVideo/*.cpp)
 PHYSICS_VIDEO_BIN   := build/physicsVideo
 PHYSICS_VIDEO_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES)
 PHYSICS_VIDEO_OUT   ?= .local/video
@@ -394,7 +394,7 @@ $(PHYSICS_VIDEO_BIN): $(PHYSICS_VIDEO_SRC) $(TARGET)
 # ── 布料碰撞演示视频（球/胶囊/斜坡三角网/风中的旗）──
 # 这个目标同时是**验收**：程序内部逐帧检查 NaN / 穿地 / "布压根没动"，
 # 任何一项不过就以非 0 退出 —— 所以 `make clothVideo` 成功就意味着布料真的在工作。
-CLOTH_VIDEO_SRC   := $(wildcard tests/clothDemo/*.cpp)
+CLOTH_VIDEO_SRC   := $(wildcard examples/clothDemo/*.cpp)
 CLOTH_VIDEO_BIN   := build/clothDemo
 CLOTH_VIDEO_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES)
 CLOTH_VIDEO_OUT   ?= .local/video
@@ -418,7 +418,7 @@ $(CLOTH_VIDEO_BIN): $(CLOTH_VIDEO_SRC) $(TARGET)
 	$(CXX) $(CLOTH_VIDEO_FLAGS) $(CLOTH_VIDEO_SRC) $(TEST_LIBS) -o $(CLOTH_VIDEO_BIN)
 
 # ── 灯光 / 火焰场景视频（光照对比 + GPU 粒子）──
-FIRE_VIDEO_SRC   := $(wildcard tests/fireLighting/*.cpp)
+FIRE_VIDEO_SRC   := $(wildcard examples/fireLighting/*.cpp)
 FIRE_VIDEO_BIN   := build/fireLighting
 FIRE_VIDEO_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES)
 FIRE_VIDEO_OUT   ?= .local/video
@@ -442,7 +442,7 @@ $(FIRE_VIDEO_BIN): $(FIRE_VIDEO_SRC) $(TARGET)
 	$(CXX) $(FIRE_VIDEO_FLAGS) $(FIRE_VIDEO_SRC) $(TEST_LIBS) -o $(FIRE_VIDEO_BIN)
 
 # ── 编辑器控件演示视频（网格 / 坐标轴 / Gizmo / 包围盒 / 线框 / 样条）──
-GIZMO_VIDEO_SRC   := $(wildcard tests/editorGizmo/*.cpp)
+GIZMO_VIDEO_SRC   := $(wildcard examples/editorGizmo/*.cpp)
 GIZMO_VIDEO_BIN   := build/editorGizmo
 GIZMO_VIDEO_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES)
 GIZMO_VIDEO_OUT   ?= .local/video
@@ -466,7 +466,7 @@ $(GIZMO_VIDEO_BIN): $(GIZMO_VIDEO_SRC) $(TARGET)
 	$(CXX) $(GIZMO_VIDEO_FLAGS) $(GIZMO_VIDEO_SRC) $(TEST_LIBS) -o $(GIZMO_VIDEO_BIN)
 
 # ── 控件交互演示（真实鼠标路径 + 吸附 + 相机跟随）──
-GIZMO_INPUT_SRC   := $(wildcard tests/gizmoInput/*.cpp)
+GIZMO_INPUT_SRC   := $(wildcard examples/gizmoInput/*.cpp)
 GIZMO_INPUT_BIN   := build/gizmoInput
 GIZMO_INPUT_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES)
 
@@ -486,7 +486,7 @@ $(GIZMO_INPUT_BIN): $(GIZMO_INPUT_SRC) $(TARGET)
 	$(CXX) $(GIZMO_INPUT_FLAGS) $(GIZMO_INPUT_SRC) $(TEST_LIBS) -o $(GIZMO_INPUT_BIN)
 
 # ── 多选 + 撤销演示 ──
-UNDO_DEMO_SRC   := $(wildcard tests/undoDemo/*.cpp)
+UNDO_DEMO_SRC   := $(wildcard examples/undoDemo/*.cpp)
 UNDO_DEMO_BIN   := build/undoDemo
 UNDO_DEMO_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES)
 
@@ -506,24 +506,24 @@ $(UNDO_DEMO_BIN): $(UNDO_DEMO_SRC) $(TARGET)
 	$(CXX) $(UNDO_DEMO_FLAGS) $(UNDO_DEMO_SRC) $(TEST_LIBS) -o $(UNDO_DEMO_BIN)
 
 # ── 阴影视角无关性探针（定量验证）──
-SPROBE_SRC   := $(wildcard tests/shadowProbe/*.cpp)
+SPROBE_SRC   := $(wildcard examples/shadowProbe/*.cpp)
 SPROBE_BIN   := build/shadowProbe
-SPROBE_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES) -Itests/common
+SPROBE_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES) -Iexamples/common
 
 .PHONY: shadowProbe
 shadowProbe: $(SPROBE_BIN)
 	@echo "$(YELLOW)🔍 验证阴影是否随视角变化...$(RESET)"
 	@LD_LIBRARY_PATH=.:$$LD_LIBRARY_PATH ./$(SPROBE_BIN) --out $(GIZMO_VIDEO_OUT)/shadow-probe --verbose
 
-$(SPROBE_BIN): $(SPROBE_SRC) $(wildcard tests/common/*.h) $(TARGET)
+$(SPROBE_BIN): $(SPROBE_SRC) $(wildcard examples/common/*.h) $(TARGET)
 	@echo "$(YELLOW)🔍 编译阴影探针...$(RESET)"
 	@mkdir -p build
 	$(CXX) $(SPROBE_FLAGS) $(SPROBE_SRC) $(TEST_LIBS) -o $(SPROBE_BIN)
 
 # ── 多光源 cube shadow 演示（B2 扩展）──
-MSHADOW_SRC   := $(wildcard tests/multiShadowDemo/*.cpp)
+MSHADOW_SRC   := $(wildcard examples/multiShadowDemo/*.cpp)
 MSHADOW_BIN   := build/multiShadowDemo
-MSHADOW_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES) -Itests/common
+MSHADOW_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES) -Iexamples/common
 
 .PHONY: multiShadowDemo
 multiShadowDemo: $(MSHADOW_BIN)
@@ -535,15 +535,15 @@ multiShadowDemo: $(MSHADOW_BIN)
 		$(GIZMO_VIDEO_OUT)/multi-cube-shadow.mp4
 	@ls -lh $(GIZMO_VIDEO_OUT)/multi-cube-shadow.mp4
 
-$(MSHADOW_BIN): $(MSHADOW_SRC) $(wildcard tests/common/*.h) $(TARGET)
+$(MSHADOW_BIN): $(MSHADOW_SRC) $(wildcard examples/common/*.h) $(TARGET)
 	@echo "$(YELLOW)🔦 编译多光源 cube shadow 演示...$(RESET)"
 	@mkdir -p build
 	$(CXX) $(MSHADOW_FLAGS) $(MSHADOW_SRC) $(TEST_LIBS) -o $(MSHADOW_BIN)
 
 # ── 布娃娃演示（C3b）──
-RAGDOLL_SRC   := $(wildcard tests/ragdollDemo/*.cpp)
+RAGDOLL_SRC   := $(wildcard examples/ragdollDemo/*.cpp)
 RAGDOLL_BIN   := build/ragdollDemo
-RAGDOLL_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES) -Itests/common
+RAGDOLL_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES) -Iexamples/common
 
 .PHONY: ragdollDemo
 ragdollDemo: $(RAGDOLL_BIN)
@@ -555,15 +555,15 @@ ragdollDemo: $(RAGDOLL_BIN)
 		$(GIZMO_VIDEO_OUT)/ragdoll.mp4
 	@ls -lh $(GIZMO_VIDEO_OUT)/ragdoll.mp4
 
-$(RAGDOLL_BIN): $(RAGDOLL_SRC) $(wildcard tests/common/*.h) $(TARGET)
+$(RAGDOLL_BIN): $(RAGDOLL_SRC) $(wildcard examples/common/*.h) $(TARGET)
 	@echo "$(YELLOW)💀 编译布娃娃演示...$(RESET)"
 	@mkdir -p build
 	$(CXX) $(RAGDOLL_FLAGS) $(RAGDOLL_SRC) $(TEST_LIBS) -o $(RAGDOLL_BIN)
 
 # ── 两骨 IK 演示（C3b）──
-IKDEMO_SRC   := $(wildcard tests/ikDemo/*.cpp)
+IKDEMO_SRC   := $(wildcard examples/ikDemo/*.cpp)
 IKDEMO_BIN   := build/ikDemo
-IKDEMO_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES) -Itests/common
+IKDEMO_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES) -Iexamples/common
 
 .PHONY: ikDemo
 ikDemo: $(IKDEMO_BIN)
@@ -575,15 +575,15 @@ ikDemo: $(IKDEMO_BIN)
 		$(GIZMO_VIDEO_OUT)/two-bone-ik.mp4
 	@ls -lh $(GIZMO_VIDEO_OUT)/two-bone-ik.mp4
 
-$(IKDEMO_BIN): $(IKDEMO_SRC) $(wildcard tests/common/*.h) $(TARGET)
+$(IKDEMO_BIN): $(IKDEMO_SRC) $(wildcard examples/common/*.h) $(TARGET)
 	@echo "$(YELLOW)🦵 编译两骨 IK 演示...$(RESET)"
 	@mkdir -p build
 	$(CXX) $(IKDEMO_FLAGS) $(IKDEMO_SRC) $(TEST_LIBS) -o $(IKDEMO_BIN)
 
 # ── Root Motion 演示（C3）──
-ROOTMOTION_SRC   := $(wildcard tests/rootMotion/*.cpp)
+ROOTMOTION_SRC   := $(wildcard examples/rootMotion/*.cpp)
 ROOTMOTION_BIN   := build/rootMotion
-ROOTMOTION_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES) -Itests/common
+ROOTMOTION_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES) -Iexamples/common
 
 .PHONY: rootMotion
 rootMotion: $(ROOTMOTION_BIN)
@@ -595,15 +595,15 @@ rootMotion: $(ROOTMOTION_BIN)
 		$(GIZMO_VIDEO_OUT)/root-motion.mp4
 	@ls -lh $(GIZMO_VIDEO_OUT)/root-motion.mp4
 
-$(ROOTMOTION_BIN): $(ROOTMOTION_SRC) $(wildcard tests/common/*.h) $(TARGET)
+$(ROOTMOTION_BIN): $(ROOTMOTION_SRC) $(wildcard examples/common/*.h) $(TARGET)
 	@echo "$(YELLOW)🦶 编译 Root Motion 演示...$(RESET)"
 	@mkdir -p build
 	$(CXX) $(ROOTMOTION_FLAGS) $(ROOTMOTION_SRC) $(TEST_LIBS) -o $(ROOTMOTION_BIN)
 
 # ── 混合树 / 动画层演示（D3）──
-ANIMBLEND_SRC   := $(wildcard tests/animBlend/*.cpp)
+ANIMBLEND_SRC   := $(wildcard examples/animBlend/*.cpp)
 ANIMBLEND_BIN   := build/animBlend
-ANIMBLEND_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES) -Itests/common
+ANIMBLEND_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES) -Iexamples/common
 
 .PHONY: animBlend
 animBlend: $(ANIMBLEND_BIN)
@@ -615,13 +615,13 @@ animBlend: $(ANIMBLEND_BIN)
 		$(GIZMO_VIDEO_OUT)/anim-blend.mp4
 	@ls -lh $(GIZMO_VIDEO_OUT)/anim-blend.mp4
 
-$(ANIMBLEND_BIN): $(ANIMBLEND_SRC) $(wildcard tests/common/*.h) $(TARGET)
+$(ANIMBLEND_BIN): $(ANIMBLEND_SRC) $(wildcard examples/common/*.h) $(TARGET)
 	@echo "$(YELLOW)🎭 编译混合树/动画层演示...$(RESET)"
 	@mkdir -p build
 	$(CXX) $(ANIMBLEND_FLAGS) $(ANIMBLEND_SRC) $(TEST_LIBS) -o $(ANIMBLEND_BIN)
 
 # ── 角色推体演示（C2）──
-CHAR_PUSH_SRC   := $(wildcard tests/characterPush/*.cpp)
+CHAR_PUSH_SRC   := $(wildcard examples/characterPush/*.cpp)
 CHAR_PUSH_BIN   := build/characterPush
 CHAR_PUSH_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES)
 
@@ -715,7 +715,7 @@ crosscheck:
 	@JOBS=$(if $(JOBS),$(JOBS),2) bash tests/crosscompile/checkCross.sh
 
 # ── MMD 查看器（编译不依赖 GPU；运行需要 Vulkan 设备与窗口）────────
-MMD_VIEWER_SRC := $(wildcard tests/mmdViewer/*.cpp)
+MMD_VIEWER_SRC := $(wildcard examples/mmdViewer/*.cpp)
 MMD_VIEWER_BIN := build/mmdViewer
 MMD_VIEWER_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES)
 
@@ -727,7 +727,7 @@ mmdViewer: $(TARGET)
 	@echo "$(GREEN)✅ 运行: LD_LIBRARY_PATH=. ./$(MMD_VIEWER_BIN)$(RESET)"
 
 # ── imo_chan 场景（glTF 角色 + 地面/天空/相机；编译不依赖 GPU）──────────
-IMO_SCENE_SRC   := $(wildcard tests/imoScene/*.cpp)
+IMO_SCENE_SRC   := $(wildcard examples/imoScene/*.cpp)
 IMO_SCENE_BIN   := build/imoScene
 IMO_SCENE_FLAGS := -O2 -std=c++11 -fpermissive $(DEFINES) $(INCLUDES)
 # rpath=$ORIGIN/..：从 build/ 运行时直接找到仓库根的 libGN_mini.so，不必再设 LD_LIBRARY_PATH。

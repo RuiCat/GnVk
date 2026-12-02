@@ -24,7 +24,8 @@ endif()
 # parity：Makefile 恒用 -O3 且不带 -DNDEBUG（assert 保持启用），这里对齐
 set(CMAKE_CXX_FLAGS_RELEASE "-O3")
 
-option(GN_BUILD_TESTS "编译单测与示例可执行文件" ON)
+option(GN_BUILD_TESTS "编译引擎验证（单测/GPU 验收/headless/fuzz/cornell）" ON)
+option(GN_BUILD_EXAMPLES "编译业务示例（examples/，ENGINE_BUSINESS_SPLIT_PLAN S1）" ON)
 
 # 产物输出到源码目录 build-cmake/（runSamples.sh 用 GN_BUILD_DIR 指向这里做 parity）
 set(GN_OUT_DIR "${CMAKE_SOURCE_DIR}/build-cmake")
@@ -96,8 +97,10 @@ target_compile_definitions(GN_mini PUBLIC
 target_compile_options(GN_mini PRIVATE -Wall -Wextra -Wno-unused-parameter -msse2 -include cctype)
 target_link_libraries(GN_mini PUBLIC glfw vulkan png openal z ${GN_FEATURE_LIBS})
 
-# ── 测试与示例（-O2；B9-1 起无 -fpermissive）───
-if(GN_BUILD_TESTS)
+# ── 引擎验证与业务示例（-O2；B9-1 起无 -fpermissive）───
+# S1（ENGINE_BUSINESS_SPLIT_PLAN）：GN_BUILD_TESTS 只管 tests/ 引擎验证，
+# GN_BUILD_EXAMPLES 只管 examples/ 业务示例；两个开关互不牵连。
+if(GN_BUILD_TESTS OR GN_BUILD_EXAMPLES)
     function(gn_add_exe name)
         cmake_parse_arguments(ARG "" "" "SRCS;INCS" ${ARGN})
         add_executable(${name} ${ARG_SRCS})
@@ -109,16 +112,18 @@ if(GN_BUILD_TESTS)
         # 产物同目录即可找到 libGN_mini.so（Makefile 靠 LD_LIBRARY_PATH=.）
         set_target_properties(${name} PROPERTIES BUILD_RPATH "$ORIGIN")
     endfunction()
+endif()
 
-    # 单测：tests/unit + 两个示例的键位绑定表/换装规则 + 程序化资产生成器
+if(GN_BUILD_TESTS)
+    # 单测：tests/unit + 两个示例的键位绑定表/换装规则（examples/，S1）+ 程序化资产生成器
     file(GLOB GN_UNIT_SRC CONFIGURE_DEPENDS tests/unit/*.cpp)
     gn_add_exe(unit_tests SRCS ${GN_UNIT_SRC}
-        tests/mmdViewer/mmdViewerActions.cpp
-        tests/imoScene/imoSceneActions.cpp
-        tests/imoScene/imoSceneOutfitConfig.cpp
-        tests/imoScene/imoSceneOutfit.cpp
+        examples/mmdViewer/mmdViewerActions.cpp
+        examples/imoScene/imoSceneActions.cpp
+        examples/imoScene/imoSceneOutfitConfig.cpp
+        examples/imoScene/imoSceneOutfit.cpp
         tests/fixtures/fixtures.cpp
-        INCS tests/unit tests/mmdViewer tests/imoScene tests/fixtures)
+        INCS tests/unit examples/mmdViewer examples/imoScene tests/fixtures)
 
     file(GLOB GN_FIXTURE_SRC CONFIGURE_DEPENDS tests/fixtures/*.cpp)
     gn_add_exe(fixtures SRCS ${GN_FIXTURE_SRC} INCS tests/fixtures)
@@ -132,21 +137,28 @@ if(GN_BUILD_TESTS)
     # B9-5 解析器模糊测试（纯 CPU 解析器；ASan 构建见 make fuzz）
     gn_add_exe(fuzzParsers SRCS tests/fuzz/fuzzParsers.cpp INCS src/mmd)
 
-    # 普通示例：tests/<dir>/*.cpp → <name>
+endif()
+
+# ── 业务示例（examples/，S1：与引擎验证分开关）─────────────────
+if(GN_BUILD_EXAMPLES)
+    # 普通示例：examples/<dir>/*.cpp → <name>
     foreach(name physicsBoxes characterDemo physicsVideo clothDemo fireLighting
                  editorGizmo gizmoInput undoDemo characterPush mmdViewer imoScene deskLamp lightLab glassBulb glassCup
                  skyShowcase)
-        file(GLOB GN_SRC_${name} CONFIGURE_DEPENDS tests/${name}/*.cpp)
+        file(GLOB GN_SRC_${name} CONFIGURE_DEPENDS examples/${name}/*.cpp)
         gn_add_exe(${name} SRCS ${GN_SRC_${name}})
     endforeach()
 
-    # 带 tests/common 的示例
+    # 带 examples/common 的示例
     foreach(name shadowProbe multiShadowDemo ragdollDemo ikDemo rootMotion animBlend)
-        file(GLOB GN_SRC_${name} CONFIGURE_DEPENDS tests/${name}/*.cpp)
-        gn_add_exe(${name} SRCS ${GN_SRC_${name}} INCS tests/common)
+        file(GLOB GN_SRC_${name} CONFIGURE_DEPENDS examples/${name}/*.cpp)
+        gn_add_exe(${name} SRCS ${GN_SRC_${name}} INCS examples/common)
     endforeach()
 
-    # ── Cornell 家族（Makefile 用显式源列表，不是通配）────────────
+endif()
+
+if(GN_BUILD_TESTS)
+    # ── Cornell 家族（引擎验证：parity 参考基准，留 tests/；Makefile 用显式源列表）──
     # cornellBox：链引擎，-O2 -pthread（其余同普通示例）
     gn_add_exe(cornellBox SRCS
         tests/cornellBox/main.cpp tests/cornellBox/cornellScene.cpp

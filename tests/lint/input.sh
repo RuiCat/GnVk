@@ -16,7 +16,7 @@ cd "$ROOT" || exit 2
 
 # 匹配 GN::Key1[ / GN::Mouse[ 这类"全局输入数组下标访问"
 PATTERN='GN::(Key|Key0|Key1|Key11|Mouse|Mouse0|Mouse1|Mouse2|MouseQ|MouseI|MouseT)[[:space:]]*\['
-hits=$(grep -rnE "$PATTERN" tests/mmdViewer tests/imoScene 2>/dev/null)
+hits=$(grep -rnE "$PATTERN" examples/mmdViewer examples/imoScene 2>/dev/null)
 
 echo "==== 示例输入访问面检查 ===="
 if [ -n "$hits" ]; then
