@@ -2,6 +2,19 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — UI 绘制面分离核验 + U0 禁绘制/全 UI 禁 GN_Vk 升级为门禁
+
+- **核验（回答「UI 底层绘制层是否已分离」）**：四个方向实测全干净——
+  ①U0 base/ 源文件零 ImageDraw/OutText/LineFrame2dDraw/ViewCur/GN_Vk 使用；
+  ②`nm -u libgn_ui_base.a` 零绘制 API 未定义符号（链接级不依赖绘制层）；
+  ③vk 三层 `.a`（base/modules/cross）零 `GNu::` 未定义符号（绘制后端不反向依赖 UI）；
+  ④全 src/ui 零 GN_Vk 直引。唯一反向接缝：GN_EngineContext.cpp 门面持有 &GN_UiBrowserState
+  指针（B7-4 既有白名单，只取地址不调 UI 逻辑）。
+- **发现的缺口**：§4.2 的 U0 禁绘制与全 UI 禁 GN_Vk 此前只是文档约定，ui_layers.sh 只判 include 方向。
+- **门禁升级**：ui_layers.sh 增两检查项（剥注释后判使用；传递 include 带进声明不算违规），
+  注入探针实证：U0 写 ImageDraw → FAIL、widgets include GN_Vk.h → FAIL、移除后恢复 0。
+- **验收**：ui_layers.sh 0 违规；lint-strict/doc-check 通过。无源码改动（纯门禁与文档）。
+
 ## 2026-12-03 — B0a 扩展：UI 链外 18 个头自含收清零，全仓 181/181，headers.sh --strict 进 lint-strict
 
 - **范围**：B0a 收尾时余下的 18 个 UI 链外失败头（audio/core/graphics/input/network/platform/plugin），

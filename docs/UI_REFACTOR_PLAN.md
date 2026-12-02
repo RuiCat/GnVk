@@ -143,6 +143,12 @@ src/ui/
 与 `layers.sh` 的关系：`layers.sh` 维持 `ui` = L5 不变（对外口径不动），UI 内部子层由
 `ui_layers.sh` 单独判定，两者都进 `make lint-strict`。
 
+> **2026-12-03 门禁升级**：上表 U0 的「禁 ImageDraw/OutText/LineFrame2dDraw/ViewCur」与全 UI 的
+> 「禁 GN_Vk 直引」已从约定升级为 `ui_layers.sh` 检查项（剥注释后判使用，传递 include 带进声明不算违规；
+> 注入探针实证两类违规都能抓到）。分离事实核验：U0 源文件零绘制调用、`libgn_ui_base.a` 零绘制未定义符号、
+> vk 三层 `.a` 零 `GNu::` 引用；唯一反向接缝是 `GN_EngineContext.cpp` 门面持有 `&GN_UiBrowserState`
+> 指针（B7-4 白名单，只取地址不调 UI 逻辑）。
+
 ### 4.3 步骤（每步独立提交、可回滚）
 
 | 步 | 内容 | 产出 / 门禁 | 回滚点 |

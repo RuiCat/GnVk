@@ -59,6 +59,28 @@ for f in $(find src/ui -name '*.cpp' -o -name '*.h' | grep -v '/editor/' | sort)
     fi
 done
 
+# 绘制面分离（UI_REFACTOR_PLAN §4.2，2026-12-03 从约定升级为门禁）：
+#   U0 base/ 禁绘制调用（ImageDraw/OutText/LineFrame2dDraw/ViewCur）——纯类型与排版算法；
+#   全部 src/ui 禁 GN_Vk 直引——UI 只走 GNg 2D 公共面，不摸后端。
+# 只判「使用」：剥掉 // 注释与 * / /* 开头的注释行；传递 include 带进声明不算违规。
+strip_comments() { sed 's|//.*||' "$1" | grep -vE '^[[:space:]]*(\*|/\*)'; }
+for f in $(find src/ui/base -name '*.cpp' -o -name '*.h' -o -name '*.inc' 2>/dev/null | sort); do
+    hits=$(strip_comments "$f" | grep -nE '\b(ImageDraw|OutText|LineFrame2dDraw|ViewCur)\b')
+    if [ -n "$hits" ]; then
+        echo "  [U0绘制] $f 使用绘制面（U0 只算位置不画东西）："
+        echo "$hits" | head -3 | sed 's/^/    /'
+        echo x >> /tmp/ui-layers-bad.txt
+    fi
+done
+for f in $(find src/ui -name '*.cpp' -o -name '*.h' -o -name '*.inc' | sort); do
+    hits=$(strip_comments "$f" | grep -nE '\bGN_Vk[A-Za-z0-9_]*')
+    if [ -n "$hits" ]; then
+        echo "  [后端直引] $f 直引 GN_Vk（UI 只许走 GNg 2D 公共面）："
+        echo "$hits" | head -3 | sed 's/^/    /'
+        echo x >> /tmp/ui-layers-bad.txt
+    fi
+done
+
 [ -f /tmp/ui-layers-bad.txt ] && { bad=1; rm -f /tmp/ui-layers-bad.txt; }
 if [ "$bad" -eq 0 ]; then
     echo "  OK：U0→U1→U2→editor 单向，且插件耦合只在 editor/"
