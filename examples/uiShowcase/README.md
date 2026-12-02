@@ -26,7 +26,10 @@ ffmpeg -y -framerate 30 -i .local/video/uiShowcase-frames/frame_%05d.png \
 1. **视口取景范围**：headless 默认 ortho 800×600，**不随离屏目标尺寸走**。首帧必须
    `ViewCur->ReSize(0,0,w,h)`，否则 >800/>600 的内容被裁、坐标缩放错位。
 2. **字体先行**：首笔 `OutText` 初始化字体图集/2D 默认纹理，之后 null-img `ImageDraw` 才出像素。
-3. **避免高频 font↔image 批交替**：组件的逐项目绘制回调（selectDrawProc/scrollDraw9）
-   只用 `ImageDraw`/`LineFrame2dDraw`，**不在回调里混 OutText**——实测高频交替会丢帧
-   （末批以外的内容不呈现，画面只剩最后一批）。标题/面板名等低频文本单独画则与图像批共存正常。
-   （此现象在 640×400 与 1280×720 均复现；纯 ImageDraw 路径——如 headlessCheck——始终可靠。）
+3. **文本剪裁区泄漏（DA-1130-13，已修复）**：`cTEXT_ART::Show` 绘制后 `ScissorRectRemove` 只置
+   `scissorDirty`，真正 `vkCmdSetScissor` 推迟到下次绘制；2D 帧末统一 flush，若文本是最后一笔，
+   整帧会被裁到文本区——后续图像全消失。修复：`FlushVertexBatch` 绘制前补记待应用的 scissor。
+   修复后文本与图像可自由混排（`tests/uiCheck` 有回归站点）。
+4. **已知遗留（未根因）**：大字号标题在视口顶部（y≈24）渲染成实心填充块，同字体同参数在底部
+   （y≈660）正常呈现字形——疑似字体绘制的 y 相关缺陷。本演示的可读标题/脚注放在底部文本带，
+   顶部用色条标记；组件内文本（选择联项号、滚动列表 Item N）正常。待后续单独排查。

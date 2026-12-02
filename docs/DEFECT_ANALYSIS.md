@@ -294,6 +294,21 @@ rg -n '^[A-Za-z_][A-Za-z0-9_:<>]*[ \*]+(GT_|z)[A-Za-z0-9_]+(\[[^]]*\])?\s*(=|;)'
 - **复算**：`make asan`（修复后产物在 build-asan/，见 DA-1130-11）单测 1023/0；release 单测 1023/0 无回归。
 - **教训**：「注释承诺的默认值」必须由初始化器兑现；ASan 构建是未初始化栈读的有效探针，门禁应常跑。
 
+#### DA-1130-13 文本剪裁区泄漏到整帧致后续图像消失（UI 视觉验收暴露，已修复）
+
+- **判定：已修复（2026-11-30）**　**严重度：🔴 Critical**　**锚点**：`src/graphics/_Vulkan/vkFrame2d.cpp`（`FlushVertexBatch`）、`src/graphics/GN_2D.cpp:101`（`ScissorRectRemove`）、`src/graphics/GN_Font.cpp:410`（`Show` 设/撤剪裁区）。
+- **机制**：`cTEXT_ART::Show`（rect_fill=false 路径）绘制前 `ScissorRectSetup(文本区)`、绘制后 `ScissorRectRemove()`。
+  Remove 走 `GN_VkSetScissor(0,0,0,0,false)` 只把 `scissorDirty` 置位、`scissorRect` 恢复全视口，真正的
+  `vkCmdSetScissor` 推迟到下一次绘制的 `FlushBatchIfScissorDirty`。2D 是帧末统一 `FlushVertexBatch` 按批绘制——
+  若文本是帧内最后一笔（或其后无触发 flush 的绘制），命令缓冲就停在最后一个文本剪裁区，flush 把**整帧所有批**
+  都裁到该区域。表现：UI 文本之后画的图像全部消失，画面只剩最后一批文本（视觉验收里「只有矩形/只剩脚注」的根因之一）。
+- **修复**：`FlushVertexBatch` 绘制前若 `scissorDirty` 补记一次 `vkCmdSetScissor(scissorRect)` 并清 dirty，
+  保证帧末 flush 用恢复后的全视口剪裁。
+- **复算**：`tests/uiCheck` 新增回归 `ui.scissor.beforeText`/`ui.scissor.afterText`（图像→文本→图像，回读文本前后
+  两矩形都必须呈现）——修复前 FAIL、修复后 PASS；uiCheck 12/0、make ci 全绿。
+- **遗留**：大字号标题文本在视口顶部（y≈24）渲染成实心填充块、同字体同参数在底部（y≈660）正常——疑似字体绘制
+  另一处 y 相关缺陷，未根因定位，视觉验收暂以底部文本带承载可读标题；待后续单独排查（不属本条 scissor 修复范围）。
+
 ## 6. 相关台账
 
 - `docs/DEFECT_AUDIT_2026-11-21.md` — B5e 逐条复核（判定、锚点、17 条差集、越界发现）。

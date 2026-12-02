@@ -2,18 +2,19 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
-## 2026-11-30 — UI 组件视觉验收 examples/uiShowcase（导出 mp4）
+## 2026-11-30 — UI 组件视觉验收 examples/uiShowcase + 修复文本剪裁区泄漏（DA-1130-13）
 
-- **新增 `examples/uiShowcase/`**：一屏 UI 组件（cSLIDER/cSELECT_CALL/cSCROLL_LIST/cUI_GROUP/色谱）
-  面板化 + 时间动画（滑杆正弦扫动、选择联轮播、列表色相流动、色谱流动），离屏渲染 240 帧
-  → ffmpeg 合成 `ui-showcase.mp4`（1280×720 8s@30fps）；`make uiShowcaseVideo` 一键产出。
-- **与 tests/uiCheck 互补**：uiCheck 验逻辑/像素断言（对不对），uiShowcase 验视觉（看起来对不对）。
-- **踩坑约定（已写进 README，改渲染前必读）**：
-  1. headless 默认 ortho 800×600 不随离屏目标尺寸走，首帧须 `ViewCur->ReSize(0,0,w,h)`；
-  2. 字体先行：首笔 OutText 初始化图集/默认纹理，null-img ImageDraw  thereafter 才出像素；
-  3. **高频 font↔image 批交替会丢帧**（末批以外内容不呈现）——组件逐项目绘制回调只用 ImageDraw，
-     低频标题文本单独画则共存正常；纯 ImageDraw 路径（headlessCheck）始终可靠。
-- **验收**：mp4 产出（200K，frame0 vs frame120 差异 216702 像素证明动画）；make ci 全绿。
+- **新增 `examples/uiShowcase/`**：一屏 UI 组件（cSLIDER/cSELECT_CALL/cSCROLL_LIST/色谱）面板化 + 时间动画
+  （滑杆正弦扫动、选择联轮播、列表色相流动、色谱流动），离屏 240 帧 → `ui-showcase.mp4`（1280×720 8s@30fps）；
+  `make uiShowcaseVideo` 一键产出。组件内文本（项号/Item N）与底部标题/脚注正常渲染。
+- **修复 DA-1130-13（🔴 Critical）**：`cTEXT_ART::Show` 收尾 `ScissorRectRemove` 只置 scissorDirty，
+  真正 vkCmdSetScissor 推迟到下次绘制；2D 帧末统一 FlushVertexBatch，文本若是最后一笔则整帧被裁到文本区，
+  后续图像全消失（视觉验收「只剩矩形/脚注」的根因）。修复：FlushVertexBatch 绘制前补记待应用 scissor。
+- **回归**：tests/uiCheck 新增 `ui.scissor.beforeText`/`ui.scissor.afterText`（图像→文本→图像三者都呈现），
+  修复前 FAIL 修复后 PASS；uiCheck 10→12 站点全过。
+- **已知遗留（如实记录，未根因）**：大字号标题在视口顶部 y≈24 渲染成实心填充块、同参数在底部 y≈660 正常——
+  疑似字体绘制 y 相关缺陷，演示可读标题暂放底部文本带，待后续单独排查（已登记 DEFECT_ANALYSIS DA-1130-13 遗留段）。
+- **验收**：make ci 全绿（单测 1023/0、smoke 14/0、gpuCheck 172/0、uiCheck 12/0、warnings 206<500）。
 
 ## 2026-11-30 — 新建 UI 组件测试项目 tests/uiCheck（10 站点，并入冒烟门禁）
 

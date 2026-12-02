@@ -111,6 +111,11 @@ void onFrame(int index) {
     // 选择联第 2 项矩形区 (40..60, 10..30)：选中项关注度收敛后绘制为绿色。
     const unsigned char *q = rgba + ((size_t)15 * w + 45) * 4u;
     report("ui.select.pixels", q[1] > 120 && q[0] < 150, "选中项绘制为绿色");
+    // DA-1130-13 回归：文本前后的两个矩形都必须呈现（剪裁区不得泄漏到整帧）。
+    const unsigned char *rp = rgba + ((size_t)320 * w + 40) * 4u;
+    const unsigned char *gp = rgba + ((size_t)320 * w + 440) * 4u;
+    report("ui.scissor.beforeText", rp[0] > 150 && rp[0] > rp[1] + 40, "文本前的红矩形未被剪裁泄漏吞掉");
+    report("ui.scissor.afterText", gp[1] > 150 && gp[1] > gp[0] + 40, "文本后的绿矩形未被剪裁泄漏吞掉");
     GN_GrabFrameFree(rgba);
 }
 
@@ -133,6 +138,13 @@ GN_CALL void AppDisplay2D(uint nTime) {
     // 先输出文本：初始化字体图集与 2D 默认纹理（真实应用 likewise 先备好字库），
     // 之后 UI 组件的 null-img ImageDraw 才能正确出像素。
     GN::RunRec.aFont.OutText("UI组件测试", 0, 200, 200, 240, 40, 0xFFFFFFFFu);
+
+    // DA-1130-13 回归：图像→文本（设/撤剪裁区）→图像 必须三者都呈现。
+    // 修复前文本收尾的 ScissorRectRemove 只置 dirty、帧末 flush 不落地，命令缓冲停在文本
+    // 剪裁区，整帧后续图像被裁掉。这里红矩形在文本前、绿矩形在文本后，回读两者都应在。
+    GNg::ImageDraw(0, 10, 300, 80, 40, 0xFFE03030u, 0, 0, 0, 0, 0, 0);
+    GN::RunRec.aFont.OutText("clip", 0, 200, 300, 120, 30, 0xFFFFFFFFu);
+    GNg::ImageDraw(0, 400, 300, 80, 40, 0xFF30E030u, 0, 0, 0, 0, 0, 0);
 
     {
         // 每帧都驱动选择联（首帧注入点击，后续帧 cp=false 保持选中并让关注度动画收敛），

@@ -68,6 +68,15 @@ void FlushBatchIfScissorDirty() {
 
 void FlushVertexBatch() {
     if(GN_Vk.vcnt == 0) return;
+    // DA-1130-13：帧末 flush 前必须落地待应用的 scissor 变更。ScissorRectRemove（文本绘制
+    // 收尾）只把 scissorDirty 置位、把 scissorRect 恢复为全视口，真正 vkCmdSetScissor 推迟到
+    // 下一次绘制的 FlushBatchIfScissorDirty；若文本是帧内最后一笔，没有后续绘制触发它，命令
+    // 缓冲就停在最后一个文本剪裁区，flush 把整帧所有批都裁到该区域——表现为「UI 文本之后画的
+    // 图像全部消失，只剩最后一批文本」。这里在绘制前补记一次 scissor 修复。
+    if(GN_Vk.scissorDirty) {
+        vkCmdSetScissor(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1, &GN_Vk.scissorRect);
+        GN_Vk.scissorDirty = false;
+    }
     if(GN_Vk.lastDS != VK_NULL_HANDLE) {
         GN_Vk.s2DDyn.batchEnd.push_back(GN_Vk.vcnt);
         GN_Vk.s2DDyn.batchDS.push_back(GN_Vk.lastDS);

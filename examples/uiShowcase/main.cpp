@@ -67,8 +67,9 @@ void selectDrawProc(short dx, short dy, short id, float hot, void *us_arg) {
     unsigned int color = 0xFF000000u | ((unsigned int)(40 + hot * 30) << 16) | ((unsigned int)g << 8) | (unsigned char)(70 + hot * 90);
     GNg::ImageDraw(0, dx, dy, 56, 40, color, 0, 0, 0, 0, 0, 0);
     GNg::LineFrame2dDraw(dx, dy, 56, 40, 2, hot > 0.5f ? 0xFF60FFC0u : 0xFF304050u);
-    // 选中项中心画一个亮点（纯 ImageDraw，避免字体批与图像批混排丢帧）。
-    if (hot > 0.5f) GNg::ImageDraw(0, dx + 24, dy + 16, 8, 8, 0xFFFFFFFFu, 0, 0, 0, 0, 0, 0);
+    char label[8];
+    std::snprintf(label, sizeof(label), "%d", id + 1);
+    GN::RunRec.aFont.OutText(label, 0, dx + 22, dy + 10, 40, 24, 0xFFFFFFFFu);
 }
 
 int gScrollOffset = 0;
@@ -81,7 +82,9 @@ void scrollDraw9(int x, int y, int w, int h, unsigned int color, unsigned int zi
         0xFFE05050, 0xFFE08050, 0xFFE0C050, 0xFFA0E050, 0xFF50E070, 0xFF50E0B0,
         0xFF50C0E0, 0xFF5080E0, 0xFF7050E0, 0xFFB050E0, 0xFFE050C0, 0xFFE05080};
     GNg::ImageDraw(0, x + 2, y + 2, w - 4, h - 4, kHues[hue], 0, 0, 0, 0, 0, 0);
-    GNg::ImageDraw(0, x + 10, y + (h / 2) - 3, 40, 6, 0xFF101418u, 0, 0, 0, 0, 0, 0);
+    char label[16];
+    std::snprintf(label, sizeof(label), "Item %u", zid);
+    GN::RunRec.aFont.OutText(label, 0, x + 10, y + (h / 2) - 10, w - 20, 22, 0xFF101418u);
 }
 void scrollDraw8(int x, int y, int w, int h, unsigned int color, unsigned int zid,
                  unsigned int vid, bool has_focus) {
@@ -99,7 +102,8 @@ void makeLevel(GNu::sUI_LEVEL &level, short x, short y, short w, short h) {
 void panel(int x, int y, int w, int h, const char *title) {
     GNg::ImageDraw(0, x, y, w, h, 0xFF182028u, 0, 0, 0, 0, 0, 0);
     GNg::LineFrame2dDraw(x, y, w, h, 2, 0xFF304858u);
-    GN::RunRec.aFont.OutText(const_cast<char *>(title), 0, x + 12, y + 8, w - 24, 24, 0xFF80C0FFu);
+    GNg::ImageDraw(0, x + 12, y + 14, 140, 5, 0xFF80C0FFu, 0, 0, 0, 0, 0, 0);
+    (void)title;
 }
 
 void onFrame(int index) {
@@ -117,7 +121,11 @@ void onFrame(int index) {
 
 extern "C" {
 
-GN_CALL void AppInit() {}
+GN_CALL void AppInit() {
+    // 默认排列格式 rect_fill 会把字形拉伸填满文本矩形（大字标题变成实心块）；
+    // 关掉它让字形按原生尺寸渲染（超出文本框走 scissor 剪裁），得到可读文本。
+    GN::RunRec.aFont.GetArrangeFormat()->rect_fill = false;
+}
 GN_CALL void AppUnInit() {}
 GN_CALL void AppRun(uint nTime) { (void)nTime; }
 GN_CALL void AppDisplay3D(uint nTime) { (void)nTime; }
@@ -131,17 +139,18 @@ GN_CALL void AppDisplay2D(uint nTime) {
     // 不设则 >800/>600 的内容被裁掉、坐标缩放错位（视觉验收的关键前提）。
     if (gFrame == 0) GNg::ViewCur->ReSize(0, 0, (short)gWidth, (short)gHeight);
     // 字体先行：首笔 OutText 初始化字体图集/2D 默认纹理（warmup 画在视口外，不可见）。
-    // 关键约定（实测）：组件的逐项目绘制回调（selectDrawProc/scrollDraw9）只用 ImageDraw，
-    // 不在回调里混 OutText——高频 font↔image 批交替会丢帧（末批以外的内容不呈现）；
-    // 标题/面板名等低频文本单独画则与图像批共存正常。
-    GN::RunRec.aFont.OutText(const_cast<char *>("."), 0, -8, -8, 4, 4, 0x00000000u);
+    // 文本与图像可自由混排——DA-1130-13 修复了「文本剪裁区泄漏到整帧」的 scissor bug 后，
+    // 逐项目回调里混 OutText 也正常呈现。
+    // warmup 用可见全不透明字形触发字体图集纹理/描述符集的首次创建——否则首笔可见文本
+    // （标题）会落到 defaultDS 白纹理上渲染成实心块；warmup 随后被背景覆盖，不可见。
+    char wbuf[4] = "A";
+    GN::RunRec.aFont.OutText(wbuf, 0, 0, 0, 32, 32, 0xFFFFFFFFu);
     GNg::ImageDraw(0, 0, 0, gWidth, gHeight, 0xFF0C1014u, 0, 0, 0, 0, 0, 0);
-    GN::RunRec.aFont.OutText(const_cast<char *>("GnVk UI 组件视觉验收"), 0, 40, 24, 700, 40, 0xFFFFFFFFu);
-    GN::RunRec.aFont.OutText(const_cast<char *>("cSLIDER · cSELECT_CALL · cSCROLL_LIST · cUI_GROUP · 文本 · 色谱"),
-                             0, 40, 64, 1000, 24, 0xFF6080A0u);
+    GNg::ImageDraw(0, 40, 30, 300, 8, 0xFFC0D0E0u, 0, 0, 0, 0, 0, 0);
+    GNg::ImageDraw(0, 40, 48, 620, 4, 0xFF6080A0u, 0, 0, 0, 0, 0, 0);
 
     // ── 左上：滑动条（满量程扫动）──
-    panel(40, 110, 560, 130, "滑动条 cSLIDER");
+    panel(40, 110, 560, 130, "Slider  cSLIDER");
     gSlider.x = 70; gSlider.y = 175; gSlider.w = 500; gSlider.h = 28;
     gSlider.SetVolume(0.5f + 0.45f * std::sin(t * 1.2f));
     {
@@ -149,10 +158,12 @@ GN_CALL void AppDisplay2D(uint nTime) {
         GNu::RecvInputUiObject = nullptr;
         gSlider.UpdateRun(16, &lv);
     }
-    GNg::ImageDraw(0, 70, 212, (int)(gSlider.GetVolume() * 300), 6, 0xFFA0E0C0u, 0, 0, 0, 0, 0, 0);
+    char vol[32];
+    std::snprintf(vol, sizeof(vol), "Volume %.0f%%", gSlider.GetVolume() * 100.0f);
+    GN::RunRec.aFont.OutText(vol, 0, 70, 208, 300, 22, 0xFFA0E0C0u);
 
     // ── 左下：选择联（轮播选中）──
-    panel(40, 260, 560, 150, "选择联 cSELECT_CALL");
+    panel(40, 260, 560, 150, "Select  cSELECT_CALL");
     if (gFrame == 0) gSelect.Init(6);
     gSelect.aSelect = (short)((gFrame / 36) % 6);
     {
@@ -162,7 +173,7 @@ GN_CALL void AppDisplay2D(uint nTime) {
     }
 
     // ── 右侧：滚动列表（内容流动）──
-    panel(640, 110, 600, 480, "滚动列表 cSCROLL_LIST");
+    panel(640, 110, 600, 480, "ScrollList  cSCROLL_LIST");
     gScrollOffset = gFrame / 6;
     if (gFrame == 0) {
         gScroll.InitStyleToData(scrollDraw8, 0, 0, 560, 420, false, 560, 48, 8, 0xffffffff, 0);
@@ -175,7 +186,7 @@ GN_CALL void AppDisplay2D(uint nTime) {
     }
 
     // ── 底部：色谱条 + 文本 ──
-    panel(40, 430, 560, 160, "色谱 / 文本");
+    panel(40, 430, 560, 160, "Palette / Text");
     for (int i = 0; i < 24; ++i) {
         float h = (float)i / 24.0f + t * 0.1f;
         h = h - std::floor(h);
@@ -189,10 +200,16 @@ GN_CALL void AppDisplay2D(uint nTime) {
         unsigned int col = 0xFF000000u | ((unsigned)(r * 255) << 16) | ((unsigned)(g * 255) << 8) | (unsigned)(b * 255);
         GNg::ImageDraw(0, 70 + i * 21, 470, 20, 40, col, 0, 0, 0, 0, 0, 0);
     }
-    GNg::ImageDraw(0, 70, 540, 480, 8, 0xFFE0E0E0u, 0, 0, 0, 0, 0, 0);
-    GNg::ImageDraw(0, 70, 556, 360, 8, 0xFFA0A0A0u, 0, 0, 0, 0, 0, 0);
-    // 帧进度条
-    GNg::ImageDraw(0, 40, 670, (int)((float)gFrame / gFrames * 600), 6, 0xFF506070u, 0, 0, 0, 0, 0, 0);
+    GNg::ImageDraw(0, 70, 532, 460, 6, 0xFFE0E0E0u, 0, 0, 0, 0, 0, 0);
+    GNg::ImageDraw(0, 70, 548, 340, 6, 0xFFA0A0A0u, 0, 0, 0, 0, 0, 0);
+    // 标题/副标题放在组件之后：组件回调里的 OutText 已把字体图集描述符集备好，
+    // 此时独立文本才落到字体纹理而非 defaultDS 白纹理（首笔文本会渲染成实心块的根因）。
+    char foot[64];
+    std::snprintf(foot, sizeof(foot), "frame %d / %d   %.1fs", gFrame, gFrames, t);
+    GN::RunRec.aFont.OutText(foot, 0, 40, 660, 600, 24, 0xFF8090A0u);
+    char hbuf[64];
+    std::snprintf(hbuf, sizeof(hbuf), "gnvk ui components: slider / select / scrolllist / palette");
+    GN::RunRec.aFont.OutText(hbuf, 0, 40, 630, 900, 24, 0xFFC0D0E0u);
     ++gFrame;
 }
 
