@@ -184,7 +184,7 @@ define runVideo
 	@ls -lh $(VIDEO_OUT)/$(5)
 endef
 
-.PHONY: glassBulbVideo glassCupVideo lightLabVideo deskLampVideo physicsVideo clothVideo fireVideo gizmoVideo gizmoInput undoDemo shadowProbe multiShadowDemo ragdollDemo ikDemo rootMotion animBlend characterPush skyShowcaseVideo
+.PHONY: glassBulbVideo glassCupVideo lightLabVideo deskLampVideo physicsVideo clothVideo fireVideo gizmoVideo gizmoInput undoDemo shadowProbe multiShadowDemo ragdollDemo ikDemo rootMotion animBlend characterPush skyShowcaseVideo uiShowcaseVideo
 physicsVideo:
 	$(call runVideo,physicsVideo,physics-frames,240,1280 720,physics-collision.mp4)
 deskLampVideo:
@@ -195,6 +195,8 @@ glassCupVideo:
 	$(call runVideo,glassCup,glassCup-frames,240,1280 720,glass-cup.mp4)
 skyShowcaseVideo:
 	$(call runVideo,skyShowcase,sky-frames,810,1280 720,sky-showcase.mp4)
+uiShowcaseVideo:
+	$(call runVideo,uiShowcase,uiShowcase-frames,240,1280 720,ui-showcase.mp4)
 lightLabVideo:
 	$(call cmakeBuild,lightLab)
 	@./$(BUILD)/lightLab --out $(VIDEO_OUT)/lightLab-frames --frames 360 --size 1280 720 --mode showcase

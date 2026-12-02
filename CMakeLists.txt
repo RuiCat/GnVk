@@ -189,7 +189,7 @@ if(GN_BUILD_EXAMPLES)
     # 普通示例：examples/<dir>/*.cpp → <name>
     foreach(name physicsBoxes characterDemo physicsVideo clothDemo fireLighting
                  editorGizmo gizmoInput undoDemo characterPush mmdViewer imoScene deskLamp lightLab glassBulb glassCup
-                 skyShowcase)
+                 skyShowcase uiShowcase)
         file(GLOB GN_SRC_${name} CONFIGURE_DEPENDS examples/${name}/*.cpp)
         gn_add_exe(${name} SRCS ${GN_SRC_${name}})
     endforeach()

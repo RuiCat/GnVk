@@ -2,6 +2,19 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — UI 组件视觉验收 examples/uiShowcase（导出 mp4）
+
+- **新增 `examples/uiShowcase/`**：一屏 UI 组件（cSLIDER/cSELECT_CALL/cSCROLL_LIST/cUI_GROUP/色谱）
+  面板化 + 时间动画（滑杆正弦扫动、选择联轮播、列表色相流动、色谱流动），离屏渲染 240 帧
+  → ffmpeg 合成 `ui-showcase.mp4`（1280×720 8s@30fps）；`make uiShowcaseVideo` 一键产出。
+- **与 tests/uiCheck 互补**：uiCheck 验逻辑/像素断言（对不对），uiShowcase 验视觉（看起来对不对）。
+- **踩坑约定（已写进 README，改渲染前必读）**：
+  1. headless 默认 ortho 800×600 不随离屏目标尺寸走，首帧须 `ViewCur->ReSize(0,0,w,h)`；
+  2. 字体先行：首笔 OutText 初始化图集/默认纹理，null-img ImageDraw  thereafter 才出像素；
+  3. **高频 font↔image 批交替会丢帧**（末批以外内容不呈现）——组件逐项目绘制回调只用 ImageDraw，
+     低频标题文本单独画则共存正常；纯 ImageDraw 路径（headlessCheck）始终可靠。
+- **验收**：mp4 产出（200K，frame0 vs frame120 差异 216702 像素证明动画）；make ci 全绿。
+
 ## 2026-11-30 — 新建 UI 组件测试项目 tests/uiCheck（10 站点，并入冒烟门禁）
 
 - **新增 `tests/uiCheck/`**：无窗口离屏（lavapipe）驱动真实 UI 组件 + 合成鼠标输入 + 像素回读，
