@@ -30,6 +30,22 @@ make              # 编译 libGN_mini.so
 make shaders      # 编译 GLSL → SPIR-V (如有着色器修改)
 ```
 
+### 分层编译（vk 后端三层，VK_LAYER_SPLIT）
+
+vk 后端按依赖方向分三层，各自编译成静态库再链接进 `libGN_mini.so`：
+
+```bash
+make -C src/graphics/_Vulkan/base      # V0 纯 vk 原语 → build-cmake/libgn_vk_base.a
+make -C src/graphics/_Vulkan/modules   # V1 设备参数化模块 → libgn_vk_modules.a
+make -C src/graphics/_Vulkan           # V2 交叉层（帧编排/绑定）→ libgn_vk_cross.a
+```
+
+- 三个 .a 由顶层 CMake 以 `--whole-archive` 全量吸收（PRIVATE 链接，防导出符号丢失/双实例）；
+- 每层 Makefile 是薄封装，编译定义唯一来源仍是根 `CMakeLists.txt`；
+- 依赖方向由 `tests/lint/vk_layers.sh` 门禁钉住（V0/V1 禁引擎上下文与向上 include），随 `make ci` 执行；
+- 业务示例在 `examples/`（`GN_BUILD_EXAMPLES` 开关），只许 include 公共头清单
+  `tests/lint/public_headers.txt`（L6 门禁）；引擎验证在 `tests/`（`GN_BUILD_TESTS`）。
+
 ## 创建应用
 
 应用入口是 `main.cpp` + 回调函数：

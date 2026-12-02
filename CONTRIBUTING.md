@@ -1,6 +1,6 @@
 # 贡献指南（CONTRIBUTING）
 
-GnVk / GN_mini 引擎的开发约定与提交要求。与 `docs/REFACTOR_PLAN.md` 的工程纪律一致，
+GnVk / GN_mini 引擎的开发约定与提交要求。与 `docs/archive/plans/REFACTOR_PLAN.md` 的工程纪律一致，
 机检门禁见 `tests/lint/` 与 `make ci`。
 
 ## 1. 构建与门禁

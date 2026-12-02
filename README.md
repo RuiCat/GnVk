@@ -152,7 +152,7 @@ GnVk/
 ├── src/
 │   ├── core/           # 引擎核心 (初始化/帧循环/内存/字符串)
 │   ├── graphics/       # 2D/3D 图形 (Vulkan 后端)
-│   │   └── _Vulkan/    # Vulkan 实现
+│   │   └── _Vulkan/    # Vulkan 实现（三层：base/ 纯 vk 原语、modules/ 设备参数化模块、根=交叉层；各编 .a）
 │   ├── audio/          # 音频系统 (OpenAL)
 │   ├── input/          # 输入处理
 │   ├── ui/             # UI 组件

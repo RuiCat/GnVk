@@ -1,6 +1,6 @@
 # Vulkan 后端三层拆分（VK_LAYER_SPLIT）
 
-> **状态**：🚧 进行中 — vk 后端按依赖方向拆三层：V0 base（vk 底层）/ V1 modules（只依赖 vk）/ V2 根目录（交叉依赖）；分层编译（每层 Makefile → .a → whole-archive 链接）已落地，B1/B3/B4-b 全部收尾（V1 达 15 模块，69 个上下文字段迁出），B4-a/B4-c 按设计维持 V2。
+> **状态**：✅ 现行 — vk 后端三层架构与门禁口径：V0 base（vk 底层）/ V1 modules（只依赖 vk，15 模块）/ V2 根（交叉）；分层编译（每层 Makefile → .a → whole-archive 链接）+ vk_layers.sh 门禁。B1/B3/B4-b 已收尾（69 个上下文字段迁出），B4-a/B4-c 按审计结论维持 V2（设计决定）。改 vk 模块归属或加新模块前必读。
 
 - 立档：2026-11-30，基于 HEAD `9accc36`（引擎/业务分离 S1–S3 之后）实测。
 - 上游：[ENGINE_BUSINESS_SPLIT_PLAN.md](ENGINE_BUSINESS_SPLIT_PLAN.md) 管引擎↔业务边界；本文件管 **vk 后端内部**的依赖分层。

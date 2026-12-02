@@ -2,10 +2,10 @@
 
 `docs/` 按「是否还要照着做」分成两层：
 
-- **顶层 `docs/*.md`（15 份）**：✅ 现行口径 + 🚧 进行中的规划——改代码前要看、或仍在推进的。
-- **归档 `docs/archive/`（34 份）**：已完成工作记录、被取代的历史设计、定日审计快照——
+- **顶层 `docs/*.md`（13 份）**：✅ 现行口径 + 🚧 进行中的规划——改代码前要看、或仍在推进的。
+- **归档 `docs/archive/`（36 份）**：已完成工作记录、被取代的历史设计、定日审计快照——
   只作背景资料追溯，**不要照着做**。按类型分三个子目录：
-  - `archive/plans/`（16）：📋/✅ 已完成的工作记录与落地账本（设计依据仍可参考）。
+  - `archive/plans/`（18）：📋/✅ 已完成的工作记录与落地账本（设计依据仍可参考）。
   - `archive/history/`（10）：📦 已被取代的旧设计/旧账本。
   - `archive/snapshots/`（8）：📊 某一天的量化审计，数字固定于当日。
 
@@ -69,11 +69,9 @@
 |---|---|---|
 | [REMAINING_GAPS.md](REMAINING_GAPS.md) | ✅ 现行 | **当前缺口清单**（唯一待办账本）：A/B/C/D 四组，标「已完成 / 已交付未启用 / 需资产 / 需桌面」 |
 | [INTEGRATION_PLAN.md](INTEGRATION_PLAN.md) | 🚧 规划 | 未接入实现的整合规划：审计总表 + Phase 0–2 分步执行计划；取代 NEXT_PHASE_PLAN 的排序职能 |
-| [REFACTOR_PLAN.md](REFACTOR_PLAN.md) | 🚧 进行中 | 工程化重构：C 彻底粒度已裁决（2026-11-26），G2 复核完成，冻结任务图 §13 |
 | [GI_RT_TYNDALL_PLAN.md](GI_RT_TYNDALL_PLAN.md) | 🚧 规划 | 光追 GI + 丁达尔；**无对应着色器，未实现** |
-| [UI_FIX_PLAN.md](UI_FIX_PLAN.md) | 🚧 规划 | UI 组件修复：排版 256 栈溢出（UI-A）+ 文件浏览器图标 Vulkan 适配（UI-B/DA-M3）；澄清输入直读等非缺陷 |
-| [ENGINE_BUSINESS_SPLIT_PLAN.md](ENGINE_BUSINESS_SPLIT_PLAN.md) | 🚧 进行中 | 引擎层/业务层分离：S1 目录（examples/）/ S2 公共 API 面（GN_VkApi.h、GN.h 收口）/ S3 L6 门禁已落地；S4 拆库可选未启动 |
-| [VK_LAYER_SPLIT.md](VK_LAYER_SPLIT.md) | 🚧 进行中 | vk 后端三层拆分：V0 base / V1 modules（13 模块）/ V2 根（交叉）；分层编译（每层 Makefile→.a→whole-archive 链接）+ B1/B3 收尾（55 上下文字段迁出）+ vk_layers.sh 门禁；B4 帧编排区维持 V2 |
+| [ENGINE_BUSINESS_SPLIT_PLAN.md](ENGINE_BUSINESS_SPLIT_PLAN.md) | ✅ 现行 | 引擎/业务边界口径：examples/ 目录 + GN_VkApi.h 公共面 + L6 门禁（public_headers.txt）；S4 拆库可选未启动 |
+| [VK_LAYER_SPLIT.md](VK_LAYER_SPLIT.md) | ✅ 现行 | vk 三层架构与门禁：V0 base / V1 modules（15 模块）/ V2 根；分层编译（每层 Makefile→.a→whole-archive）+ vk_layers.sh；69 上下文字段迁出，B4-a/c 维持 V2 |
 
 ---
 
@@ -81,6 +79,8 @@
 
 | 文档 | 状态 | 一句话 |
 |---|---|---|
+| [REFACTOR_PLAN.md](archive/plans/REFACTOR_PLAN.md) | 📋 已完成 | 工程化重构 B1–B10（C 彻底粒度裁决 + 冻结任务图 §13）；后续演进见 VK_LAYER_SPLIT / ENGINE_BUSINESS_SPLIT_PLAN |
+| [UI_FIX_PLAN.md](archive/plans/UI_FIX_PLAN.md) | 📋 已完成 | UI 组件修复收口：UI-A 栈溢出已修（DA-1130-09）、UI-B 核实非缺陷（DA-M3）、3 项 by-design 不修 |
 | [CAMERA_PLAN.md](archive/plans/CAMERA_PLAN.md) | 📋 已完成 | C0–C5：`cCAMERA` 移动原语 + 自由/轨道/跟随 + 自动取景 |
 | [AXIS_UNIFICATION_PLAN.md](archive/plans/AXIS_UNIFICATION_PLAN.md) | 📋 已完成 | 统一坐标系迁移（U0–U5）；残余项是真机视觉复验 |
 | [GI_PLAN.md](archive/plans/GI_PLAN.md) | 📋 已完成 | G0–G5：G-Buffer 补齐、IBL、SSAO、SSGI、探针 |

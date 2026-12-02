@@ -1,6 +1,9 @@
 # 引擎底层架构综合分析 + 统一方案
 
 > **状态**：✅ 现行 — 架构统一 A1–A7 的问题登记与落地结果；分层 lint 与错误入口的规范在此。
+>
+> 后续演进：引擎/业务边界见 [ENGINE_BUSINESS_SPLIT_PLAN.md](ENGINE_BUSINESS_SPLIT_PLAN.md)（examples/ + 公共 API 面 + L6 门禁）；
+> vk 后端内部三层见 [VK_LAYER_SPLIT.md](VK_LAYER_SPLIT.md)（V0 base / V1 modules / V2 根 + 分层编译 + vk_layers 门禁）。
 
 > 2026-11-24。基于对 164 个 .cpp / 91,802 行的实测扫描，不是印象。
 > 关联：`ENTITY_CONTROLLERS_PLAN.md`（上层的控制器规划）、`ENGINE_ARCHITECTURE.md`（原描述）。
