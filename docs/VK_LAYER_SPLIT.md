@@ -86,7 +86,11 @@ vkOnceCmd（9 处 GN_Vk.，全是 device/queue/pool 三句柄）属「一步可�
     `modules/vkParticleSim`（compute 管线走共享回调契约 `base/vkComputePipe.h` 的
     `fnComputePipeCreate`；步长/参数裸值化；绘制侧接线与引擎契约校验留绑定层，
     workgroup 常量 static_assert 钉住同源）；
-  - 后续：vkSsao/vkSsgi（引用 187/282，需先抽资源句柄包）。
+  - **B3-3 已落地（2026-11-30）**：vkDecal → `modules/vkDecalDraw`、vkPrecipitation →
+    `modules/vkPrecipDraw`；两份逐字相同的槽环逻辑抽公共 `modules/vkVertexSlots`
+    （帧奇偶×帧内序号 4 槽、2× 扩容、失败保留旧缓冲）；图形管线回调带 renderPass/samples/
+    视口，固定深度/混合/顶点布局状态由绑定层按契约填；展开逻辑（引擎 item/particle 类型）留绑定层；
+  - 后续：vkCloudCube（30 处，实例化盒 + UBO），再后 vkSsao/vkSsgi（引用 187/282，需先抽资源句柄包）。
 - **B4 重耦合区**（维持 V2）：vk3dInit/vk3dPasses/vkFrame2d/vkEnvironment/vkRenderQueue 等
   （GN_Vk. 引用 100+）是帧编排与上下文本体，短期不参数化；强行拆会制造假边界。
 - 每批验收：单测/gpuCheck/smoke 零回归、强符号零破坏、vk_layers.sh 全绿、`make ci` 通过。
@@ -94,6 +98,6 @@ vkOnceCmd（9 处 GN_Vk.，全是 device/queue/pool 三句柄）属「一步可�
 ## 5. 边界与诚实披露
 
 - 首批只移动了**真正可分**的 8 个文件；57 个上下文绑定文件仍在 V2，分层是渐进的，不是一次性重写。
-- V1 目前 7 个模块（rtDenoise/rtTemporal/bindingLayoutGpu/imageUpload/bloom/clothSim/particleSim），V0 有 validation/onceCmd/memUtil/uboBuf/descUtil/spvUtil/computePipe 契约 + bindingLayout 契约；规模仍小是事实，路线图 B1/B3 逐步扩容。
+- V1 目前 10 个模块（rtDenoise/rtTemporal/bindingLayoutGpu/imageUpload/bloom/clothSim/particleSim/vertexSlots/decalDraw/precipDraw），V0 有 validation/onceCmd/memUtil/uboBuf/descUtil/spvUtil/computePipe 契约 + bindingLayout 契约；路线图 B3 剩 vkCloudCube 与 vkSsao/vkSsgi（后者需先抽资源句柄包）。
 - `vkBindingLayout.h` 是纯 CPU 数值镜像（不含 vulkan.h），放 V0 是因为它是 vk 绑定契约的地基；
   其实现文件用引擎 eSKIN_* 枚举，按口径留 V2——头与实现分层是有意为之。

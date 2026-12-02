@@ -2,6 +2,14 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — vk 分层 B3-3：decal/precip 绘制核心入 modules + 槽环去重（vkVertexSlots）
+
+- **两个绘制模块参数化**：vkDecal（265 行）→ `modules/vkDecalDraw` + 根层 vkDecalBinding；vkPrecipitation（324 行）→ `modules/vkPrecipDraw` + 根层 vkPrecipitationBinding。
+- **槽环去重**：两份逐字相同的「帧奇偶×帧内序号 4 槽 + 2× 扩容 + 失败保留旧缓冲」逻辑抽公共 `modules/vkVertexSlots`（vertexSlotsInit/Destroy/AcquireMapped/ReleaseMapped/CurrentBuffer）。
+- **职责切分**：核心管槽环/管线布局/push 录制（裸顶点/float）；绑定层管展开（sDECAL_RENDER_ITEM 四边形 / sPARTICLE billboard + 相机向量）、管线契约翻译（sVERTEX_LAYOUT 按 offsetof + 固定深度/混合/CW 状态）、帧状态（initialized/in3DPass/currentFrame/commandBuffers）；renderPass/samples 创建时记录供 resize 重建。
+- **ABI**：新增 15 符号（vertexSlots×5、decalDraw×5、precipDraw×5，已登记），无移除；公开 API 与 recreate* 内部接口签名零变化，vk3dPasses/vkSwapchain 调用方零改动。
+- **验收**：make ci 全绿（单测 1023/0、smoke 13/0、gpuCheck 172/0、vk_layers 越界 0、warnings 206<500）。
+
 ## 2026-11-30 — vk 分层 B3-2：cloth/particle compute 核心入 modules（共享 compute 回调契约）
 
 - **两个 compute 模块参数化**：vkClothCompute（386 行，双 SSBO 乒乓）→ `modules/vkClothSim` + 根层 vkClothComputeBinding；vkParticleCompute（349 行，SSBO+UBO）→ `modules/vkParticleSim` + 根层 vkParticleComputeBinding。
