@@ -105,8 +105,35 @@ vkOnceCmd（9 处 GN_Vk.，全是 device/queue/pool 三句柄）属「一步可�
     vk3dPasses/vkDescriptorGuard/vkRenderQueue/vkRtGiPass 改隐藏访问器。
   - **B3 功能模块参数化至此收尾**：bloom/clothSim/particleSim/decalDraw/precipDraw/
     cloudCubeDraw/ssao/ssgi 全部落地；剩余 V2 为帧编排/资源缓存/上下文本体（B4 维持区）。
-- **B4 重耦合区**（维持 V2）：vk3dInit/vk3dPasses/vkFrame2d/vkEnvironment/vkRenderQueue 等
-  （GN_Vk. 引用 100+）是帧编排与上下文本体，短期不参数化；强行拆会制造假边界。
+- **B4 重耦合区分析（2026-11-30 审计，62 个 V2 .cpp、3492 处上下文引用）**——B4 不是铁板一块，按耦合性质分三类：
+
+  **B4-a 帧编排 / 设备 hub（维持 V2，不参数化）**：vk3dPasses(342 引用/166 帧状态)、vkFrame2d(208)、
+  vk3dForward(102)、vkSwapchain(104)、vkRenderTarget(89)、vkInit(169)、vkDevice(87)、vk3dInit(263)、
+  vk3dInitScene(187)、vk3dShutdown(190)、vkRenderQueue(151)、vkLayerPbr(115)。
+  它们消费的是 **hub 资源**——被大量文件共享、本质上就是「引擎当前帧/设备状态」：
+  device(52 文件)、initialized(36)、aPipelineCache(27)、descriptorPool(25)、swapchainExtent(24)、
+  currentFrame/commandBuffers(21)、in3DPass(19)、renderPass3D(16)、msaaSamples(13)、
+  deferredLightDescriptorSet(11)、vertexBuffer3D/vtxOfs3D(8)、defaultSampler/defaultImageView(7)。
+  把这些参数化 = 给每个函数传一个巨型句柄包，边界是假的、回归面是全引擎，**收益为负，不做**。
+
+  **B4-b 子系统私有资源（可续做上下文瘦身，ssao/ssgi 已验证模式）**：
+  | 字段组 | 字段数 | 引用 | 消费文件 | 判定 |
+  |---|---|---|---|---|
+  | probe*（DDGI 探针图/UBO/采样器） | 7 | 46 | 仅 vkProbe.cpp | ✅ 最干净，零外部字段消费（test hooks/测试均不直读） |
+  | nightSky*（夜空 UBO 等） | 4 | 22 | 仅 vkNightSky.cpp | ✅ 同上 |
+  | envBake*（环境烘焙图/fb/管线） | 12 | 80 | vkEnvironment + vkNightSky | ⚠️ 2 消费方，需小句柄包 |
+  | envPrefiltered*/brdf*（IBL 共享资源） | 9 | 67 | env + gi + layerPbr | ❌ 半 hub，留上下文 |
+  | giUBO*（GI 契约 UBO） | 2 | 49 | 7 文件 | ❌ hub，留上下文 |
+  做 probe+nightSky 可再迁 11 字段（上下文 215→204），模式与 B3-5/6 完全相同、风险低；
+  envBake 视收益再定。**这是 B4 里唯一值得动的部分。**
+
+  **B4-c 零上下文引用的契约实现（维持 V2，按口径属交叉）**：vkPipeline(375 行)、vkShaderProgram(183)、
+  vkBindingLayout(155)、vkShader(111)、vkRenderFrame(67)——0 处 GN_Vk. 引用，但 include 引擎 L2
+  契约头（GN_Pipeline/GN_Shader/GN_RenderPipeline/GN_3Dmodel），按「只依赖 vk」口径属交叉。
+  降层需镜像/纯化契约头（eVK_SKIN 手法），契约复制有漂移成本，**不建议**。
+
+  **结论**：B4-a/B4-c 维持 V2 是设计决定而非遗留；可选的收尾只有 B4-b 的 probe+nightSky
+  （11 字段，低风险）。做完或不做，分层架构都已成型——继续拆的边际收益递减。
 - 每批验收：单测/gpuCheck/smoke 零回归、强符号零破坏、vk_layers.sh 全绿、`make ci` 通过。
 
 ## 5. 边界与诚实披露
