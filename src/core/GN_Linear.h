@@ -1,5 +1,8 @@
 #ifndef _GN_LINEAR_H_
 #define _GN_LINEAR_H_
+#include "containers/baseTypes.h" // B0a扩展：GN_API / uint8 自含
+#include "GN_Array.h" // B0a扩展：GN::sLIST
+#include "GN_2Dmath.h" // B0a扩展：sVEC2 值参 Linear 重载（L1→L2 既有接缝，白名单登记）
 
 /************************************************************ 快速插值 ***************************************************************/
 template <class T>

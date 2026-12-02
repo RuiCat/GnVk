@@ -1,5 +1,7 @@
 #ifndef _GN_INPUTACT_H_
 #define _GN_INPUTACT_H_
+#include "GN_Init.h"  // B0a扩展：GN_INIT_API
+#include "GN_Array.h" // B0a扩展：GN::sLIST / P<>
 
 // GN_InputAct.h — 输入"动作"基类：把「按住不动」「按住摇晃」这类手势封装成可轮询对象。
 //

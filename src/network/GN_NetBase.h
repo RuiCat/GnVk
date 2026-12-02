@@ -1,3 +1,5 @@
+#include "containers/baseTypes.h" // B0a扩展：GN_API 自含（NET_API 别名需要）
+#include "GN_Array.h" // B0a扩展：GN::sLIST
 #ifndef NET_USING_INDEPENDENT
 #define NET_API GN_API
 #else

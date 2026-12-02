@@ -1,5 +1,7 @@
 #ifndef _GN_ED_PLUGIN_H_
 #define _GN_ED_PLUGIN_H_
+#include "containers/baseTypes.h" // B0a扩展：GN_API
+#include "GN_UiPopDlg.h"          // B0a扩展：GNu::sSIM_MENU（ui L5，plugin 向下）
 /************************************************************************ 编辑器插件接口 ****************************************************************************************************************************************/
 namespace GNu {
 enum eCOPY_OPT { //复制副本操作方式

@@ -2,6 +2,29 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — B0a 扩展：UI 链外 18 个头自含收清零，全仓 181/181，headers.sh --strict 进 lint-strict
+
+- **范围**：B0a 收尾时余下的 18 个 UI 链外失败头（audio/core/graphics/input/network/platform/plugin），
+  同款手法逐个补最小合法依赖，三轮 cascade 收清：
+  - 基础类型自含：GN_Audio/GN_Linear/GN_Input/GN_Main/GN_NetBase 等补 baseTypes/GN_Array；
+  - 同层/向下 include：GN_2DArea→GN_2Dmath、GN_3Dmodel→GN_ImageTypes、vkInternal→GN_3Dmath、
+    GN_3Dlight→<cstdint>、GN_InputAct→GN_Init+GN_Array、GN_EdPlugin→GN_UiPopDlg、
+    GN_Audio→_Sound/GN_Sound+GN_Format、GN_Input→GN_2D、GN_NetTrans→GN_Net+GN_NetBase+GN_Sys+GN_Format；
+  - 平台宏自带：GN_Net.h 补 GN_SysDef.h（`#ifndef _LINUX_` 的 net/if_dl.h 守卫不再靠伞头）；
+  - 伞头 hack 拆除：vkRenderFrame.h 的 `#include <GN.h>` 改 baseTypes+GN_3Dmath，
+    sFRAME_3D_SCOPE 前向声明（unique_ptr 成员、构造/析构在 .cpp，GN_USING_3D 守卫外也能编）；
+  - 指针参数用前向声明避免向上 include：GN_Main.h 的 GNg::sIMAGE、GN_NetTrans.h 的 GNg::sIMAGE。
+- **分层登记**：GN_Def.h→uiTypes/GN_Frame/GN_Audio（core 的 UI 共享引用序列化胶水，既有接缝）、
+  GN_Linear.h→GN_2Dmath（sVEC2 值参重载）、GN_Main.h→baseTypes（L0/L1 粗粒度映射，同 GN_Sys 先例）
+  共 5 条进 layers.sh 白名单并写明原因。
+- **门禁升级**：`headers.sh --strict` 并入 `make lint-strict`——全仓 181 个头 0 失败，
+  头自含从「基线只减不增」升级为「任何失败即阻断」；abi/headers-baseline.txt 清空。
+- **验收**：`headers.sh` 全仓 **0/181 失败**；`make ci` 全绿——单测 1024/0、gpuCheck 172/0/0、
+  uiCheck 15/0、smoke 14/0、warnings 206<500、layers 白名单外越级 0；`nm -D` **4431 符号零差异**。
+  回滚点 snap-20261203-054537。
+- **未做**：其余 ~28 处 include 伞头 <GN.h> 的头虽已能单独编译（靠自身 include 闭包），
+  伞头引用本身未拆（多为「必须先于本组头」的模块宏口径，拆除需模块宏下沉，另立任务）。
+
 ## 2026-12-03 — B0a：上游头自含落地，UI 头 12/12 可单独编译（全仓头失败 66→18）
 
 - **①typedef 下沉**：`GT_PFUNC_*` 六个函数指针 typedef + `GN_USING_PARALLEL_MAX` 从 `GN.h` 下沉

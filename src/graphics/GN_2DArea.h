@@ -1,5 +1,7 @@
 #ifndef _GN_2DAREA_H_
 #define _GN_2DAREA_H_
+#include "containers/baseTypes.h" // B0a扩展：GN_API / uint8 自含
+#include "GN_2Dmath.h" // B0a扩展：sVEC2（同层）
 /**************************************************** 空间区划产生实用函数 **********************************************************/
 namespace GNg {
 struct sAREA_QUADS2 //四边形区域2D

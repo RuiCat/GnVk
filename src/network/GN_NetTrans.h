@@ -1,5 +1,12 @@
 #ifndef _GN_NETTRANS_H_
 #define _GN_NETTRANS_H_
+#include "_Net/GN_Net.h" // B0a扩展：inet_addr / in_addr（socket 平台头，同层）
+#include "GN_NetBase.h"  // B0a扩展：NET_API
+#include "_Sys/GN_Sys.h" // B0a扩展：GN_sTHREAD（平台层，向下）
+#include "GN_Format.h"   // B0a扩展：GNg::COLOR_FORMAT（core 层，向下）
+namespace GNg { struct sIMAGE; } // B0a扩展：指针参数前向声明即可
+#include "GN_Format.h"   // B0a扩展：GNg::COLOR_FORMAT（core 层，向下）
+namespace GNg { struct sIMAGE; } // B0a扩展：指针参数前向声明即可
 #define GN_MAX_BUF_HTTP_HEAD 2048 //HTTP报头最大缓存大小
 #define GN_MAX_BUF_TCP 67000000 //TCP 1次最大传输量
 #define GN_MAX_BUF_UDP 540 //UDP 1次最大传输量

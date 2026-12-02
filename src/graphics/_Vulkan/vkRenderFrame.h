@@ -13,7 +13,9 @@
 //
 // 边界：**不创建任何 Vulkan 资源**，只调用既有 pass 函数；不改 pass 实现。
 // 属于 L3（_Vulkan），因为它直接组合 pass；上层（tests/、GN_Entity）不需要包含它。
-#include <GN.h> // GN_API / sMAT44 / sVEC3 / GN_USING_3D
+#include "containers/baseTypes.h" // B0a扩展：GN_API（原 include <GN.h> 伞头 hack 已拆除）
+#include "GN_3Dmath.h"            // B0a扩展：sMAT44 / sVEC3
+#include <cstdint>
 
 #include <memory>
 
@@ -22,6 +24,7 @@ class cMODEL;
 }
 
 namespace GNg {
+struct sFRAME_3D_SCOPE; // B0a扩展：前向声明即可（unique_ptr 成员，构造/析构在 .cpp）
 
 // 一帧的公共输入。字段全部直接取自相机与光源，不做任何推导。
 struct sRENDER_FRAME_DESC {

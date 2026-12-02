@@ -1,5 +1,9 @@
 #ifndef _GN_AUDIO_H_
 #define _GN_AUDIO_H_
+#include "containers/baseTypes.h" // B0a扩展：GN_API / uint8 自含
+#include "GN_Array.h"        // B0a扩展：P<>
+#include "_Sound/GN_Sound.h" // B0a扩展：GNa_sSOUND（sSOUND 基类，音频底层）
+#include "GN_Format.h"       // B0a扩展：iFILE_AUDIO（core 层，向下）
 
 // GN_Audio.h — GNa 命名空间的音频入口：一次性音效 + 流式 BGM。
 //

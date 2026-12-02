@@ -110,6 +110,7 @@ lint-strict:
 	@bash tests/lint/layers.sh --strict
 	@bash tests/lint/vk_layers.sh
 	@bash tests/lint/ui_layers.sh
+	@bash tests/lint/headers.sh --strict
 	@bash tests/lint/output.sh
 	@bash tests/lint/context_groups.sh
 	@bash tests/lint/input.sh

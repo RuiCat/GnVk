@@ -4,6 +4,7 @@
 
 #include <vulkan/vulkan.h>
 #include <cstdint>
+#include "GN_3Dmath.h" // B0a扩展：sMAT44（L3→L2 向下）
 #include <vector>
 
 #include "GN_3DclothGPU.h" // P9：布料 SSBO 描述（绘制模块按网格参数生成索引）

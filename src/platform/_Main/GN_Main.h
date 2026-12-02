@@ -1,5 +1,7 @@
 #ifndef _GN_MAIN_H_
 #define _GN_MAIN_H_
+#include "containers/baseTypes.h" // B0a扩展：GN_API / uint8 自含
+namespace GNg { struct sIMAGE; } // B0a扩展：指针参数前向声明即可（避免 L0→L2 向上 include）
 
 // ╔══════════════════════════════════════════════════════════╗
 // ║  GN_mini — GLFW + Vulkan 平台层                        ║

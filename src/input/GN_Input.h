@@ -1,6 +1,9 @@
 #pragma once
 #ifndef _GN_INPUT_H_
 #define _GN_INPUT_H_
+#include "containers/baseTypes.h" // B0a扩展：GN_API / uint8 自含
+#include "GN_Array.h" // B0a扩展：P<>
+#include "GN_2D.h"    // B0a扩展：GNg::cVIEW2D（graphics L2，向下）
 
 /* 请在编译环境里的预处理定义添加以下其中一个宏来确定代码的应用模式 */
 //#define GN_INIT_USING_SDK                       //SDK方式使用

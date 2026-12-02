@@ -1,5 +1,8 @@
 #ifndef _GND_H_
 #define _GND_H_
+#include "uiTypes.h"  // B0a扩展：GNu::cSHARE_DATA / iUI_OBJECT（L1→L5 既有接缝，白名单登记）
+#include "GN_Frame.h" // B0a扩展：GNg::cFRAME_RC 嵌套类型（L1→L2 既有接缝，白名单登记）
+#include "GN_Audio.h" // B0a扩展：GNa::sSOUND（L1→L5 既有接缝，白名单登记）
 /************************************************* 2D 内容 ***************************************************************/
 #ifdef GT_USING_OPENGL
 //获得矫正红蓝分量的颜色(  颜色 )  由于不同的系统关系, 系统颜色可能会有红色和蓝色掉转的情况

@@ -1,6 +1,8 @@
 #pragma once
 #ifndef _GN_3DLIGHT_H_
 #define _GN_3DLIGHT_H_
+#include <cstdint>
+#include "containers/baseTypes.h" // B0a扩展：GN_API / uint8 自含
 // ╔══════════════════════════════════════════════════════════╗
 // ║  GN_mini — 3D 光源系统                                  ║
 // ║  方向光 / 点光源 / 聚光灯 + GPU UBO 布局                 ║

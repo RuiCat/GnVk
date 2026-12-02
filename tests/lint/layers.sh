@@ -62,6 +62,10 @@ level_of_dir() {
 #                                  core 2D 动画筐的值成员/默认参需要 graphics 2D 类型（B0a 显式化既有接缝）
 #   GN_RunRec.h:GN_DrawArea.h/GN_Font.h
 #                                  诊断记录器按值持有绘制区数组与字体成员（同 GN_Frame.h 接缝，B0a）
+#   GN_Def.h:uiTypes.h/GN_Frame.h  core 的 UI 共享引用序列化胶水（GT_cUI_SHARE_DATA_*）按设计
+#                                  引用 UI 基础类型与动画筐嵌套类型（既有接缝，B0a 扩展显式化）
+#   GN_Main.h:baseTypes.h          平台入口需 GN_API/uint8 基础类型；baseTypes 实为最底层
+#                                  基础设施，L0/L1 目录映射是粗粒度口径（同 GN_Sys.h:GN_Array.h）
 #   GN_Sys.h:GN_Array.h            GT_sPROC_INFO 按值持有 P<char>，需容器安全指针完整定义；
 #                                  容器实为最底层基础设施，L0/L1 目录映射是粗粒度口径（B0a）
 KNOWN_VIOLATIONS='
@@ -83,6 +87,11 @@ src/core/GN_Frame.h:GN_2D.h
 src/core/GN_RunRec.h:GN_DrawArea.h
 src/core/GN_RunRec.h:GN_Font.h
 src/platform/_Sys/GN_Sys.h:GN_Array.h
+src/platform/_Main/GN_Main.h:baseTypes.h
+src/core/GN_Def.h:uiTypes.h
+src/core/GN_Def.h:GN_Frame.h
+src/core/GN_Def.h:GN_Audio.h
+src/core/GN_Linear.h:GN_2Dmath.h
 '
 
 is_known() {

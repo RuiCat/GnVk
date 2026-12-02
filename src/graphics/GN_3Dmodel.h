@@ -1,6 +1,8 @@
 #pragma once
 #ifndef _GN_3DMODEL_H_
 #define _GN_3DMODEL_H_
+#include "containers/baseTypes.h" // B0a扩展：GN_API / uint8 自含
+#include "GN_ImageTypes.h" // B0a扩展：sIMAGE（同层）
 // ╔══════════════════════════════════════════════════════════╗
 // ║  GN_mini — 3D 模型系统                                  ║
 // ║  OBJ 加载 + GPU 上传 + 绘制                             ║

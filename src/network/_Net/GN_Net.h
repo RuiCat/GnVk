@@ -52,6 +52,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <sys/socket.h>
+#include "_SysDef/GN_SysDef.h" // B0a扩展：_LINUX_ 平台宏自带（net/if_dl.h 守卫需要）
 #include <sys/types.h>
 #include <netinet/in.h>
 
