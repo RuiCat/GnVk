@@ -185,6 +185,9 @@ GN_VK_INTERNAL void recreate3DSsaoTargets(); // resize：R8 目标/fb/管线 + �
 GN_VK_INTERNAL bool isSsaoEnabled();         // 读 GI UBO indirect.w（0=关）
 GN_VK_INTERNAL void updateSsaoUniforms(const sMAT44 &viewProj);
 GN_VK_INTERNAL void recordSsaoPasses(VkCommandBuffer cb);
+// B3-5：SSAO 资源已迁 modules/vkSsao（sSsao）；经访问器取，不再直读 GN_Vk.ssao*。
+GN_VK_INTERNAL bool ssaoPipelineReady();
+GN_VK_INTERNAL VkDescriptorSet ssaoCanonicalDescriptorSet();
 GN_VK_INTERNAL void init3DSsgi();        // G4：半分辨率 SSGI raw/denoise 资源（默认关）
 GN_VK_INTERNAL void destroy3DSsgi();
 GN_VK_INTERNAL void recreate3DSsgiTargets(); // resize：半分辨率目标/fb/管线 + 描述符重写

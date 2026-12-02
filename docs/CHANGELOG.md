@@ -2,6 +2,15 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — vk 分层 B3-5：SSAO 核心入 modules + 上下文瘦身首例（21 字段迁出）
+
+- **vkSsao（420 行、187 处上下文引用）参数化**：→ `modules/vkSsao`（V1）+ 根层 vkSsaoBinding（V2）。
+- **上下文瘦身首例**：21 个 ssao* 资源字段（raw/blur 图/内存/视图、采样器、双 render pass/fb、双描述符布局/集、双管线布局/管线、UBO 缓冲/内存）从引擎全局上下文迁入核心 sSsao struct；GN_Vk 全局符号名不变、尺寸缩小（内部布局变更，D2 允许，已登记）。
+- **职责切分**：核心管自有资源全生命周期 + UBO 前 128 B 写入（viewProj/invViewProj 裸 float）+ 双 pass 录制；绑定层管 GI UBO 启用位读取（giParams 契约）、逆矩阵（引擎数学 Mat44Inverse）、延迟 binding12=blurAO 合成接线（V0 单像写入）、管线契约翻译、UBO 尺寸/默认字节（sizeof(sSSAO_UBO)/makeDefaultSsaoUbo 不入核心）。
+- **消费方改访问器**：vk3dPasses 就绪判断 → ssaoPipelineReady()；vkDescriptorGuard 规范集名单 → ssaoCanonicalDescriptorSet()（均 GN_VK_INTERNAL 隐藏）；init/destroy/recreate/isSsaoEnabled/updateSsaoUniforms/recordSsaoPasses 签名零变化。
+- **ABI**：新增 9 导出符号（已登记），强符号零移除；vk_layers 越界 0。
+- **验收**：make ci 全绿（单测 1023/0、smoke 13/0、gpuCheck 172/0、warnings 206<500）。
+
 ## 2026-11-30 — vk 分层 B3-4：cloudCube 绘制核心入 modules（UBO 复用 V0 uboBuf）
 
 - **vkCloudCube（253 行）参数化**：→ `modules/vkCloudCubeDraw`（V1）+ 根层 vkCloudCubeBinding（V2）。

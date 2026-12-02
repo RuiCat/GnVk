@@ -455,7 +455,7 @@ void GN_VkBegin3DPassDeferred(const sMAT44 *viewProj, const sVEC3 *cameraPos,
 // G2b：SSAO Pass（在 GN_VkDraw3D_GBuffer 之后、GN_VkDeferredLighting 之前调用）。
 // GI UBO 的 indirect.w<=0 时直接返回（默认关，不跑 pass，观感/开销不变）。
 void GN_VkSSAOPass() {
-    if(!GN_Vk.initialized || GN_Vk.ssaoPipeline == VK_NULL_HANDLE) return;
+    if(!GN_Vk.initialized || !ssaoPipelineReady()) return;
     if(!isSsaoEnabled() || !GN_Vk.hasDeferredViewProj) return;
     if(GN_Vk.in3DPass) {
         vkCmdEndRenderPass(GN_Vk.commandBuffers[GN_Vk.currentFrame]);
