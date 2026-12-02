@@ -69,6 +69,11 @@ vkOnceCmd（9 处 GN_Vk.，全是 device/queue/pool 三句柄）属「一步可�
   - `modules/vkImageUpload`：持久上传缓存参数化（sImageUploader 状态 struct + Init/Begin/End/Destroy），
     根层 vkImageUploadBinding.cpp 持全局实例并保留 initialized 守卫，旧接口与调用方零改动。
   - 后续候选：vkPostProcess（POST UBO 管理，需先裁决 sPOST_UBO 契约头归属）等。
+- **B1-2 已落地（2026-11-30）**：`base/vkUboBuf`（持久 host-visible UBO 缓冲：创建/映射/写入/销毁）
+  与 `base/vkDescUtil`（缓冲描述符 / 双像对描述符写入助手）两个 V0 原语；
+  vkPostProcess 的缓冲生命周期与 composite 绑定、vkAtmosphereBindings 的 LUT 像对写法改用原语。
+  **契约头归属裁决**：不复制/不下沉 sPOST_UBO——核心原语按裸字节操作，POST 语义（校验/钳制/srgbEncode）留 V2，
+  引擎契约头（postParams.h/giParams.h）维持引擎公共面不动。
 - **B2 契约实现归层**：vkPipeline/vkShader/vkShaderProgram/vkRenderFrame 依赖的是引擎 L2 **CPU 契约**
   （GN_Pipeline/GN_Shader/GN_RenderPipeline/GN_3Dmodel）——按口径属交叉，留 V2；
   若未来契约头自身下沉为纯描述（如 vkBindingLayout.h 的数值镜像手法），可再降层。

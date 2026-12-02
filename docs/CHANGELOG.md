@@ -2,6 +2,14 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — vk 分层 B1-2：V0 原语扩容（vkUboBuf / vkDescUtil）
+
+- **新增 V0 原语**：`base/vkUboBuf`（持久 host-visible UBO 缓冲：uboBufCreate/Write/Destroy，按裸字节操作、不认引擎 UBO 契约）；`base/vkDescUtil`（vkWriteDescriptorBuffer / vkWriteDescriptorImagePair 描述符写入助手）。
+- **V2 改用原语**：vkPostProcess 的缓冲生命周期 + composite binding 2 绑定、vkAtmosphereBindings 的 LUT 像对写法（天空 2/3、延迟 24/25）下沉到 V0；POST 语义（sPOST_UBO 校验/钳制/srgbEncode/曝光换算）留 V2。
+- **契约头归属裁决**：不复制/不下沉 sPOST_UBO——postParams.h/giParams.h 维持引擎公共面；原语按字节操作避开契约依赖（B1 遗留问题就此收口）。
+- **ABI**：新增 5 符号（已登记），无移除；旧接口（init3DPost/destroy3DPost/isPostReady/GN_VkSetPost 等）零变化。
+- **验收**：make ci 全绿（单测 1023/0、smoke 13/0、gpuCheck 172/0、vk_layers 越界 0、warnings 206<500）。
+
 ## 2026-11-30 — vk 分层编译（.a）+ B1 原语参数化首批（VK_LAYER_SPLIT）
 
 - **分层编译**：vk 三层各自编译成静态库——CMake 新增 `gn_vk_base`/`gn_vk_modules`/`gn_vk_cross` 三个 STATIC 目标（PIC ON，flags/宏/include 与 GN_mini 同源变量），GN_mini 以 `-Wl,--whole-archive` 全量吸收（防按需抽取静默丢导出符号）。

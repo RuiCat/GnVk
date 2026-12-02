@@ -6,6 +6,8 @@
 #include <GN.h>
 #include "GN_Vk.h"
 #include "vkInternal.h"
+#include "vkUboBuf.h"   // V0：持久 UBO 缓冲原语（B1-2）
+#include "vkDescUtil.h" // V0：描述符写入助手（B1-2）
 
 #include <cstring>
 
@@ -13,9 +15,7 @@ namespace GNg {
 
 namespace {
 
-VkBuffer s_postBuffer = VK_NULL_HANDLE;
-VkDeviceMemory s_postMemory = VK_NULL_HANDLE;
-void *s_postMapped = 0;
+sUboBuf s_postBuf; // B1-2：缓冲生命周期交给 V0 原语；本文件只管 POST 语义
 GN3d::sPOST_UBO s_postUbo = GN3d::makeDefaultPostUbo();
 
 bool isSrgbSwapchainFormat(VkFormat format) {
@@ -23,58 +23,27 @@ bool isSrgbSwapchainFormat(VkFormat format) {
 }
 
 void writePostUbo() {
-    if(!s_postMapped) return;
     // sRGB 交换链由硬件编码；非 sRGB（UNORM/float）由 composite 显式编码。
     s_postUbo.srgbEncode = isSrgbSwapchainFormat(GN_Vk.swapchainFormat) ? 0.0f : 1.0f;
-    std::memcpy(s_postMapped, &s_postUbo, sizeof(s_postUbo));
+    uboBufWrite(&s_postBuf, &s_postUbo, sizeof(s_postUbo));
 }
 
 void bindPostDescriptor() {
-    if(GN_Vk.compositeDescriptorSet == VK_NULL_HANDLE || s_postBuffer == VK_NULL_HANDLE) return;
-    VkDescriptorBufferInfo dbi = {s_postBuffer, 0, sizeof(s_postUbo)};
-    VkWriteDescriptorSet w{}; w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w.dstSet = GN_Vk.compositeDescriptorSet;
-    w.dstBinding = 2;
-    w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    w.descriptorCount = 1;
-    w.pBufferInfo = &dbi;
-    vkUpdateDescriptorSets(GN_Vk.device, 1, &w, 0, 0);
+    vkWriteDescriptorBuffer(GN_Vk.device, GN_Vk.compositeDescriptorSet, 2, s_postBuf.aBuffer,
+                            0, sizeof(s_postUbo), VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
 }
 
 } // namespace
 
 void init3DPost() {
-    if(s_postBuffer != VK_NULL_HANDLE) return;
     if(!GN_Vk.device) return; // 早于 GN_Vk.initialized 置位
-    CreateBuf(sizeof(s_postUbo), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-              s_postBuffer, s_postMemory);
-    if(s_postBuffer == VK_NULL_HANDLE || s_postMemory == VK_NULL_HANDLE) {
-        destroy3DPost();
-        return;
-    }
-    if(vkMapMemory(GN_Vk.device, s_postMemory, 0, VK_WHOLE_SIZE, 0, &s_postMapped) != VK_SUCCESS) {
-        s_postMapped = 0;
-        destroy3DPost();
-        return;
-    }
+    if(!uboBufCreate(&s_postBuf, GN_Vk.device, GN_Vk.physicalDevice, sizeof(s_postUbo))) return;
     writePostUbo();
     bindPostDescriptor();
 }
 
 void destroy3DPost() {
-    if(s_postMapped && GN_Vk.device) {
-        vkUnmapMemory(GN_Vk.device, s_postMemory);
-    }
-    s_postMapped = 0;
-    if(s_postMemory && GN_Vk.device) {
-        vkFreeMemory(GN_Vk.device, s_postMemory, 0);
-    }
-    s_postMemory = VK_NULL_HANDLE;
-    if(s_postBuffer && GN_Vk.device) {
-        vkDestroyBuffer(GN_Vk.device, s_postBuffer, 0);
-    }
-    s_postBuffer = VK_NULL_HANDLE;
+    uboBufDestroy(&s_postBuf);
 }
 
 bool GN_VkSetPost(const GN3d::sPOST_UBO &ubo) {
@@ -86,13 +55,13 @@ bool GN_VkSetPost(const GN3d::sPOST_UBO &ubo) {
 }
 
 bool isPostReady() {
-    return s_postBuffer != VK_NULL_HANDLE && s_postMapped != 0;
+    return s_postBuf.aBuffer != VK_NULL_HANDLE && s_postBuf.aMapped != nullptr;
 }
 
 bool GN_VkGetPost(GN3d::sPOST_UBO *out) {
     if(!out) return false;
     *out = s_postUbo;
-    return s_postBuffer != VK_NULL_HANDLE;
+    return s_postBuf.aBuffer != VK_NULL_HANDLE;
 }
 
 void GN_VkSetExposure(float ev) {

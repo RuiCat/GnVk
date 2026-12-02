@@ -6,25 +6,9 @@
 #include <GN.h>
 #include "GN_Vk.h"
 #include "vkInternal.h"
+#include "vkDescUtil.h" // V0：描述符写入助手（B1-2）
 
 namespace GNg {
-
-namespace {
-
-void writeLutPair(VkDescriptorSet set, uint32_t firstBinding, const VkDescriptorImageInfo *pair) {
-    if(set == VK_NULL_HANDLE) return;
-    VkWriteDescriptorSet w[2]{}; w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    for(int i = 0; i < 2; ++i) {
-        w[i].dstSet = set;
-        w[i].dstBinding = firstBinding + (uint32_t)i;
-        w[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        w[i].descriptorCount = 1;
-        w[i].pImageInfo = &pair[i];
-    }
-    vkUpdateDescriptorSets(GN_Vk.device, 2, w, 0, 0);
-}
-
-} // namespace
 
 void wireAtmosphereDescriptors() {
     VkImageView transView = VK_NULL_HANDLE;
@@ -40,9 +24,9 @@ void wireAtmosphereDescriptors() {
         {skySampler, skyView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
 
     // 天空盒 set0：2/3
-    writeLutPair(GN_Vk.skyboxDescriptorSet, 2, pair);
+    vkWriteDescriptorImagePair(GN_Vk.device, GN_Vk.skyboxDescriptorSet, 2, pair);
     // 延迟光照 set0：24/25
-    writeLutPair(GN_Vk.deferredLightDescriptorSet, 24, pair);
+    vkWriteDescriptorImagePair(GN_Vk.device, GN_Vk.deferredLightDescriptorSet, 24, pair);
 }
 
 } // namespace GNg
