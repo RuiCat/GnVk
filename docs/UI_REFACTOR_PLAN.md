@@ -5,7 +5,7 @@
 > 要求「头自含」做不到，因为上游 7 个头本身依赖伞头 `GN.h` 里的 typedef/宏（子头依赖伞头）。
 > B0 已改为「层内依赖方向」口径（门禁已验证有效，首跑就抓到一处真实 U1→U2 反向依赖）。
 > B1b 随后落地（`GN_UI.h` → `uiTypes.h`(U0) + `uiGroup.h`(U1)，`nm -D` 零差异）。
-> B3（三层 `.a`）与阶段 C 三项待做/待裁决。**
+> B3（三层 `.a`）已落地（2026-12-03）；余 B5（文档收尾）与阶段 C 三项待做/待裁决。**
 
 ## 0. 结论摘要
 
@@ -151,7 +151,7 @@ src/ui/
 | B1 | ✅ **已做（注册表部分）**：`GN_UI.cpp` 771→710 行，工厂 + 类型名表 + 可替换回调 + 插件挂接搬进新 `widgets/uiRegistry.cpp`（98 行），move-only、符号名与初始化值不变。**未做**：`GN_UI.h` 的 U0/U1 类型拆分（`base/uiTypes.h` + `widgets/uiGroup.h`），见 B1b | 单测 1024/0 | `snap-20261202-224009` |
 | B1b | ✅ **已做**：`GN_UI.h` 410 行 → `base/uiTypes.h`（150 行，U0：eUI_TYPE/eUI_ACTION_TYPE/cSHARE_DATA/sUI_LEVEL/iUI_OBJECT/cUI_NEAR_OBJECT/工厂与回调指针）+ `widgets/uiGroup.h`（302 行，U1：cUI_GROUP/cUI_PTR/cUI_SCENE + 叶子控件）；`GN_UI.h` 留 16 行转发头，全仓 include 点**零改动**。新代码可只 include `uiTypes.h` 而不被拖进 cFRAME/cFRAME_RC 动画栈 | 单测 1024/0、uiCheck 15/0、ABI 4431 零变化 | 同上 |
 | B2 | ✅ **已做**：`git mv` 建四目录（base 2 / widgets 14 / composite 17 / editor 1），CMake glob 与 include 路径、`layers.sh` 白名单、`headers.sh`/`warnings.sh` 的 `-I` 同步 | 单测 1024/0、uiCheck 15/0、gpuCheck 172/0、smoke 14/0 | 同上 |
-| B3 | CMake 加 `gn_ui_base` / `gn_ui_widgets` / `gn_ui_composite` 三个 STATIC，`--whole-archive` 链进 `libGN_mini.so`；每层一个薄封装 Makefile（照抄 `src/graphics/_Vulkan/base/Makefile` 的写法） | `make parity` 四项全过；`nm -D` 4217 符号零差异 | 同上 |
+| B3 | ✅ **已做（2026-12-03）**：CMake 加 `gn_ui_base` / `gn_ui_widgets` / `gn_ui_composite` 三个 STATIC（flags/宏/include 与 GN_mini 同源，PIC，层间 widgets→base、composite→widgets/base），`--whole-archive` 链进 `libGN_mini.so`（PRIVATE，防 ODR 双实例）；`editor/` 按计划留在 GN_mini 源集（S4 再拆）；每层薄封装 Makefile（`src/ui/{base,widgets,composite}/Makefile`，照抄 `_Vulkan/base` 写法）。注意：新增 CMake 目标后需先 `cmake --preset default` reconfigure，`cmake --build --target 新目标` 不会自动触发 | `make ci` 全绿（单测 1024/0、uiCheck 15/0、gpuCheck 172/0、smoke 14/0）；`nm -D` 对拆分前基线零差异（4431 符号；4217 是 11-29 旧基线，见 abi/changes.md 注） | `snap-20261203-003928` |
 | B4 | ✅ **已做**：`tests/lint/ui_layers.sh` 并入 `lint-strict`。**首跑就抓到一处真实反向依赖**：`widgets/GN_UI.cpp`(U1) → `composite/GN_UiPopDlgInner.h`(U2)（`cUI_SCENE::UpdatePlay` 直接驱动 U2 的 `cSIM_DIALOGEX`）。用函数指针钩子 `UiSceneUpdatePriorityDlg`（U1 声明、U2 定义）解耦后 0 反向 | 0 反向依赖 | —— |
 | B5 | 文档与索引收尾：`docs/README.md` 目录图、`GETTING_STARTED.md`「分层编译」补 UI 段、`RELEASE.md` | `make doc-check` 通过 | —— |
 

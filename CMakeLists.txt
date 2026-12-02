@@ -78,9 +78,10 @@ file(GLOB GN_ENGINE_SRC CONFIGURE_DEPENDS
     src/audio/*.cpp src/audio/_Sound/*.cpp
     src/input/*.cpp
     src/ui/*.cpp
-    # UI 分层（docs/UI_REFACTOR_PLAN.md §4）：U0 base / U1 widgets / U2 composite。
-    # editor/ 是唯一带编辑器插件耦合的目录，单独列出以便将来拆库。
-    src/ui/base/*.cpp src/ui/widgets/*.cpp src/ui/composite/*.cpp src/ui/editor/*.cpp
+    # UI 分层（docs/UI_REFACTOR_PLAN.md §4）：U0 base / U1 widgets / U2 composite
+    # 已拆为下方三个 STATIC（B3）；editor/ 是唯一带编辑器插件耦合的目录，
+    # 留在 GN_mini 源集（将来 S4 拆 libGN_editor 时再动）。
+    src/ui/editor/*.cpp
     src/network/*.cpp src/network/_Net/*.cpp
     src/file/*.cpp
     src/platform/_Main/*.cpp src/platform/_Sys/*.cpp
@@ -120,6 +121,28 @@ endforeach()
 target_link_libraries(gn_vk_modules PUBLIC gn_vk_base)
 target_link_libraries(gn_vk_cross PUBLIC gn_vk_modules gn_vk_base)
 
+# ── UI 三层静态库（UI_REFACTOR_PLAN B3：move-only 分层编译 → .a → 链接进 GN_mini）──
+# U0 base（类型+排版）/ U1 widgets（组/场景+基础控件，8 个 .inc 留在本层保单 TU 语义）/
+# U2 composite（复合控件+序列化）。flags/宏/include 与 GN_mini 完全同源（上方变量）；
+# 每层另有独立 make 入口（src/ui/{base,widgets,composite}/Makefile，薄封装到本 CMake 目标）。
+# 符号名零变化（.gui 存档带类名与 eUI_TYPE 数值，本轮不许破坏性重命名）。
+file(GLOB GN_UI_BASE_SRC CONFIGURE_DEPENDS src/ui/base/*.cpp)
+file(GLOB GN_UI_WIDGETS_SRC CONFIGURE_DEPENDS src/ui/widgets/*.cpp)
+file(GLOB GN_UI_COMPOSITE_SRC CONFIGURE_DEPENDS src/ui/composite/*.cpp)
+add_library(gn_ui_base STATIC ${GN_UI_BASE_SRC})
+add_library(gn_ui_widgets STATIC ${GN_UI_WIDGETS_SRC})
+add_library(gn_ui_composite STATIC ${GN_UI_COMPOSITE_SRC})
+foreach(t gn_ui_base gn_ui_widgets gn_ui_composite)
+    set_target_properties(${t} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(${t} PUBLIC ${GN_PUBLIC_INCS})
+    target_compile_definitions(${t} PUBLIC ${GN_PUBLIC_DEFS})
+    target_compile_options(${t} PRIVATE -Wall -Wextra -Wno-unused-parameter -msse2 -include cctype)
+    target_link_libraries(${t} PUBLIC vulkan)
+endforeach()
+# 层间依赖方向：widgets → base；composite → widgets/base（lint 钉住，见 tests/lint/ui_layers.sh）
+target_link_libraries(gn_ui_widgets PUBLIC gn_ui_base)
+target_link_libraries(gn_ui_composite PUBLIC gn_ui_widgets gn_ui_base)
+
 add_library(GN_mini SHARED ${GN_ENGINE_SRC})
 target_include_directories(GN_mini PUBLIC
     src src/core src/graphics src/graphics/_Vulkan src/graphics/_Vulkan/base src/graphics/_Vulkan/modules src/audio src/input src/ui
@@ -141,7 +164,8 @@ target_compile_options(GN_mini PRIVATE -Wall -Wextra -Wno-unused-parameter -msse
 # 测试/示例直引 GN_Vk 等符号时会从 .a 再抽一份目标文件进 exe——GN_Vk 全局出现
 # 两份实例（ODR 违规，ASan 实证），状态分裂导致 double free。PRIVATE 后 exe 只见 .so。
 target_link_libraries(GN_mini PRIVATE
-    -Wl,--whole-archive gn_vk_cross gn_vk_modules gn_vk_base -Wl,--no-whole-archive)
+    -Wl,--whole-archive gn_vk_cross gn_vk_modules gn_vk_base
+    gn_ui_composite gn_ui_widgets gn_ui_base -Wl,--no-whole-archive)
 target_link_libraries(GN_mini PUBLIC glfw vulkan png openal z ${GN_FEATURE_LIBS})
 
 # ── 引擎验证与业务示例（-O2；B9-1 起无 -fpermissive）───

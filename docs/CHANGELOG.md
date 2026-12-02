@@ -2,6 +2,25 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — UI 分层 B3：三层 .a 分层编译（gn_ui_base / gn_ui_widgets / gn_ui_composite）
+
+- **构建**：`src/ui/{base,widgets,composite}/*.cpp` 从 `GN_ENGINE_SRC` 移出，改为三个 CMake STATIC
+  静态库（`libgn_ui_base.a` / `libgn_ui_widgets.a` / `libgn_ui_composite.a`），flags/宏/include 与
+  GN_mini 完全同源（`GN_PUBLIC_INCS`/`GN_PUBLIC_DEFS`），PIC；层间依赖 widgets→base、
+  composite→widgets/base（与 `ui_layers.sh` 门禁同向）。`--whole-archive` 链进 `libGN_mini.so`
+  （PRIVATE，防 exe 从 .a 再抽目标文件造成 ODR 双实例——vk 分层时 ASan 实证过的坑）。
+- **editor/ 留在 GN_mini 源集**：唯一带编辑器插件耦合的目录（`GN_UiPopDlgIO.cpp` → `GN_EdPlugin.h`），
+  按计划将来 S4 拆 `libGN_editor` 时再动，本轮不提前拆。
+- **每层薄封装 Makefile**：`src/ui/{base,widgets,composite}/Makefile`（照抄 `_Vulkan/base` 写法，
+  B8 口径：flags 唯一来源仍是根 CMake，只提供按层单独编译的 make 入口）。
+- **坑位记录**：新增 CMake 目标后 `cmake --build --target 新目标` 不会自动触发 reconfigure
+  （报 No rule to make target），需先 `cmake --preset default`；薄封装入口在已有 cache 时不重复 configure。
+- **验收**：`make ci` 全绿（exit=0，7m10s）——单测 1024/0、gpuCheck 172/0/0、uiCheck 15/0、
+  smoke 通过、doc-check/spv-check/lint-strict（ui_layers 0 反向）/warnings 206<500。
+- **ABI**：拆分前后 `nm -D --defined-only` 逐符号 diff = 0（4431 符号，move-only 零变化），
+  登记 `abi/changes.md`。回滚点 `snap-20261203-003928`。
+- **未做**：B5（文档索引/GETTING_STARTED 分层编译补 UI 段/RELEASE 收尾）；B0a 与阶段 C 仍待裁决。
+
 ## 2026-12-02 — UI 分层 B1b：GN_UI.h 按层拆为 uiTypes.h(U0) + uiGroup.h(U1)
 
 - **拆分**：`src/ui/widgets/GN_UI.h`（410 行）不再自己装内容，改为 16 行转发头；
