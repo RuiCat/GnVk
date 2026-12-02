@@ -1,4 +1,9 @@
-# tests/ — 测试资产
+# tests/ — 引擎验证资产
+
+> S1（ENGINE_BUSINESS_SPLIT_PLAN，2026-11-30）：22 个业务示例与 `common/` 已迁到
+> `examples/`（构建开关 `GN_BUILD_EXAMPLES`）；本目录只留引擎验证
+> （unit / gpu / headless / fuzz / fixtures / lint / smoke / tools / crosscompile / cornellBox）。
+> 示例同时是 smoke 验收站点：验收身份归门禁脚本（`tests/smoke/`），目录归业务层。
 
 ## 单元测试（无需 GPU / 窗口）
 
@@ -69,7 +74,7 @@
 | gpuCheck 实跑 | `pass=172 fail=0 skip=0` |
 | 单测实跑 | `1023 cases, 0 failed, 0 assertions failed` |
 | src 源文件 | 204 个 .cpp |
-| src 总行数 | 102162 |
+| src 总行数 | 102181 |
 | 编译产物着色器 | 61 个 .spv |
 
 <!-- AUTO-STATS:END -->

@@ -9,7 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 
-#include "GN_Vk.h"
+#include "GN_VkApi.h" // S2：公共渲染 API（级联阴影）
 #include "GN_ShadowCascade.h"
 
 namespace imoScene {

@@ -1,3 +1,4 @@
+// 引擎内部上下文（ENGINE_BUSINESS_SPLIT_PLAN S2）：业务层（examples/）勿 include，公共 API 见 GN.h / GN_VkApi.h。
 // GN_UiBrowserContext.h — ui 文件浏览子系统上下文（B7-4，c4 状态收敛，2026-11-27）。
 //
 // 文件浏览器进程级状态（DA-M2 批 2a 的 sUI_FB_CONTEXT + 文件级 GT_FileBrowserLast）收敛进一个上下文，

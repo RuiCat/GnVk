@@ -6,7 +6,7 @@
 
 #include "mmdViewerShared.h"
 #include "GN_Physics.h" // sDEBUG_LINE（粒子四边形调试线框）
-#include "GN_Vk.h"      // L0c：读取当前 POST（曝光/色调映射/Bloom）用于叠层显示
+#include "GN_VkApi.h"   // S2：公共渲染 API（POST 读取 / 调试线）
 #include "GN_ShadowCascade.h" // L3c：SHADOW_CASCADE_MAX（级联状态数组长度）
 
 #include <cmath>

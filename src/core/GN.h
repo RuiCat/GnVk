@@ -178,7 +178,7 @@ extern GN_API unsigned int GT_SystemInited; //标记引擎系统各部分是否�
 #include "GN_GameClock.h" //游戏时钟：固定步长累加器 + 插值因子 + 时间缩放（P0）
 #include "GN_2DArea.h" //2D空间区域构造与2D碰撞检测等功能
 #include "GN_2Dtype.h" //2D图形处理用到的一些其它数据结构 功能标志定义等
-#include "_Vulkan/GN_Vk.h" //2D图形的绘制和帧缓冲数据读取等转换操作
+#include "_Vulkan/GN_VkApi.h" //Vulkan 公共渲染 API（S2：不再透传 GN_VkContext 内部状态；引擎内部另 include GN_Vk.h）
 #include "GN_2D.h" //2D复合图形绘制 线绘制 屏幕截图 绘图屏幕比例控制 画中画子视图功能
 #include "GN_Input.h" //集合各种键盘 鼠标 触摸屏等输入的数据 记录和回放输入操作 便捷计时器等 是引擎比较实用的一个模块
 #include "GN_InputMap.h" //动作映射：键位与游戏语义分离 + 每帧边沿检测（P0）

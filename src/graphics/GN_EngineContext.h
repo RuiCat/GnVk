@@ -1,3 +1,4 @@
+// 引擎内部上下文（ENGINE_BUSINESS_SPLIT_PLAN S2）：业务层（examples/）勿 include，公共 API 见 GN.h / GN_VkApi.h。
 // GN_mini 引擎上下文门面（B7-1，c4 状态收敛，2026-11-26）。
 //
 // 目标：全仓全局/static 状态逐步收敛进各子系统上下文，再由 sEngineContext 统一持有；

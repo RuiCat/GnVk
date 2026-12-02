@@ -35,7 +35,7 @@
 | gpuCheck 实跑 | `pass=172 fail=0 skip=0` |
 | 单测实跑 | `1023 cases, 0 failed, 0 assertions failed` |
 | src 源文件 | 204 个 .cpp |
-| src 总行数 | 102162 |
+| src 总行数 | 102181 |
 | 编译产物着色器 | 61 个 .spv |
 
 <!-- AUTO-STATS:END -->
@@ -163,7 +163,8 @@ GnVk/
 │   ├── platform/       # 平台抽象层
 │   └── plugin/         # 插件接口
 ├── external/include/   # 第三方头文件
-├── tests/              # 单测 / 冒烟 / lint / fuzz / 工具脚本
+├── examples/           # 业务示例（22 个 demo + common；S1 自 tests/ 迁出）
+├── tests/              # 引擎验证：单测 / GPU 验收 / 冒烟 / lint / fuzz / cornell 基准
 ├── abi/                # ABI 基线与变更登记
 ├── tools/              # 辅助工具
 ├── docs/               # 文档

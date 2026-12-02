@@ -1,0 +1,45 @@
+# 业务层（examples/）允许 include 的引擎公共头清单（ENGINE_BUSINESS_SPLIT_PLAN S3）。
+# 按 basename 一行一个；# 开头为注释。新增公共头必须改本文件（diff 可见、需评审）。
+# 内部头（_Vulkan/vk*、GN_Vk.h、*Context.h、.inc）永远不进本清单。
+GN.h
+GN_3Danim.h
+GN_3Dasset.h
+GN_3Dcamera.h
+GN_3Dcloth.h
+GN_3Ddecal.h
+GN_3Dlight.h
+GN_3Dmaterial.h
+GN_3Dmath.h
+GN_3Dmodel.h
+GN_3DparticleGPU.h
+GN_3Dscene.h
+GN_3Dskeleton.h
+GN_3Dtexture.h
+GN_AnimBlend.h
+GN_Character.h
+GN_Entity.h
+GN_GameClock.h
+GN_Gizmo.h
+GN_IK.h
+GN_InputMap.h
+GN_Locomotion.h
+GN_MeshTools.h
+GN_Physics.h
+GN_Ragdoll.h
+GN_RenderPipeline.h
+GN_RootMotion.h
+GN_Scene.h
+GN_ShadowCascade.h
+GN_Spatial.h
+GN_Visibility.h
+GN_VkApi.h
+atmosphereParams.h
+giParams.h
+mmdFile.h
+mmdMeshBuilder.h
+mmdTextureDecode.h
+pmdLoader.h
+pmxLoader.h
+skyClock.h
+skyEnvironment.h
+weather.h

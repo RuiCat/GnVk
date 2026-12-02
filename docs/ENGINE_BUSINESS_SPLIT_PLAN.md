@@ -1,6 +1,6 @@
 # 引擎层 / 业务层分离规划（ENGINE_BUSINESS_SPLIT_PLAN）
 
-> **状态**：🚧 规划 — 引擎（可复用、无业务假设）与业务（示例/未来游戏，只依赖公共 API）的边界划分与分步执行；S0 盘点已完成，S1 起未执行。
+> **状态**：🚧 进行中 — 引擎/业务三条边界已落地：S1 目录分离、S2 公共 API 面、S3 L6 门禁均已执行并验收（2026-11-30）；S4 拆库为可选项未启动。
 
 - 立档：2026-11-30，基于 HEAD `0f4f6ac`（NonToon 描边修复批之后）实测。
 - 上游口径：Linux-only（D3）、允许破坏性**内部**重命名、对外强符号零差异（`RELEASE.md` ABI 硬口径）。
@@ -114,7 +114,7 @@ L0 平台      platform
 - §1 盘点即 S0 产物；开工前补一张**公共头清单**：扫 `examples/` 全部 `#include`，去重后逐一标注「公共 / 内部 / 需补 API」。
 - 验收：清单覆盖示例全部 include，无「待定」项。
 
-### S1 目录与构建分离（零符号变化）
+### S1 目录与构建分离（零符号变化）✅ 已落地（提交 0fa130b）
 
 1. `git mv` 22 个示例目录 + `tests/common` → `examples/`（common 仅示例引用，随迁）。
 2. CMake：`GN_BUILD_TESTS` 只管引擎验证；新增 `GN_BUILD_EXAMPLES`（默认 ON）管示例；示例源路径与 `INCS tests/common` 改指 `examples/common`。
@@ -122,7 +122,7 @@ L0 平台      platform
 4. Makefile 薄封装目标名不变（cmake 目标名不变）；smoke 脚本零改动。
 - 验收：`make ci` 全绿；`nm -D libGN_mini.so` 与迁移前零差异；单测 / gpuCheck / smoke 计数不变。
 
-### S2 公共 API 面收口（新增 getter 属 ABI 新增，登记不破坏）
+### S2 公共 API 面收口 ✅ 已落地（新增 GN_VkGetSwapchainSize 已登记 abi/changes.md；GN_Init.cpp 也改 getter，core 不再依赖内部上下文）
 
 1. 新增公共头 `src/graphics/GN_VkApi.h`：把 `vkApi2d.inc` / `vkApi3d.inc` / `vkLayerPbr.h` 里的**引擎级函数声明**移入（内部头反过来 include 它，符号与语义零变化）。
 2. 新增 `GN_VkGetSwapchainSize(uint32_t*, uint32_t*)`（或同义 getter），替换 `imoSceneMain.cpp:459` 的字段直读。
@@ -131,7 +131,7 @@ L0 平台      platform
 5. `GN_Vk.h` / `vkInternal.h` / `*Context.h` 头注释标注「引擎内部，业务勿 include」。
 - 验收：`examples/` 内部头 include 数 = 0；单测 / gpuCheck 零回归；强符号零差异，新增符号按 `abi/changes.md` 登记。
 
-### S3 门禁（把边界钉进 ci）
+### S3 门禁（把边界钉进 ci）✅ 已落地（public_headers.txt 42 头；layers.sh L6 检查随 lint-strict 进 ci）
 
 1. `tests/lint/layers.sh` 增加 L6（`examples/*`），规则：L6 → 只许公共清单内的头；`tests/`（引擎验证）不参与 L6 判定。
 2. 公共清单落成机器可读文件（如 `tests/lint/public_headers.txt`），lint 按清单判；清单变更需在 diff 里可见。
@@ -143,7 +143,7 @@ L0 平台      platform
 - 若未来有真实编辑器/游戏工程：拆 `libGN_editor`（Gizmo/EditCommand/EdPlugin）或 CMake option 化 mmd/media/network。
 - 动 ABI：按 `RELEASE.md` 流程升基线并登记，不与 S1–S3 混批。
 
-### S5 收尾
+### S5 收尾 ✅ 已落地（README 目录树 / tests/README / API_REFERENCE / REMAINING_GAPS / 源码注释路径同步）
 
 - `GETTING_STARTED.md` / `API_REFERENCE.md` / `tests/README.md` / 源码注释里的 `tests/<demo>` 路径全部同步到 `examples/`；
 - `REMAINING_GAPS.md` 登记本规划状态；CHANGELOG 记实测数字；`make ci` + `make doc-check` 全绿后提交推送。

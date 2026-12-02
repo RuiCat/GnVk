@@ -602,7 +602,7 @@ extern "C" GN_CALL void AppDisplay3D(unsigned int nTime) {
 | 薄台阶「上台阶抖一下」 | 离散点查询漏掉「中途扫过」 | 用 `sweepCapsuleAgainstTriangles` |
 | 角色推不动箱子 | 推动态刚体需显式接线 | 调 `cCHARACTER::SetPhysicsWorld`（位置分离 + 速度传递，单向推动） |
 | `sMESH` 析构崩 `invalid pointer` | 它用 `delete[]` 释放，不是 `free` | 传堆数组，别传栈数组 |
-| demo 姿态「腿反了 / 左右摆」 | 位置偏移与旋转方向不同源 | 用 `tests/common/demoPoseCheck.h` 自查（含摆动平面判据） |
+| demo 姿态「腿反了 / 左右摆」 | 位置偏移与旋转方向不同源 | 用 `examples/common/demoPoseCheck.h` 自查（含摆动平面判据） |
 
 ### 10.5 找不到接口时
 

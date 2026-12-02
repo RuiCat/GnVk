@@ -1,3 +1,4 @@
+// 引擎内部上下文（ENGINE_BUSINESS_SPLIT_PLAN S2）：业务层（examples/）勿 include，公共 API 见 GN.h / GN_VkApi.h。
 // GN_MainContext.h — 平台主循环上下文（B7-4，c4 状态收敛，2026-11-27）。
 //
 // resize 挂起值、光标位置与逐帧累积、IME 文字输入缓冲；原 GN_Main.cpp 的 9 个文件级 static。

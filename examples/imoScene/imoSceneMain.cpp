@@ -19,7 +19,7 @@
 #include "imoSceneUpload.h"
 
 #include "GN_3Dlight.h"
-#include "vkLayerPbr.h"      // D3：canonical PBR 引擎入口
+#include "GN_VkApi.h"      // S2：canonical PBR 等公共渲染 API
 #include "GN_RenderPipeline.h" // sMATERIAL_UBO
 
 #include <cmath>
@@ -456,8 +456,10 @@ GN_CALL void AppDisplay2D(unsigned int nTime) {
         glfwGetFramebufferSize(::GT_MainWindow, &width, &height);
     } else {
         // 无窗口离屏：取离屏目标尺寸（与交换链同源），headless 也能渲染供回读截图。
-        width = static_cast<int>(GNg::GN_Vk.swapchainExtent.width);
-        height = static_cast<int>(GNg::GN_Vk.swapchainExtent.height);
+        uint32_t sw = 0, sh = 0;
+        GNg::GN_VkGetSwapchainSize(&sw, &sh); // S2：公共 getter，不再直读内部上下文
+        width = static_cast<int>(sw);
+        height = static_cast<int>(sh);
     }
     if (width <= 0 || height <= 0) {
         return;

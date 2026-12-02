@@ -6,7 +6,7 @@
 
 #include "mmdViewerShared.h"
 #include "GN_Physics.h" // sDEBUG_LINE（P8 调试线框）
-#include "vkLayerPbr.h"      // D3：canonical PBR 引擎入口
+#include "GN_VkApi.h" // S2：canonical PBR 公共渲染 API      // D3：canonical PBR 引擎入口
 #include "GN_RenderPipeline.h" // sMATERIAL_UBO
 
 #include <cmath>

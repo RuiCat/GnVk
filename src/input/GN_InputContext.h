@@ -1,3 +1,4 @@
+// 引擎内部上下文（ENGINE_BUSINESS_SPLIT_PLAN S2）：业务层（examples/）勿 include，公共 API 见 GN.h / GN_VkApi.h。
 // GN_InputContext.h — input 子系统上下文（B7-4，c4 状态收敛，2026-11-27）。
 //
 // 输入模块的进程级状态收敛进一个上下文结构，由 sEngineContext 持有（GN_GetEngineContext().input）；

@@ -82,7 +82,7 @@
 | C1 相机跟随 | `cENTITY::BuildCameraTarget(out, heightOffset)` | `testEntity.cpp` 新增 4 例（优先级 + 端到端跟随） |
 
 数字：`make unit` 625 → **643**（+18）；`gpuCheck` 120/0；`smoke` 7/7；`ci` 全绿。
-演示视频：`tests/gizmoInput`（`make gizmoInput`），10 s，走**完整鼠标链路**。
+演示视频：`examples/gizmoInput`（`make gizmoInput`），10 s，走**完整鼠标链路**。
 
 ## 第二阶段完成情况（2026-11-25）
 
@@ -92,7 +92,7 @@
 | A4 撤销栈 | `cUNDO_STACK` / `sTRANSFORM_STATE` / `sEDIT_COMMAND`（`GN_EditCommand.*`） | 12 例 |
 
 数字：`make unit` 643 → **660**（+17）；`gpuCheck` 120/0；`smoke` 7/7；`ci` 全绿。
-演示视频：`tests/undoDemo`（`make undoDemo`），12 s。
+演示视频：`examples/undoDemo`（`make undoDemo`），12 s。
 
 ### 为什么这一轮没做 B2（点光/聚光阴影）
 

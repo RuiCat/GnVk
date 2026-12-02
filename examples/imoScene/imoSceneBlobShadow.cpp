@@ -5,7 +5,7 @@
 // 深度：y = 地面 + 0.006，避免与房间木地板 z-fighting。
 
 #include "imoSceneBlobShadow.h"
-#include "vkLayerPbr.h"      // D3：canonical PBR 引擎入口
+#include "GN_VkApi.h"      // S2：canonical PBR 公共渲染 API
 #include "GN_RenderPipeline.h" // sMATERIAL_UBO
 
 #include <cmath>

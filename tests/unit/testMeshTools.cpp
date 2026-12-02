@@ -2,7 +2,7 @@
 //
 // 验收重点有三条，顺序就是重要性：
 //
-//   1. **抽离不改行为**。法线焊接原本埋在 tests/imoScene/imoSceneConvert.cpp 里，
+//   1. **抽离不改行为**。法线焊接原本埋在 imoScene/imoSceneConvert.cpp（现 examples/，S1 前在 tests/）里，
 //      搬到引擎模块时必须**逐位一致** —— 否则 demo 的画面会悄悄变。所以下面保留了
 //      一份旧实现的逐行副本（referenceWeldNormals），用确定性伪随机网格逐位对拍。
 //      （这一点很容易被忽略：浮点求和不满足交换律，换个收集顺序就差 ulp。）

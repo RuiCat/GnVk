@@ -14,6 +14,9 @@ void GN_VkWaitIdle();
 void GN_VkResize(int w, int h);
 // 当前交换链是否为 8-bit sRGB 格式（决定 2D 层是否需要按 sRGB 纹理解码）。
 bool GN_VkSwapchainIsSrgb();
+// S2：读当前渲染目标尺寸（交换链 / 离屏目标同源），替代业务直读 GN_Vk.swapchainExtent。
+// 空指针返回 false；未初始化时宽高为 0（与字段直读语义一致）。
+bool GN_VkGetSwapchainSize(uint32_t *width, uint32_t *height);
 // 引擎设备是否支持并已启用硬件光追（VK_KHR_acceleration_structure + VK_KHR_ray_query）。
 bool GN_VkRayQuerySupported();
 

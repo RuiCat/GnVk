@@ -450,8 +450,10 @@ GN_INIT_API bool GN_StartRunHeadless(short view_w, short view_h, int frame_count
     return GT_InitAllAndRunHeadless(view_w, view_h, frame_count, frame_proc);
 }
 GN_INIT_API unsigned char *GN_GrabFrame(int *width, int *height, int *size) {
-    const int w = (int)GNg::GN_Vk.swapchainExtent.width;
-    const int h = (int)GNg::GN_Vk.swapchainExtent.height;
+    uint32_t sw = 0, sh = 0;
+    GNg::GN_VkGetSwapchainSize(&sw, &sh); // S2：公共 getter，core 不再依赖内部上下文
+    const int w = (int)sw;
+    const int h = (int)sh;
     if(width) *width = w;
     if(height) *height = h;
     return GNg::GN_VkReadBack(0, 0, w, h, size);

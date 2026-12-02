@@ -34,6 +34,7 @@ STRICT=0
 #  L3 后端       graphics/_Vulkan
 #  L4 仿真       graphics 的 3D 仿真（物理/动画/骨骼/空间）
 #  L5 框架       ui / input / audio / network / media / mmd
+#  L6 业务       examples/（只许 include tests/lint/public_headers.txt 清单内的引擎头）
 level_of_dir() {
     case "$1" in
         external/*) echo 99 ;;                       # 第三方，不参与判层
@@ -98,6 +99,26 @@ for src in $(find src -name '*.cpp' -o -name '*.h' | sort); do
         fi
     done
 done
+
+# ── L6 业务层（examples/）：只许 include 公共清单内的引擎头 ──────────
+# ENGINE_BUSINESS_SPLIT_PLAN S3：业务与引擎的边界不靠自觉，靠清单。
+# tests/（引擎验证）保留白盒访问权，不参与本检查。
+PUBLIC_LIST="$ROOT/tests/lint/public_headers.txt"
+if [ -d examples ] && [ -f "$PUBLIC_LIST" ]; then
+    for src in $(find examples -name '*.cpp' -o -name '*.h' | sort); do
+        grep -oE '#include "[A-Za-z0-9_/.]+\.h"' "$src" 2>/dev/null | sed 's/#include "//; s/"//' |
+        while read -r inc; do
+            base=$(basename "$inc")
+            # 只判引擎头：解析到 src/ 下的才算；示例本地头与第三方跳过
+            target=$(find src -name "$base" 2>/dev/null | head -1)
+            [ -z "$target" ] && continue
+            if ! grep -qx "$base" "$PUBLIC_LIST"; then
+                echo "  [L6越界] $src → $base（不在公共清单 public_headers.txt）"
+                echo "$src:$inc" >> /tmp/layers-new.txt
+            fi
+        done
+    done
+fi
 
 new_count=$(wc -l < /tmp/layers-new.txt 2>/dev/null | tr -d ' ')
 rm -f /tmp/layers-new.txt

@@ -2,6 +2,21 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — 引擎/业务分离 S1–S3 落地（ENGINE_BUSINESS_SPLIT_PLAN）
+
+- **S1 目录分离**（`0fa130b`）：22 个业务示例 + `common/` 共 23 目录 `git mv` → `examples/`（纯 rename 100%）；
+  CMake 拆 `GN_BUILD_TESTS`（引擎验证）/ `GN_BUILD_EXAMPLES`（业务示例，默认 ON）；Makefile.legacy 与 input.sh 路径同步。
+  验收：ABI 零差异、单测 1023/0、smoke 13/0、gpuCheck 172/0。
+- **S2 公共 API 面**：新增 `_Vulkan/GN_VkApi.h`（类型 + vkApi2d/3d.inc + vkLayerPbr 的 5 个绘制入口声明，move-only）；
+  `GN_Vk.h` 降为内部头（只剩 GN_VkContext + 测试钩子）；`GN.h:181` 改 include GN_VkApi.h，不再透传内部上下文；
+  新增 `GN_VkGetSwapchainSize` getter（ABI 新增 1 符号，已登记），imoSceneMain 与 GN_Init 的字段直读均改 getter；
+  examples 内部头 include **6→0**；13 个 *Context.h 标注「业务勿 include」。
+- **S3 L6 门禁**：`tests/lint/public_headers.txt`（42 个公共头）+ layers.sh L6 检查（examples 只许清单内引擎头），
+  随 `make lint-strict` 进 ci；tests/ 引擎验证保留白盒访问权。
+- **S5 路径同步**：README 目录树、tests/README、API_REFERENCE、REMAINING_GAPS、GN_MeshTools.h/testMeshTools.cpp 注释。
+- **验收**：单测 1023/0、smoke 13/0、gpuCheck 172/0、ABI 仅 +1 新增符号（getter）、lint-strict/doc-check/spv-check/warnings 全绿。
+- 边界披露：`GN.h` 不再透传 `GN_VkContext`——仓外若有人经 GN.h 直读上下文会编译失败，迁移路径：改用 getter 或显式 include `GN_Vk.h`（内部头，不推荐业务使用）。S4 拆库未启动。
+
 ## 2026-11-30 — 引擎层/业务层分离规划（ENGINE_BUSINESS_SPLIT_PLAN，仅文档）
 
 - **立档**：`docs/ENGINE_BUSINESS_SPLIT_PLAN.md`（🚧 规划），基于 HEAD `0f4f6ac` 实测盘点：

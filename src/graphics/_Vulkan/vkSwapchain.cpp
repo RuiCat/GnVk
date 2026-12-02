@@ -273,4 +273,12 @@ void GN_VkResize(int w, int h) {
 #endif
 }
 
+// S2（ENGINE_BUSINESS_SPLIT_PLAN）：公共尺寸查询，替代业务直读 GN_Vk.swapchainExtent。
+bool GN_VkGetSwapchainSize(uint32_t *width, uint32_t *height) {
+    if(!width || !height) return false;
+    *width = GN_Vk.swapchainExtent.width;
+    *height = GN_Vk.swapchainExtent.height;
+    return true;
+}
+
 } // namespace GNg

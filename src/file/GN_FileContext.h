@@ -1,3 +1,4 @@
+// 引擎内部上下文（ENGINE_BUSINESS_SPLIT_PLAN S2）：业务层（examples/）勿 include，公共 API 见 GN.h / GN_VkApi.h。
 // GN_FileContext.h — file 子系统上下文（B7-3，c4 状态收敛，2026-11-26）。
 //
 // 原 GN_File.cpp 文件内 static（gFileLogContext）：运行日志打开模式——首次写 'w'，
