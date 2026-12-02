@@ -14,7 +14,7 @@ if [ "${1:-}" = "--strict" ]; then STRICT=1; shift; fi
 DIRS=("$@"); [ ${#DIRS[@]} -eq 0 ] && DIRS=(src)
 CXX="${CXX:-g++}"
 FLAGS="-std=c++17 -msse2 -include cctype -DGN_USING_VULKAN_GLFW_LINUX -fsyntax-only" # B9-2：与构建同标准，无 -fpermissive
-INC="-Isrc -Isrc/core -Isrc/graphics -Isrc/graphics/_Vulkan -Isrc/graphics/_Vulkan/base -Isrc/graphics/_Vulkan/modules -Isrc/audio -Isrc/input -Isrc/ui -Isrc/network -Isrc/file -Isrc/platform -Isrc/media -Isrc/plugin -Iexternal/include"
+INC="-Isrc -Isrc/core -Isrc/graphics -Isrc/graphics/_Vulkan -Isrc/graphics/_Vulkan/base -Isrc/graphics/_Vulkan/modules -Isrc/audio -Isrc/input -Isrc/ui -Isrc/ui/base -Isrc/ui/widgets -Isrc/ui/composite -Isrc/ui/editor -Isrc/network -Isrc/file -Isrc/platform -Isrc/media -Isrc/plugin -Iexternal/include"
 total=0; fail=0; failed=()
 while IFS= read -r h; do
     total=$((total + 1))

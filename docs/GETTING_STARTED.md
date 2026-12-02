@@ -46,6 +46,25 @@ make -C src/graphics/_Vulkan           # V2 交叉层（帧编排/绑定）→ l
 - 业务示例在 `examples/`（`GN_BUILD_EXAMPLES` 开关），只许 include 公共头清单
   `tests/lint/public_headers.txt`（L6 门禁）；引擎验证在 `tests/`（`GN_BUILD_TESTS`）。
 
+### UI 四层目录（UI_REFACTOR_PLAN §4）
+
+`src/ui/` 按依赖方向分四层，**只许向下**，由 `tests/lint/ui_layers.sh`（在 `make lint-strict` 里）判定：
+
+| 层 | 目录 | 内容 |
+|---|---|---|
+| U0 | `src/ui/base/` | 纯类型与排版算法：`GN_Layout`（靠边方式 / 排列格式 / `sDRAW_AREA`） |
+| U1 | `src/ui/widgets/` | 组/指针/场景（`GN_UI`）+ 基础控件（`GN_UiBase` + 8 个 `.inc`）+ 类型工厂 `uiRegistry.cpp` |
+| U2 | `src/ui/composite/` | 复合控件：文件浏览器 / 树 / 文本输入 / 对话框 / 嵌套列表 + 场景序列化 |
+| U2+ | `src/ui/editor/` | 编辑器插件耦合（唯一 include `GN_EdPlugin.h` 的地方，将来可单独拆库） |
+
+两条纪律（不是建议，是门禁）：
+
+1. **U0/U1 不得 include U2/U1 之上的头**。需要 U2 的能力时用函数指针钩子
+   （例：`GNu::UiSceneUpdatePriorityDlg`，U1 声明、U2 定义），别直接 include。
+2. **`GN_EdPlugin.h` 只许出现在 `src/ui/editor/`**，其余目录零插件依赖。
+
+注意：UI 对外依赖 `GNg` 2D 绘制栈是设计使然（UI 就建在它上面），不在这里判——那由 `layers.sh` 的 L5 口径管。
+
 ## 创建应用
 
 应用入口是 `main.cpp` + 回调函数：

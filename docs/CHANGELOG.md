@@ -2,6 +2,32 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-02 — UI 分层 B1/B2/B4：注册表分离 + 四层目录 + 层内依赖门禁（首跑抓到真实反向依赖）
+
+- **B1 注册表分离**：`GN_UI.cpp` 771→710 行，把 `GT_DefUiObjectCreate`（19 类型工厂）+ `UiObjTypeNames`/
+  `UiObjCodeClassNames` + 可替换回调（`UiShareObjSave/Load`、`UiActionCall`）+ 插件挂接搬进新
+  `src/ui/widgets/uiRegistry.cpp`（98 行）。**动机**：`cUI_SCENE` 反序列化要创建全部 19 类，工厂若留在组/场景层，
+  该层就不得不 include 所有复合控件头——层间当场反向依赖。搬移 move-only，符号名与初始化值不变。
+- **B2 四层目录**：`git mv` 建 `base/`(2) `widgets/`(14) `composite/`(17) `editor/`(1)，CMake glob、
+  `GN_PUBLIC_INCS`、`layers.sh` 白名单、`headers.sh`/`warnings.sh` 的 `-I` 全部同步。
+- **B4 门禁 `tests/lint/ui_layers.sh`**（并入 `lint-strict`）：判 U0→U1→U2→editor 单向 + 插件耦合只在 `editor/`。
+  **首跑立即抓到一处真实反向依赖**：`widgets/GN_UI.cpp`(U1) → `composite/GN_UiPopDlgInner.h`(U2)
+  （`cUI_SCENE::UpdatePlay` 直接驱动 U2 的 `cSIM_DIALOGEX`）。用函数指针钩子 `UiSceneUpdatePriorityDlg`
+  （U1 声明、U2 定义）解耦后 0 反向。这正是加门禁而非写文档的价值——它不会导致编译失败，只会让分层永远做不成。
+- **B0 口径被实测推翻（重要）**：原计划的「UI 头自含」做不到，原因分三层：①所有 UI 头缺 `GN_API`（定义在
+  `containers/baseTypes.h`）；②**子头依赖伞头**——`GN_Parallel.h`/`_Sys/GN_Sys.h` 用 `GN.h:103` 的
+  `GT_PFUNC_VOID`、`GN_USING_PARALLEL_MAX` 等 typedef/宏，加 include 修不了；③**层级倒置**——`GN_Font.h`(L2)
+  用 `sDRAW_AREA`（定义在 `ui/GN_Layout.h`，L5）、`GN_2D.h`(L2) 用 `sIMAGE` 完整定义（`_Vulkan/vkImageTypes.inc`，L3，
+  带 5 个 Vulkan 句柄）。故 B0 降级为「层内依赖方向」，头自含另立 **B0a 待裁决**（typedef 下沉 + 两处类型上提）。
+  顺带修掉两个真实自含缺口：`GN_Base.h` 补 `<cstring>`（inline 函数直接用 memcpy/memset）、
+  `containers/arrayAlgorithms.h` 补 `<algorithm>`（`GN_Sort` 有两个实现，按 `<algorithm>` 是否已包含切换 4/5 参，
+  include 顺序决定宏形态；全仓 4 处调用点全是 4 参，显式包含固定走 `std::sort` 分支）。
+- **验收**：`make ci` **全绿（exit=0）**——单测 1024/0、smoke 14/0、gpuCheck 172/0、uiCheck 15/0、
+  ui_layers 0 反向依赖、vk_layers OK、layers 白名单外越级 0、doc-check 一致、warnings 206<500。
+- **ABI**：新增导出 1（`GNu::UiSceneUpdatePriorityDlg`，钩子），已在 `abi/changes.md` 登记；
+  文件搬迁 nm 零差异。**同时如实记录**：`abi/baseline.txt` 仍停在 2026-11-29 提交 `7572545`（4217 符号），
+  当前实际 4431，差额 214 是 11-29 之后多轮提交的累积，**非本轮引入**，基线需在下次发布时整体重生成。
+
 ## 2026-12-02 — UI 修复段 A1/A2/A3/A6 落地 + 揪出并修掉 4 条渲染/排版缺陷（DA-1202 批）
 
 - **A1 文档漂移**：`tests/uiCheck/README.md` 站点表 10→12 补齐两条 scissor 回归（实际早已存在）。

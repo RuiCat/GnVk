@@ -5,6 +5,10 @@
 #define GN_CONTAINERS_ARRAYALGORITHMS_H
 
 // 自包含依赖（B3 拆分时补齐；正文仍为 move-only）
+// B0a：GN_Sort 有两套实现，按「<algorithm> 是否已包含」切换（5 参自研冒泡 / 4 参 std::sort）。
+// 这个判断让宏形态取决于 include 顺序——单独编译本头时 GN_Parallel.h 里的 4 参调用会报「需要 5 个参数」。
+// 全仓 4 处调用点全是 4 参（GN_Array.cpp:288、GN_Parallel.h:215/531/549），故显式包含固定走 std::sort 分支。
+#include <algorithm>
 #include <cstring>
 #include "baseTypes.h"
 

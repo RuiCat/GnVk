@@ -1,9 +1,10 @@
 # UI 修复与分层分离规划
 
-> **状态**：🚧 进行中 — 2026-12-02 基于 `src/ui/`（32 文件 / 16388 行）实测审计。
-> **阶段 A 已落地 4 项（A1/A2/A3/A6）+ 额外定性并修掉 A7（原标「待核实」）；阶段 B 的 B0 在实测后扩大：
-> 自含性缺口不止 UI 的 10 个头，`GN_Base/GN_Format/GN_2Dmath/GN_2Dtype/GN_Frame/GN_2D/GN_Font` 也不自含。
-> 阶段 C 三项需先裁决。**
+> **状态**：🚧 进行中（2026-12-02）— 阶段 A 全部落地（A1/A2/A3/A6 + A7 核实为真缺陷并修掉）；
+> **阶段 B 的 B1/B2 已落地**（注册表分离 + 四层目录 + `ui_layers.sh` 门禁），B0 经实测重新定性：
+> 要求「头自含」做不到，因为上游 7 个头本身依赖伞头 `GN.h` 里的 typedef/宏（子头依赖伞头）。
+> B0 已改为「层内依赖方向」口径（门禁已验证有效，首跑就抓到一处真实 U1→U2 反向依赖）。
+> B3（三层 `.a`）与阶段 C 三项待做/待裁决。**
 
 ## 0. 结论摘要
 
@@ -143,12 +144,14 @@ src/ui/
 
 | 步 | 内容 | 产出 / 门禁 | 回滚点 |
 |---|---|---|---|
-| **B0** | **头自含**（前置，必须先做）：10 个头逐一补 include；新增 `tests/lint/ui_headers.sh`（每个头单独 `-fsyntax-only`） | 脚本进 `lint-strict`；10/10 通过 | `snap_create` |
-| B0 实测（2026-12-02） | 逐个 `-fsyntax-only`：只有 `GN_Array.h`/`GN_UiBrowserContext.h`/`GN_UiPopDlgInner.h` 本就自含；`GN_Layout.h` 加 `containers/baseTypes.h` 即过。其余失败源于上游也不自含：`GN_Base.h` 缺 `<cstring>`、`GN_2Dtype.h` 缺 `GN_Format.h`、`GN_2Dmath.h` 缺 `<cmath>`、`GN_Format.h` 缺 `GNf::` 声明、`GN_Frame.h` 缺 `GN_AmCtrl.h`、`GN_2D.h` 缺 `GN_2Dtype.h`、`GN_Font.h` 缺 `GN_2D.h`。工作量在**上游 7 个头**，不在 UI 自己 | B0 拆成 B0a（上游 7 头自含）+ B0b（UI 10 头补链 + 脚本） | —— |
-| B1 | 拆 `GN_UI.h`（410 行）→ `base/uiTypes.h` + `widgets/uiGroup.h`；拆 `GN_UI.cpp`（771 行）→ `uiGroup.cpp`（组/指针/场景）+ `composite/uiRegistry.cpp`（19 类型工厂 `GT_DefUiObjectCreate` + `UiObjTypeNames`/`UiObjCodeClassNames`） | 符号零变化、单测 1023/0 | 同上 |
-| B2 | 建 `base/ widgets/ composite/ editor/` 四目录，按 §4.1 归位（move-only） | `make ci` 全绿；gpuCheck 172/0 | 提交前打快照 |
+| ~~B0~~ | ~~头自含~~ **改为「层内依赖方向」口径**（见下方实测结论） | `ui_layers.sh` 进 `lint-strict`；0 反向依赖 | `snap_create` |
+| **B0 实测结论（2026-12-02，原计划被推翻）** | 逐个 `-fsyntax-only` 后分三层原因：①缺 `GN_API`（定义在 `containers/baseTypes.h`）——所有 UI 头都缺，属最小前置；②**子头依赖伞头**：`GN_Parallel.h`/`_Sys/GN_Sys.h` 用 `GN.h` 里的 `GT_PFUNC_VOID`（GN.h:103）、`GN_USING_PARALLEL_MAX` 等 typedef/宏，加 include 修不了；③**层级倒置**：`GN_Font.h`（L2）用 `sDRAW_AREA`（定义在 `src/ui/GN_Layout.h`，L5）、`GN_2D.h`（L2）用 `sIMAGE` 完整定义（在 `_Vulkan/vkImageTypes.inc`，L3，带 5 个 Vulkan 句柄）。结论：**「头自含」需要先做 `settle` 级重构（typedef 下沉 + sDRAW_AREA/sIMAGE 上提），不是补 include 能完成的** | B0 降级为「层内依赖方向」，由 `ui_layers.sh` 判（已验证有效）；头自含另立 B0a 待裁决 | —— |
+| B0a（待裁决，未做） | 上游自含三件事：①`GT_PFUNC_VOID`/`GT_PFUNC_PVOID_PVOID`/`GN_USING_PARALLEL_MAX` 等从 `GN.h` 下沉到 `containers/baseTypes.h`；②`sDRAW_AREA_/sDRAW_AREA/sDRAW_AREA2` 从 `ui/GN_Layout.h` 提到 `graphics/`（解 L2→L5）；③`sIMAGE` 从 `_Vulkan/vkImageTypes.inc` 提到 `graphics/`（解 L2→L3，需处理 5 个 Vulkan 句柄成员） | 完成后 `ui_headers.sh` 才能 10/10 | 需用户裁决是否值得 |
+| B1 | ✅ **已做（注册表部分）**：`GN_UI.cpp` 771→710 行，工厂 + 类型名表 + 可替换回调 + 插件挂接搬进新 `widgets/uiRegistry.cpp`（98 行），move-only、符号名与初始化值不变。**未做**：`GN_UI.h` 的 U0/U1 类型拆分（`base/uiTypes.h` + `widgets/uiGroup.h`），见 B1b | 单测 1024/0 | `snap-20261202-224009` |
+| B1b（待做） | 拆 `GN_UI.h`（410 行）→ `base/uiTypes.h`（eUI_TYPE/iUI_OBJECT/cSHARE_DATA/sUI_LEVEL）+ `widgets/uiGroup.h`；同时改 `GN.h` 与各 include 点 | 符号零变化、uiCheck 15/0 | —— |
+| B2 | ✅ **已做**：`git mv` 建四目录（base 2 / widgets 14 / composite 17 / editor 1），CMake glob 与 include 路径、`layers.sh` 白名单、`headers.sh`/`warnings.sh` 的 `-I` 同步 | 单测 1024/0、uiCheck 15/0、gpuCheck 172/0、smoke 14/0 | 同上 |
 | B3 | CMake 加 `gn_ui_base` / `gn_ui_widgets` / `gn_ui_composite` 三个 STATIC，`--whole-archive` 链进 `libGN_mini.so`；每层一个薄封装 Makefile（照抄 `src/graphics/_Vulkan/base/Makefile` 的写法） | `make parity` 四项全过；`nm -D` 4217 符号零差异 | 同上 |
-| B4 | `tests/lint/ui_layers.sh` 编写并入 `lint-strict` | 首次运行须 0 越界（若报越界说明 B2 归位错） | —— |
+| B4 | ✅ **已做**：`tests/lint/ui_layers.sh` 并入 `lint-strict`。**首跑就抓到一处真实反向依赖**：`widgets/GN_UI.cpp`(U1) → `composite/GN_UiPopDlgInner.h`(U2)（`cUI_SCENE::UpdatePlay` 直接驱动 U2 的 `cSIM_DIALOGEX`）。用函数指针钩子 `UiSceneUpdatePriorityDlg`（U1 声明、U2 定义）解耦后 0 反向 | 0 反向依赖 | —— |
 | B5 | 文档与索引收尾：`docs/README.md` 目录图、`GETTING_STARTED.md`「分层编译」补 UI 段、`RELEASE.md` | `make doc-check` 通过 | —— |
 
 ### 4.4 风险与预案

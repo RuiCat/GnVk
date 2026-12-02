@@ -23,7 +23,7 @@ for p in "x11:GN_HAS_X11_CLIPBOARD" "alsa:GN_HAS_ALSA_VOLUME" "libavcodec libavf
     pkg-config --exists $mods 2>/dev/null && DEFINES="$DEFINES -D$def"
 done
 FT_INC=$(pkg-config --cflags-only-I freetype2 2>/dev/null | tr ' ' '\n' | grep 'freetype2$' | head -1)
-INCLUDES="-Isrc -Isrc/core -Isrc/graphics -Isrc/graphics/_Vulkan -Isrc/graphics/_Vulkan/base -Isrc/graphics/_Vulkan/modules -Isrc/audio -Isrc/input -Isrc/ui \
+INCLUDES="-Isrc -Isrc/core -Isrc/graphics -Isrc/graphics/_Vulkan -Isrc/graphics/_Vulkan/base -Isrc/graphics/_Vulkan/modules -Isrc/audio -Isrc/input -Isrc/ui -Isrc/ui/base -Isrc/ui/widgets -Isrc/ui/composite -Isrc/ui/editor \
  -Isrc/network -Isrc/file -Isrc/platform -Isrc/media -Isrc/plugin -Iexternal/include ${FT_INC}"
 FLAGS="-std=c++17 -fPIC -Wall -Wextra -Wshadow -Wduplicated-cond -Wduplicated-branches \
  -Wlogical-op -Wuse-after-free=2 -Woverloaded-virtual -Wno-unused-parameter \

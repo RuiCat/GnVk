@@ -42,7 +42,7 @@ level_of_dir() {
         src/core*|src/file*) echo 1 ;;
         src/graphics/_Vulkan*) echo 3 ;;
         src/graphics*) echo 2 ;;
-        src/ui*|src/input*|src/audio*|src/network*|src/media*|src/mmd*) echo 5 ;;
+        src/ui*|src/input*|src/audio*|src/network*|src/media*|src/mmd*) echo 5 ;;  # 含 src/ui/{base,widgets,composite,editor}（层内方向由 ui_layers.sh 判）
         *) echo 9 ;;
     esac
 }
@@ -68,7 +68,7 @@ src/graphics/GN_EngineContext.cpp:GN_UiBrowserContext.h
 src/graphics/GN_EngineContext.cpp:GN_SoundContext.h
 src/graphics/GN_EngineContext.cpp:GN_NetTransContext.h
 src/graphics/GN_3Dasset.cpp:cgltf.h
-src/ui/GN_UiPopDlgIO.cpp:GN_EdPlugin.h
+src/ui/editor/GN_UiPopDlgIO.cpp:GN_EdPlugin.h
 src/core/GN_RunRec.cpp:GN_FontFT.h
 '
 

@@ -78,6 +78,9 @@ file(GLOB GN_ENGINE_SRC CONFIGURE_DEPENDS
     src/audio/*.cpp src/audio/_Sound/*.cpp
     src/input/*.cpp
     src/ui/*.cpp
+    # UI 分层（docs/UI_REFACTOR_PLAN.md §4）：U0 base / U1 widgets / U2 composite。
+    # editor/ 是唯一带编辑器插件耦合的目录，单独列出以便将来拆库。
+    src/ui/base/*.cpp src/ui/widgets/*.cpp src/ui/composite/*.cpp src/ui/editor/*.cpp
     src/network/*.cpp src/network/_Net/*.cpp
     src/file/*.cpp
     src/platform/_Main/*.cpp src/platform/_Sys/*.cpp
@@ -90,6 +93,7 @@ file(GLOB GN_ENGINE_SRC CONFIGURE_DEPENDS
 set(GN_PUBLIC_INCS
     src src/core src/graphics src/graphics/_Vulkan src/graphics/_Vulkan/base
     src/graphics/_Vulkan/modules src/audio src/input src/ui
+    src/ui/base src/ui/widgets src/ui/composite src/ui/editor
     src/network src/file src/platform src/media src/plugin external/include)
 set(GN_PUBLIC_DEFS
     GN_USING_VULKAN_GLFW_LINUX
@@ -119,6 +123,7 @@ target_link_libraries(gn_vk_cross PUBLIC gn_vk_modules gn_vk_base)
 add_library(GN_mini SHARED ${GN_ENGINE_SRC})
 target_include_directories(GN_mini PUBLIC
     src src/core src/graphics src/graphics/_Vulkan src/graphics/_Vulkan/base src/graphics/_Vulkan/modules src/audio src/input src/ui
+    src/ui/base src/ui/widgets src/ui/composite src/ui/editor
     src/network src/file src/platform src/media src/plugin external/include)
 # 宏与 Makefile 的 DEFINES + MODULE_DEFINES 一致；PUBLIC 让测试目标同样拿到
 target_compile_definitions(GN_mini PUBLIC

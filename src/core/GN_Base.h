@@ -1,6 +1,10 @@
 #ifndef _GN_BASE_H_
 #define _GN_BASE_H_
 
+// B0a（docs/UI_REFACTOR_PLAN.md）：本头的 inline 函数直接用 memcpy/memset，
+// 此前靠 include 顺序里别的头先带进 <cstring>，单独编译本头会报「未声明」。
+#include <cstring>
+
 //向运行日志输出信息(输出格式, 参数队列 ) !如遇到可能会导致运行中断的严重错误 适合用此方法输出报告
 GN_API void GN_Log(const char *fmt, ...);
 
