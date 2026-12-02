@@ -2,6 +2,15 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — vk 分层 B3 试点：vkBloom 核心/绑定拆分（管线创建回调模式）
+
+- **B3 模式确立**：vkBloom（L1d HDR Bloom mip 链，383 行）拆为 `modules/vkBloom`（V1 核心）+ 根层 `vkBloomBinding`（V2）。引擎耦合全部反转为入参：设备/物理设备/描述符池、HDR 输入视图、尺寸、POST 参数（threshold/knee/exposure 裸 float）。
+- **管线创建回调**（本批关键手法）：核心不认引擎 `sPIPELINE_DESC`/`aPipelineCache`，只给 vk-纯 `sBloomPipeReq` + `fnBloomPipeCreate` 回调；绑定层翻译成引擎契约并走缓存——**管线缓存计数与创建行为零变化**，gpuCheck 管线断言不受影响。
+- **V0 同批扩容**：`vkSpvUtil`（SPIR-V 直读，rtDenoise/rtTemporal 两份匿名 loadSpv 去重）；`vkDescUtil` 增 `vkWriteDescriptorImage`（composite binding 3 单像写入）。
+- **ABI**：新增 7 符号（bloom×5、vkLoadSpvFile、vkWriteDescriptorImage，已登记），无移除；旧内部接口（init3DBloom/destroy3DBloom/recreate3DBloomTargets/isBloomReady/recordBloomPasses）由绑定层保留，vk3dInit/vk3dShutdown/vk3dPasses/vkSwapchain 调用方零改动。
+- **验收**：make ci 全绿（单测 1023/0、smoke 13/0、gpuCheck 172/0、vk_layers 越界 0、warnings 206<500）。
+- 后续 B3 按同一模式：vkClothCompute/vkParticleCompute（compute 回调更简单），再后 vkSsao/vkSsgi（需先抽资源句柄包）。
+
 ## 2026-11-30 — vk 分层 B1-2：V0 原语扩容（vkUboBuf / vkDescUtil）
 
 - **新增 V0 原语**：`base/vkUboBuf`（持久 host-visible UBO 缓冲：uboBufCreate/Write/Destroy，按裸字节操作、不认引擎 UBO 契约）；`base/vkDescUtil`（vkWriteDescriptorBuffer / vkWriteDescriptorImagePair 描述符写入助手）。

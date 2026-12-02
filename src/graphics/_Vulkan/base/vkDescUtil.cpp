@@ -17,6 +17,19 @@ void vkWriteDescriptorBuffer(VkDevice device, VkDescriptorSet set, uint32_t bind
     vkUpdateDescriptorSets(device, 1, &w, 0, 0);
 }
 
+void vkWriteDescriptorImage(VkDevice device, VkDescriptorSet set, uint32_t binding,
+                            VkSampler sampler, VkImageView view, VkImageLayout layout) {
+    if(set == VK_NULL_HANDLE || view == VK_NULL_HANDLE) return;
+    VkDescriptorImageInfo ii = {sampler, view, layout};
+    VkWriteDescriptorSet w{}; w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w.dstSet = set;
+    w.dstBinding = binding;
+    w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    w.descriptorCount = 1;
+    w.pImageInfo = &ii;
+    vkUpdateDescriptorSets(device, 1, &w, 0, 0);
+}
+
 void vkWriteDescriptorImagePair(VkDevice device, VkDescriptorSet set, uint32_t firstBinding,
                                 const VkDescriptorImageInfo *pair) {
     if(set == VK_NULL_HANDLE || !pair) return;

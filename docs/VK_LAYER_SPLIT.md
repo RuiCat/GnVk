@@ -77,9 +77,13 @@ vkOnceCmd（9 处 GN_Vk.，全是 device/queue/pool 三句柄）属「一步可�
 - **B2 契约实现归层**：vkPipeline/vkShader/vkShaderProgram/vkRenderFrame 依赖的是引擎 L2 **CPU 契约**
   （GN_Pipeline/GN_Shader/GN_RenderPipeline/GN_3Dmodel）——按口径属交叉，留 V2；
   若未来契约头自身下沉为纯描述（如 vkBindingLayout.h 的数值镜像手法），可再降层。
-- **B3 功能模块参数化**（V1 扩容）：vkBloom/vkSsao/vkSsgi/vkClothCompute/vkParticleCompute 等
-  compute/后处理模块，参照 rtDenoise 模式拆「设备参数化核心 + 引擎绑定」；
-  难点是 UBO/描述符与 GN_VkContext 资源缓存的耦合，需先抽资源句柄包。
+- **B3 功能模块参数化**（V1 扩容）——**试点已落地（2026-11-30，vkBloom）**：
+  - 模式确立：引擎耦合全部反转为入参（设备/物理设备/描述符池/HDR 视图/尺寸/POST 裸 float），
+    管线创建走**回调**（`fnBloomPipeCreate`：核心给 vk-纯 `sBloomPipeReq`，绑定层翻译成引擎
+    `sPIPELINE_DESC` 并走 `aPipelineCache`——管线缓存计数与创建行为零变化）；
+  - 同批 V0 扩容：`vkSpvUtil`（SPIR-V 直读，rt 两份匿名 loadSpv 去重）、`vkDescUtil` 增单像写入；
+  - 后续按同一模式：vkClothCompute / vkParticleCompute（compute 管线回调更简单，无图形状态），
+    再后 vkSsao/vkSsgi（引用 187/282，需先抽资源句柄包）。
 - **B4 重耦合区**（维持 V2）：vk3dInit/vk3dPasses/vkFrame2d/vkEnvironment/vkRenderQueue 等
   （GN_Vk. 引用 100+）是帧编排与上下文本体，短期不参数化；强行拆会制造假边界。
 - 每批验收：单测/gpuCheck/smoke 零回归、强符号零破坏、vk_layers.sh 全绿、`make ci` 通过。
@@ -87,6 +91,6 @@ vkOnceCmd（9 处 GN_Vk.，全是 device/queue/pool 三句柄）属「一步可�
 ## 5. 边界与诚实披露
 
 - 首批只移动了**真正可分**的 8 个文件；57 个上下文绑定文件仍在 V2，分层是渐进的，不是一次性重写。
-- V1 目前 4 个模块（rtDenoise/rtTemporal/bindingLayoutGpu/imageUpload），V0 有 validation/onceCmd/memUtil/bindingLayout 契约；规模仍小是事实，路线图 B1/B3 逐步扩容。
+- V1 目前 5 个模块（rtDenoise/rtTemporal/bindingLayoutGpu/imageUpload/bloom），V0 有 validation/onceCmd/memUtil/uboBuf/descUtil/spvUtil + bindingLayout 契约；规模仍小是事实，路线图 B1/B3 逐步扩容。
 - `vkBindingLayout.h` 是纯 CPU 数值镜像（不含 vulkan.h），放 V0 是因为它是 vk 绑定契约的地基；
   其实现文件用引擎 eSKIN_* 枚举，按口径留 V2——头与实现分层是有意为之。

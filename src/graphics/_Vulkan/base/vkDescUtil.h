@@ -14,6 +14,10 @@ void vkWriteDescriptorBuffer(VkDevice device, VkDescriptorSet set, uint32_t bind
                              VkBuffer buffer, VkDeviceSize offset, VkDeviceSize range,
                              VkDescriptorType type);
 
+// 写单个 combined-image-sampler；set/view 为空时静默跳过。
+void vkWriteDescriptorImage(VkDevice device, VkDescriptorSet set, uint32_t binding,
+                            VkSampler sampler, VkImageView view, VkImageLayout layout);
+
 // 写连续两个 combined-image-sampler（firstBinding 与 firstBinding+1）；set 为空时静默跳过。
 void vkWriteDescriptorImagePair(VkDevice device, VkDescriptorSet set, uint32_t firstBinding,
                                 const VkDescriptorImageInfo *pair);

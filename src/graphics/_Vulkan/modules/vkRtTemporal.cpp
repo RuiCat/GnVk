@@ -1,6 +1,7 @@
 // src/graphics/_Vulkan/vkRtTemporal.cpp — 引擎通用时域累积实现（设备参数化）。
 #include "vkRtTemporal.h"
-#include "vkMemUtil.h" // V0：公共内存/缓冲助手（B1 去重）
+#include "vkMemUtil.h"
+#include "vkSpvUtil.h" // V0：SPIR-V 读取（B3 去重） // V0：公共内存/缓冲助手（B1 去重）
 
 #include <cstdio>
 #include <cstring>
@@ -10,21 +11,6 @@ namespace GNg {
 namespace {
 
 
-bool loadSpv(const char *path, std::vector<uint32_t> *out) {
-    FILE *file = std::fopen(path, "rb");
-    if(!file) return false;
-    std::fseek(file, 0, SEEK_END);
-    const long size = std::ftell(file);
-    std::fseek(file, 0, SEEK_SET);
-    if(size <= 0 || size % 4 != 0) {
-        std::fclose(file);
-        return false;
-    }
-    out->resize(static_cast<size_t>(size) / 4u);
-    const size_t read = std::fread(out->data(), 1, static_cast<size_t>(size), file);
-    std::fclose(file);
-    return read == static_cast<size_t>(size);
-}
 
 } // namespace
 
@@ -38,7 +24,7 @@ bool rtTemporalCreate(VkDevice device, VkPhysicalDevice physical, int width, int
     out->aHeight = height;
 
     std::vector<uint32_t> spv;
-    if(!loadSpv("assets/shaders/gn_rt_temporal.comp.spv", &spv)) return false;
+    if(!vkLoadSpvFile("assets/shaders/gn_rt_temporal.comp.spv", &spv)) return false;
     VkShaderModuleCreateInfo smci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     smci.codeSize = spv.size() * sizeof(uint32_t);
     smci.pCode = spv.data();
