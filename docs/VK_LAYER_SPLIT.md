@@ -1,6 +1,6 @@
 # Vulkan 后端三层拆分（VK_LAYER_SPLIT）
 
-> **状态**：🚧 进行中 — vk 后端按依赖方向拆三层：V0 base（vk 底层）/ V1 modules（只依赖 vk）/ V2 根目录（交叉依赖）；分层编译（每层 Makefile → .a → whole-archive 链接）已落地，B1/B3 全部收尾（V1 达 13 模块，55 个上下文字段迁出），B4 重耦合帧编排区维持 V2。
+> **状态**：🚧 进行中 — vk 后端按依赖方向拆三层：V0 base（vk 底层）/ V1 modules（只依赖 vk）/ V2 根目录（交叉依赖）；分层编译（每层 Makefile → .a → whole-archive 链接）已落地，B1/B3/B4-b 全部收尾（V1 达 15 模块，69 个上下文字段迁出），B4-a/B4-c 按设计维持 V2。
 
 - 立档：2026-11-30，基于 HEAD `9accc36`（引擎/业务分离 S1–S3 之后）实测。
 - 上游：[ENGINE_BUSINESS_SPLIT_PLAN.md](ENGINE_BUSINESS_SPLIT_PLAN.md) 管引擎↔业务边界；本文件管 **vk 后端内部**的依赖分层。
@@ -126,6 +126,12 @@ vkOnceCmd（9 处 GN_Vk.，全是 device/queue/pool 三句柄）属「一步可�
   | giUBO*（GI 契约 UBO） | 2 | 49 | 7 文件 | ❌ hub，留上下文 |
   做 probe+nightSky 可再迁 11 字段（上下文 215→204），模式与 B3-5/6 完全相同、风险低；
   envBake 视收益再定。**这是 B4 里唯一值得动的部分。**
+  - **B4-b 已落地（2026-11-30，收尾批）**：vkNightSky → `modules/vkNightSky`（8 字段：
+    nightStar*4 + nightSky*4；星图烘焙 starCatalog/描述符接线留绑定层）；
+    vkProbe → `modules/vkProbeTex`（6 字段：probeImages/Memories/Views[9]/Sampler/UBOBuffer/UBOMemory；
+    cPROBE_GRID/packProbeTextures/float→half/GI SH9 读取/延迟 14..23 接线留绑定层，
+    probeCursor 属算法状态留上下文）。实际迁 14 字段，上下文 215→201；
+    两核心 UBO 均复用 V0 uboBuf、上传复用 V0 onceCmd/memUtil。
 
   **B4-c 零上下文引用的契约实现（维持 V2，按口径属交叉）**：vkPipeline(375 行)、vkShaderProgram(183)、
   vkBindingLayout(155)、vkShader(111)、vkRenderFrame(67)——0 处 GN_Vk. 引用，但 include 引擎 L2
@@ -139,6 +145,6 @@ vkOnceCmd（9 处 GN_Vk.，全是 device/queue/pool 三句柄）属「一步可�
 ## 5. 边界与诚实披露
 
 - 首批只移动了**真正可分**的 8 个文件；57 个上下文绑定文件仍在 V2，分层是渐进的，不是一次性重写。
-- V1 目前 13 个模块（rtDenoise/rtTemporal/bindingLayoutGpu/imageUpload/bloom/clothSim/particleSim/vertexSlots/decalDraw/precipDraw/cloudCubeDraw/ssao/ssgi），V0 有 validation/onceCmd/memUtil/uboBuf/descUtil/spvUtil/computePipe 契约 + bindingLayout 契约；B1/B3 收尾，B4（帧编排/资源缓存/上下文本体）按设计维持 V2。
+- V1 目前 15 个模块（rtDenoise/rtTemporal/bindingLayoutGpu/imageUpload/bloom/clothSim/particleSim/vertexSlots/decalDraw/precipDraw/cloudCubeDraw/ssao/ssgi/nightSky/probeTex），V0 有 validation/onceCmd/memUtil/uboBuf/descUtil/spvUtil/computePipe 契约 + bindingLayout 契约；B1/B3/B4-b 收尾，B4-a（帧编排 hub）/B4-c（契约实现）按设计维持 V2。
 - `vkBindingLayout.h` 是纯 CPU 数值镜像（不含 vulkan.h），放 V0 是因为它是 vk 绑定契约的地基；
   其实现文件用引擎 eSKIN_* 枚举，按口径留 V2——头与实现分层是有意为之。

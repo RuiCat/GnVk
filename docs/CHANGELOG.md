@@ -2,6 +2,16 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — vk 分层 B4-b 收尾：nightSky/probe 核心入 modules（上下文累计瘦身 69 字段）
+
+- **vkNightSky（207 行）→ `modules/vkNightSky`（V1）+ 根层 vkNightSkyBinding**：8 字段迁出（nightStar 图/内存/视图/采样器 + nightSky UBO 缓冲/内存/映射/ready）；星图 CPU 烘焙（starCatalog::bakeStarCubemap）、天空盒 binding4/5 + 环境烘焙 6 面描述符接线、sNIGHT_SKY_PARAMS 契约留绑定层。
+- **vkProbe（271 行）→ `modules/vkProbeTex`（V1）+ 根层 vkProbeBinding**：6 个资源字段迁出（9 张 3D 纹理图/内存/视图 + 采样器 + UBO 缓冲/内存）；cPROBE_GRID/packProbeTextures/float→half/GI SH9 读取/延迟 14..23 接线留绑定层；probeCursor 属算法状态留上下文。
+- **V0 原语复用**：两核心 UBO 走 uboBuf（持久映射），staging 上传走 onceCmdEx + memUtil——B1 铺的地基在收尾批全部用上。
+- **上下文累计**：215→201（本批 14）；加 B3-5/6 的 55，分层工作累计迁出 **69 字段**。
+- **ABI**：新增 15 导出符号（已登记），强符号零移除；公开 API 与内部 init/destroy 签名零变化。
+- **验收**：make ci 全绿（单测 1023/0、smoke 13/0、gpuCheck 172/0、vk_layers 越界 0、warnings 206<500）。
+- **分层工作至此收尾**：B1/B3/B4-b 完成；B4-a（帧编排 hub）/B4-c（契约实现）按审计结论维持 V2（设计决定）。V1 达 15 模块。
+
 ## 2026-11-30 — vk 分层 B3-6：SSGI 核心入 modules（B3 收尾，上下文累计瘦身 55 字段）
 
 - **vkSsgi（678 行、282 处上下文引用）参数化**：→ `modules/vkSsgi`（V1）+ 根层 vkSsgiBinding（V2）。
