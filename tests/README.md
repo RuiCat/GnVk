@@ -66,10 +66,10 @@
 |----|------|
 | 单元测试用例 | **1023**（96 个文件）|
 | gpuCheck 文件 | 24 |
-| gpuCheck 实跑 | `pass=169 fail=3 skip=0` |
+| gpuCheck 实跑 | `pass=172 fail=0 skip=0` |
 | 单测实跑 | `1023 cases, 0 failed, 0 assertions failed` |
 | src 源文件 | 204 个 .cpp |
-| src 总行数 | 102138 |
+| src 总行数 | 102162 |
 | 编译产物着色器 | 61 个 .spv |
 
 <!-- AUTO-STATS:END -->
