@@ -2,6 +2,19 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — UI 分层 B5：文档收尾，UI_REFACTOR_PLAN 阶段 A/B 全部落地转 ✅ 现行
+
+- **docs/README.md**：UI_REFACTOR_PLAN 索引行 🚧 规划→✅ 现行，消除「代码未动」漂移
+  （阶段 A 缺陷修复 + 阶段 B 分层早已落地）；待裁决项（B0a / 阶段 C）如实列出。
+- **GETTING_STARTED.md**：「UI 四层目录」节补「UI 分层编译」段——三层 make 入口
+  （`make -C src/ui/{base,widgets,composite}`）、whole-archive PRIVATE 链接、editor/ 留源集待 S4、
+  8 个 .inc 留 widgets 保单 TU 语义、符号名零变化口径（与 vk 那轮允许破坏性重命名相反）。
+- **UI_REFACTOR_PLAN.md**：头部状态转 ✅ 现行（阶段 A/B 全落地，B1–B5 逐项 ✅），
+  B5 行与 M6 里程碑收口；B0a 与阶段 C 保持待裁决、默认不做。
+- **RELEASE.md**：核对无需改动——版本/ABI 中心清单无 UI 专属条目，B3 的 ABI 零变化已登记 abi/changes.md。
+- **验收**：`make doc-check` 通过。至此 UI_REFACTOR_PLAN 阶段 B 收尾，
+  余 B0a（上游头自含）与阶段 C（主题/输入快照/排版动态化）待用户裁决。
+
 ## 2026-12-03 — UI 分层 B3：三层 .a 分层编译（gn_ui_base / gn_ui_widgets / gn_ui_composite）
 
 - **构建**：`src/ui/{base,widgets,composite}/*.cpp` 从 `GN_ENGINE_SRC` 移出，改为三个 CMake STATIC

@@ -1,11 +1,12 @@
 # UI 修复与分层分离规划
 
-> **状态**：🚧 进行中（2026-12-02）— 阶段 A 全部落地（A1/A2/A3/A6 + A7 核实为真缺陷并修掉）；
-> **阶段 B 的 B1/B2 已落地**（注册表分离 + 四层目录 + `ui_layers.sh` 门禁），B0 经实测重新定性：
-> 要求「头自含」做不到，因为上游 7 个头本身依赖伞头 `GN.h` 里的 typedef/宏（子头依赖伞头）。
-> B0 已改为「层内依赖方向」口径（门禁已验证有效，首跑就抓到一处真实 U1→U2 反向依赖）。
-> B1b 随后落地（`GN_UI.h` → `uiTypes.h`(U0) + `uiGroup.h`(U1)，`nm -D` 零差异）。
-> B3（三层 `.a`）已落地（2026-12-03）；余 B5（文档收尾）与阶段 C 三项待做/待裁决。**
+> **状态**：✅ 现行（2026-12-03）— **阶段 A 与阶段 B（B1–B5）全部落地**，本文转为 UI 分层口径文档。
+> 阶段 A：A1/A2/A3/A6 + A7 核实为真缺陷并修掉（DA-1202 批）；A4/A5/A8 的裁决与遗留见各行。
+> 阶段 B：B0 经实测重新定性——「头自含」做不到（上游 7 个头依赖伞头 `GN.h` 的 typedef/宏），
+> 改为「层内依赖方向」口径（`ui_layers.sh` 门禁，首跑即抓到一处真实 U1→U2 反向依赖）；
+> B1/B1b（注册表分离 + `GN_UI.h` → `uiTypes.h`(U0) + `uiGroup.h`(U1)）、B2（四层目录）、
+> B3（三层 `.a` 分层编译，2026-12-03）、B4（门禁）、B5（文档收尾）均已落地，符号名零变化。
+> **待裁决**：B0a（上游头自含三件事）与阶段 C 三项（主题/输入快照/排版动态化），默认不做。**
 
 ## 0. 结论摘要
 
@@ -153,7 +154,7 @@ src/ui/
 | B2 | ✅ **已做**：`git mv` 建四目录（base 2 / widgets 14 / composite 17 / editor 1），CMake glob 与 include 路径、`layers.sh` 白名单、`headers.sh`/`warnings.sh` 的 `-I` 同步 | 单测 1024/0、uiCheck 15/0、gpuCheck 172/0、smoke 14/0 | 同上 |
 | B3 | ✅ **已做（2026-12-03）**：CMake 加 `gn_ui_base` / `gn_ui_widgets` / `gn_ui_composite` 三个 STATIC（flags/宏/include 与 GN_mini 同源，PIC，层间 widgets→base、composite→widgets/base），`--whole-archive` 链进 `libGN_mini.so`（PRIVATE，防 ODR 双实例）；`editor/` 按计划留在 GN_mini 源集（S4 再拆）；每层薄封装 Makefile（`src/ui/{base,widgets,composite}/Makefile`，照抄 `_Vulkan/base` 写法）。注意：新增 CMake 目标后需先 `cmake --preset default` reconfigure，`cmake --build --target 新目标` 不会自动触发 | `make ci` 全绿（单测 1024/0、uiCheck 15/0、gpuCheck 172/0、smoke 14/0）；`nm -D` 对拆分前基线零差异（4431 符号；4217 是 11-29 旧基线，见 abi/changes.md 注） | `snap-20261203-003928` |
 | B4 | ✅ **已做**：`tests/lint/ui_layers.sh` 并入 `lint-strict`。**首跑就抓到一处真实反向依赖**：`widgets/GN_UI.cpp`(U1) → `composite/GN_UiPopDlgInner.h`(U2)（`cUI_SCENE::UpdatePlay` 直接驱动 U2 的 `cSIM_DIALOGEX`）。用函数指针钩子 `UiSceneUpdatePriorityDlg`（U1 声明、U2 定义）解耦后 0 反向 | 0 反向依赖 | —— |
-| B5 | 文档与索引收尾：`docs/README.md` 目录图、`GETTING_STARTED.md`「分层编译」补 UI 段、`RELEASE.md` | `make doc-check` 通过 | —— |
+| B5 | ✅ **已做（2026-12-03）**：`docs/README.md` 索引行转 ✅ 现行（消除「代码未动」漂移）、`GETTING_STARTED.md` UI 节补「UI 分层编译」段（三层 make 入口 + whole-archive + editor 留源集口径）；`RELEASE.md` 核对无需改动（版本/ABI 中心清单，无 UI 专属条目，ABI 零变化已登记 changes.md） | `make doc-check` 通过 | —— |
 
 ### 4.4 风险与预案
 
@@ -198,7 +199,7 @@ make ci             # 以上全量 + smoke + spv-check + warnings
 | M3 | B0（头自含）+ B1（拆注册表） | `ui_headers.sh` 10/10；单测 1023/0 |
 | M4 | B2（move-only 建层） | gpuCheck 172/0、uiCheck 全过、符号零变化 |
 | M5 | B3/B4（三层 `.a` + 门禁） | `make parity` 四项全过、`nm -D` 4217 符号一致 |
-| M6 | B5（文档收尾） | `make doc-check` 通过，本文件转 ✅ |
+| M6 | B5（文档收尾）✅ 已达成（2026-12-03） | `make doc-check` 通过，本文件转 ✅ |
 
 **建议顺序**：A1 → A2 → A3 → A6（示例修正）→ B0 → B1 → B2 → B3 → B4 → A5/A7/A8 → B5 → 阶段 C 待裁决。
 

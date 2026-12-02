@@ -65,6 +65,20 @@ make -C src/graphics/_Vulkan           # V2 交叉层（帧编排/绑定）→ l
 
 注意：UI 对外依赖 `GNg` 2D 绘制栈是设计使然（UI 就建在它上面），不在这里判——那由 `layers.sh` 的 L5 口径管。
 
+**UI 分层编译（B3，2026-12-03）**：U0/U1/U2 三层与 vk 后端同款——各自编译成静态库再链接进 `libGN_mini.so`：
+
+```bash
+make -C src/ui/base        # U0 类型+排版 → build-cmake/libgn_ui_base.a
+make -C src/ui/widgets     # U1 组/场景+基础控件 → libgn_ui_widgets.a
+make -C src/ui/composite   # U2 复合控件+序列化 → libgn_ui_composite.a
+```
+
+- 三个 .a 由顶层 CMake 以 `--whole-archive` 全量吸收（PRIVATE 链接，防双实例）；
+  每层 Makefile 是薄封装，编译定义唯一来源仍是根 `CMakeLists.txt`；
+- `editor/`（U2+）暂留 GN_mini 源集，将来 S4 拆 `libGN_editor` 时再动；
+- 8 个 `.inc` 实现片段留在 `widgets/` 不拆（保 `GN_UiBase.cpp` 单编译单元语义）；
+- 符号名零变化（`.gui` 存档带类名与 `eUI_TYPE` 数值，UI 分层不许破坏性重命名——与 vk 那轮口径相反）。
+
 ## 创建应用
 
 应用入口是 `main.cpp` + 回调函数：
