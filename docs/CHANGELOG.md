@@ -2,6 +2,16 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — 引擎层/业务层分离规划（ENGINE_BUSINESS_SPLIT_PLAN，仅文档）
+
+- **立档**：`docs/ENGINE_BUSINESS_SPLIT_PLAN.md`（🚧 规划），基于 HEAD `0f4f6ac` 实测盘点：
+  22 个业务示例（14717 行）与引擎验证混住 `tests/`；`GN.h:181` 透传 `_Vulkan/GN_Vk.h` 整个上下文；
+  示例 6 处内部头 include + 1 处 `GN_Vk.swapchainExtent` 字段直读；分层 lint 对业务零约束。
+- **方案**：三条边界——目录（示例迁 `examples/`，S1）、公共 API 面（新增 `GN_VkApi.h` 收口引擎级声明 + `GN.h` 不再透传上下文，S2）、门禁（layers.sh 增 L6 + 公共头清单，S3）；
+  编辑器工具件归属等 4 个裁决点带推荐默认；拆库列为 S4 可选。
+- **不变量**：S1–S3 引擎语义零改动、强符号零差异（新增 getter 按 ABI 新增登记）、二进制名不变（smoke 零改动）。
+- 本轮**不改代码**；S0 盘点完成，S1 起待执行。docs 索引 13→14 份，doc-check 双向校验通过。
+
 ## 2026-11-30 — DA-M3 核实纠正：文件浏览器图标非代码缺陷
 
 - **核实**：`sIMAGE::texture[]` 是 OpenGL 遗留字段，Vulkan 后端**零引用**
