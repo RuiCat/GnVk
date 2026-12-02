@@ -2,6 +2,14 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — vk 分层 B3-4：cloudCube 绘制核心入 modules（UBO 复用 V0 uboBuf）
+
+- **vkCloudCube（253 行）参数化**：→ `modules/vkCloudCubeDraw`（V1）+ 根层 vkCloudCubeBinding（V2）。
+- **职责切分**：核心管 UBO（4240 B，复用 V0 uboBuf 原语）/描述符集/管线布局/动态视口录制；绑定层管引擎参数翻译（sCLOUD_CUBE_PARAMS 的 sMAT44/sVEC3 → 裸 float）、管线契约翻译（CULL_BACK 背面 + 预乘 alpha 自定义混合 + 动态视口）、帧状态。
+- **同源钉住**：核心实例布局 sCloudCubeInstanceRaw 与引擎 sCLOUD_CUBE_INSTANCE 逐字段 static_assert（sizeof + 4 处 offsetof）；UBO 布局 static_assert 4240 B（顺带修正原注释误写的 1168）。
+- **ABI**：新增 3 符号（cloudCubeCreate/Draw/Destroy，已登记），无移除；公开 API 签名零变化。
+- **验收**：make ci 全绿（单测 1023/0、smoke 13/0、gpuCheck 172/0、vk_layers 越界 0、warnings 206<500）。
+
 ## 2026-11-30 — vk 分层 B3-3：decal/precip 绘制核心入 modules + 槽环去重（vkVertexSlots）
 
 - **两个绘制模块参数化**：vkDecal（265 行）→ `modules/vkDecalDraw` + 根层 vkDecalBinding；vkPrecipitation（324 行）→ `modules/vkPrecipDraw` + 根层 vkPrecipitationBinding。
