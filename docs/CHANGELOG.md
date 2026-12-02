@@ -2,6 +2,48 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-02 — UI 分层 B1b：GN_UI.h 按层拆为 uiTypes.h(U0) + uiGroup.h(U1)
+
+- **拆分**：`src/ui/widgets/GN_UI.h`（410 行）不再自己装内容，改为 16 行转发头；
+  实体内容按层落到两处：
+  - `src/ui/base/uiTypes.h`（150 行，**U0**）：`eUI_TYPE` / `eUI_ACTION_TYPE` / `cSHARE_DATA` /
+    `sUI_LEVEL` / `iUI_OBJECT`（控件基类）/ `cUI_NEAR_OBJECT`（靠边基类）/ 工厂与回调指针
+    （`UiObjectCreate`、`UiShareObjSave/Load`、`UiActionCall`、`UiSceneUpdatePriorityDlg`、`RecvInputUiObject`）。
+  - `src/ui/widgets/uiGroup.h`（302 行，**U1**）：`cUI_GROUP` / `cUI_PTR` / `cUI_SCENE` +
+    叶子控件（`sUI_IMAGE`/`cUI_IMAGE`/`cUI_BACK_FRAME`/`sUI_FRAME_RC`/`cUI_FRAME_RC`/`cUI_FRAME`/
+    `cUI_FRAME_LAUNCHER*`/`cUI_TEXT_ART`）。
+- **理由**：U0 是整条 UI 的最底契约；此前它和 `cFRAME`/`cFRAME_RC`/`cFRAME_LAUNCHER` 等 2D 动画栈挤在
+  一个头里，任何只想要「控件基类」的代码都被迫连带拖进整条动画栈。拆开后 U0 只依赖
+  `containers/baseTypes.h` + `GN_Array.h` + `GN_2Dmath.h` + `GN_Layout.h` + `GN_2Dscene.h`（全为同层或下层）。
+- **兼容**：`GN_UI.h` 保留为转发头（include `uiTypes.h` + `uiGroup.h`），全仓 include 点零改动
+  （仅 `src/core/GN.h` 与 `GN_UiDataIO.cpp` 两处 include 它）。
+- **顺带补齐自包含缺口**：`GN_2Dscene.h` 补 `#include "GN_Frame.h"`（`cSCENE2D` 成员用 `cLENS_FLARE_OBJ`，
+  定义在 `core/GN_Frame.h`；L2→L1 是向下依赖，合法）。此前靠 `GN.h` 的包含顺序带进来。
+- **如实记录（未修，属 B0a 待裁决）**：新头虽然补齐了本层依赖，但仍**不能脱离 `GN.h` 的包含顺序单独编译**——
+  缺口在上游：`GN_2Dscene.h` → `GN_Frame.h` → `sIMAGE`（定义在 `_Vulkan/vkImageTypes.inc`，L3），
+  即 core/graphics 内部存在 L1/L2 → L3 的层级倒置。已在头注释里写明指向 B0a，不假装自含。
+- **验收**：`make ci` **全绿（exit=0）**——单测 1024/0、smoke 14/0、gpuCheck 172/0、uiCheck 15/0、
+  ui_layers 0 反向依赖、layers/vk_layers OK、doc-check 一致、warnings 206<500。
+- **ABI**：`nm -D` 4431 → 4431，**零变化**（纯头文件重组，符号名与声明未动），无需登记 changes.md。
+
+## 2026-12-02 — UI 分层 B1b：GN_UI.h 拆成 U0 类型层 + U1 组层（转发头保零改动）
+
+- **拆分**：`GN_UI.h`（410 行）→ `src/ui/base/uiTypes.h`（150 行，U0）+ `src/ui/widgets/uiGroup.h`（302 行，U1），
+  `GN_UI.h` 留 16 行转发头 `#include` 两者，**全仓 include 点零改动**（只有 `GN.h` 与 `GN_UiDataIO.cpp` 引用它）。
+  - U0 只放纯类型与基类：`eUI_TYPE` / `eUI_ACTION_TYPE` / `cSHARE_DATA` / `sUI_LEVEL` / `iUI_OBJECT` /
+    `cUI_NEAR_OBJECT` / 工厂与回调指针。价值：只要「控件基类」的代码不必再被拖进 `cFRAME`/`cFRAME_RC`/
+    `cFRAME_LAUNCHER*` 这条 2D 动画栈。
+  - U1 放层级结构与叶子控件：`cUI_GROUP` / `cUI_PTR` / `cUI_SCENE` + 图像/底筐/动画图筐/静态文本。
+- **顺带补上游自含缺口**：`graphics/GN_2Dscene.h` 补 `#include "GN_Frame.h"`（成员用到 `cLENS_FLARE_OBJ`；
+  L2→L1 是向下依赖，合法）。此前靠 `GN.h` 的包含顺序带进来。
+- **再次撞到 B0a 的墙（如实记录）**：`uiTypes.h` 补齐了本层依赖后**仍不能脱离 `GN.h` 顺序单独编译**，
+  缺口在上游——`GN_2Dscene.h` → `GN_Frame.h` → `sIMAGE`（定义在 `_Vulkan/vkImageTypes.inc`，L3），
+  即 core/graphics 存在 L1/L2 → L3 的**层级倒置**。已在 `uiTypes.h` 注释里写明「这是 B0a 待裁决项，
+  不是本层能修的」，不假称已经自包含。
+- **验收**：`make ci` **全绿（exit=0）**——单测 1024/0、smoke 14/0、gpuCheck 172/0、uiCheck 15/0、
+  ui_layers 0 反向依赖、vk_layers OK、layers 白名单外越级 0、doc-check 一致、warnings 206<500。
+  **ABI 4431 符号零变化**（纯头文件重组，无符号增删）。
+
 ## 2026-12-02 — UI 分层 B1/B2/B4：注册表分离 + 四层目录 + 层内依赖门禁（首跑抓到真实反向依赖）
 
 - **B1 注册表分离**：`GN_UI.cpp` 771→710 行，把 `GT_DefUiObjectCreate`（19 类型工厂）+ `UiObjTypeNames`/

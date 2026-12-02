@@ -52,8 +52,8 @@ make -C src/graphics/_Vulkan           # V2 交叉层（帧编排/绑定）→ l
 
 | 层 | 目录 | 内容 |
 |---|---|---|
-| U0 | `src/ui/base/` | 纯类型与排版算法：`GN_Layout`（靠边方式 / 排列格式 / `sDRAW_AREA`） |
-| U1 | `src/ui/widgets/` | 组/指针/场景（`GN_UI`）+ 基础控件（`GN_UiBase` + 8 个 `.inc`）+ 类型工厂 `uiRegistry.cpp` |
+| U0 | `src/ui/base/` | 纯类型与算法：`GN_Layout`（靠边方式 / 排列格式 / `sDRAW_AREA`）+ `uiTypes`（组件类型枚举 / `iUI_OBJECT` / `cUI_NEAR_OBJECT` / 工厂与回调指针） |
+| U1 | `src/ui/widgets/` | 组/指针/场景（`uiGroup`）+ 基础控件（`GN_UiBase` + 8 个 `.inc`）+ 类型工厂 `uiRegistry.cpp`；`GN_UI.h` 是转发头（`uiTypes.h` + `uiGroup.h`），旧 include 点不用改 |
 | U2 | `src/ui/composite/` | 复合控件：文件浏览器 / 树 / 文本输入 / 对话框 / 嵌套列表 + 场景序列化 |
 | U2+ | `src/ui/editor/` | 编辑器插件耦合（唯一 include `GN_EdPlugin.h` 的地方，将来可单独拆库） |
 
