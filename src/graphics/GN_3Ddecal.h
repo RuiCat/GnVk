@@ -11,7 +11,7 @@
 //   * 渐隐：存活且非永久的贴花在最后 30% 寿命内 alpha 线性降到 0（`decalFadeAlpha`）。
 //   * 本层是纯 CPU：不依赖 Vulkan、不分配 GPU 资源、不渲染；渲染侧用
 //     `gatherDecalRenderItems` 把存活贴花转成渲染条目（alpha 已乘渐隐）。
-#include <GN.h> // 先定义 GN_API / 模块宏，GN_3Dmath.h 依赖它
+#include "containers/baseTypes.h" // B0a：GN_API 自含（原 include <GN.h> 伞头 hack 会把整条伞头链拉进包含循环，已拆除）
 #include "GN_3Dmath.h"
 
 #include <cstdint>

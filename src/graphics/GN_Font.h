@@ -1,6 +1,12 @@
 #pragma once
 #ifndef _GN_FONT_H_
 #define _GN_FONT_H_
+#include "containers/baseTypes.h" // B0a：GN_API
+#include "GN_DrawArea.h"          // B0a：sDRAW_AREA / sARRANGE_FMT / sDRAW_RANGE
+#include "GN_ImageTypes.h"        // B0a：sIMAGE / Image（同层）
+#include "GN_2Dmath.h"            // B0a：sRECT（同层）
+#include "GN_Color.h"             // B0a：sCOLOR（同层）
+#include "containers/memMacros.h" // B0a：GN_DeleteArray
 
 // GN_Font.h — 2D 文字输出：绘制排列器 + 艺术字输出器（位图字库路径）。
 //

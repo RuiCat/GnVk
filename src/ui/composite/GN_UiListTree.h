@@ -1,5 +1,9 @@
 #ifndef _GN_UILISTTREE_H_
 #define _GN_UILISTTREE_H_
+#include "containers/baseTypes.h" // B0a：GN_API
+#include "GN_ImageTypes.h"        // B0a：GNg::sIMAGE（graphics 层，向下）
+#include "GN_UiBase.h"            // B0a：cSELECT_LIST_TEXT（cTREE_VIEW 基类，U1 向下）
+#include "GN_Input.h"             // B0a：GN::MouseQ（input 层，向下）
 namespace GNu {
 //构建单色简单箭头图标(装填图标, 图标宽, 图标高, 式样0:圆头1:尖头 , 生成为空心边框的边宽度 默认0为实心的)
 GN_API void MakeSimpleArrowIcon(GNg::sIMAGE *_img, int _w, int _h, bool style = 0, int frame_w = 0);

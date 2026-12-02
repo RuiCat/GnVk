@@ -41,6 +41,8 @@
 #include "atmosphereParams.h" // L4：sATMOSPHERE_PARAMS 契约（GN_VkSetAtmosphere 参数类型）
 #include "GN_RenderPipeline.h" // S2：sMATERIAL_UBO（canonical PBR 公共入口签名）
 #include "GN_3DSkin.h" // B7-2：eSKIN_PALETTE_PATH（GN_VkContext.lastSkinnedPath 成员需要完整枚举；L3→L2 向下依赖）
+#include "GN_ImageTypes.h" // B0a ③：sIMAGE 完整定义（必须在全局作用域包含——自带 namespace 与 vulkan.h，不能进下方 GNg 块）
+#include "GN_2Ddraw.h"     // B0a ③扩展：2D 绘制 API 声明（同上，全局作用域包含）
 
 // GN3d 前向声明（放在 GNg 外层，否则会变成 GNg::GN3d）
 namespace GN3d {

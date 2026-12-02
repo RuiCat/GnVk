@@ -67,7 +67,7 @@
 #define GN_USING_FILE_BUF 2097152
 
 /* 最大支持线程并行数核数 */
-#define GN_USING_PARALLEL_MAX 32
+// GN_USING_PARALLEL_MAX 已下沉 containers/baseTypes.h（B0a），随下方包含引入
 
 /* 3D模型网格三角面使用长索引 以支持更多三角型 */
 //#define GN_USING_TRI_LONG_INDEX 1024
@@ -99,18 +99,8 @@
 #ifndef _WIN32_
 #undef GN_USING_EXT_3DFILE_FORMAT
 #endif
-typedef void (*GT_VOID_PFUNC_UINT)(unsigned int);
-typedef void (*GT_PFUNC_VOID)(void);
-typedef void (*GT_PFUNC_PVOID)(void *);
-typedef void (*GT_PFUNC_PVOID_PVOID)(void *, void *);
-typedef void (*GT_PFUNC_PVOID_UINT3)(void *, unsigned int, unsigned int, unsigned int);
-
-typedef bool (*GT_BOOL_PFUNC_PVOID)(void *);
-
-typedef signed char int8;
-typedef signed long long int64;
-typedef unsigned char uint8;
-typedef unsigned long long uint64;
+// 基础 typedef（int8/uint8/…、GT_PFUNC_* 函数指针）已下沉 containers/baseTypes.h（B0a）
+#include "containers/baseTypes.h"
 
 extern GN_API unsigned int GT_SystemInited; //标记引擎系统各部分是否已经初始化了
 

@@ -2,6 +2,35 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — B0a：上游头自含落地，UI 头 12/12 可单独编译（全仓头失败 66→18）
+
+- **①typedef 下沉**：`GT_PFUNC_*` 六个函数指针 typedef + `GN_USING_PARALLEL_MAX` 从 `GN.h` 下沉
+  `containers/baseTypes.h`，GN.h 改为包含（C++11 相同重声明兼容，符号零变化）。
+- **②绘制区类型族上提**：新建 `graphics/GN_DrawArea.h`——`sDRAW_AREA_/sDRAW_AREA/sDRAW_AREA2`
+  自 ui/GN_Layout.h 上提；实测依赖闭包更深，`eENTER_TYPE/sARRANGE_FMT/ArrangeFmt/sDRAW_RANGE/DrawRange`
+  （GN_Font.h 的 sDRAW_ARRANGE 需要）与 `GNu::eNEAR_TYPE/eNEAR_MODE`（GN_Font.h SetText 签名引用，
+  保持 GNu 命名空间）一并上提。实现（Init/全局实例/sDRAW_IN_AREA 方法）仍留 ui/GN_Layout.cpp。
+- **③sIMAGE 上提**：新建 `graphics/GN_ImageTypes.h`（Vulkan 句柄保留原类型，vulkan.h 是第三方 SDK
+  头不算引擎层）；`extern sIMAGE Image` 自 GN_2D.h 移入（避免 GN_Font↔GN_2D 循环）。
+  **扩展**：2D 绘制 API 声明（ImageDraw/ImageLoad/LineFrame2dDraw 等）自 vkApi2d.inc 上提
+  `graphics/GN_2Ddraw.h`——GN_2D.h 的 inline sIMAGE_OBJ::Show 调 ImageDraw，L2 不能反向依赖 L3。
+  两个新头都必须在 GN_VkApi.h 的**全局作用域段**包含（vkImageTypes.inc/vkApi2d.inc 在 namespace GNg
+  内被包含，自带 namespace 的独立头不能在那里 include）。
+- **④计划外实测发现**：`GN_3Ddecal.h` include 伞头 `<GN.h>` 的旧 hack 把整条伞头链拉进包含循环
+  （GN_VkApi.h→GN_3Ddecal.h→GN.h→GN_3Dmodel.h→GN_Vk.h→vkContext.inc 抢跑），拆除改 baseTypes；
+  `GN_Init.h` 六个默认值 extern（GT_AppDefault*）移出 `_GN_H_` 守卫（公开配置变量，帧循环接口仍守卫）；
+  GN_Sys.h 自带 GN_SysDef.h（_LINUX_ 平台宏不再靠伞头）、GN_Parallel/GN_File/GN_Format/GN_String/
+  GN_Base/GN_Color/GN_AmCtrl/GN_Frame/GN_RunRec/GN_2Dmath/GN_2Dtype/GN_Init 补最小合法向下 include；
+  UI 各头补 uiTypes/uiGroup/GN_UiBase/GN_Input 等同层或向下 include。
+- **分层登记**：core/GN_Frame.h→graphics 四头、GN_RunRec.h→GN_DrawArea/GN_Font、GN_Sys.h→GN_Array
+  共 7 条 L1→L2/L0→L1 接缝按既有白名单先例登记 layers.sh（值成员/默认参需完整类型，B0a 把既有
+  伞头顺序依赖显式化，不是新引入的耦合）。
+- **验收**：`headers.sh src/ui` **12/12 自含**；全仓头失败 **66→18**（余 18 为 network/_Net、
+  platform/_Main、plugin 等 UI 链外既有失败，基线 abi/headers-baseline.txt 已重生成锁定）；
+  `make ci` 全绿——单测 1024/0、gpuCheck 172/0/0、uiCheck 15/0、smoke 14/0、warnings 206<500、
+  layers/ui_layers 0 越级 0 反向；`nm -D` **4431 符号零差异**。回滚点 snap-20261203-014753。
+- **未做**：其余 29 处 include 伞头 <GN.h> 的头（UI 链外）不在本轮范围；阶段 C 仍待裁决。
+
 ## 2026-12-03 — UI 分层 B5：文档收尾，UI_REFACTOR_PLAN 阶段 A/B 全部落地转 ✅ 现行
 
 - **docs/README.md**：UI_REFACTOR_PLAN 索引行 🚧 规划→✅ 现行，消除「代码未动」漂移

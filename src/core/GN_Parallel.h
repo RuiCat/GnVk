@@ -1,5 +1,8 @@
 #ifndef _GN_PARALLEL_H_
 #define _GN_PARALLEL_H_
+#include "GN_Array.h" // B0a：GT_sLIST_WHEEL_AT / P<>（容器层，同层向下）
+#include "containers/baseTypes.h" // B0a：GN_USING_PARALLEL_MAX / GT_PFUNC_*
+#include "_Sys/GN_Sys.h"          // B0a：GN_MemBarrier / GN_sTHREAD（平台层，向下）
 /*--------------------------------------------------------- 多线程任务管理 ---------------------------------------------------------------------------------------------------------*/
 struct GN_sTASK_BASE;
 namespace GN {

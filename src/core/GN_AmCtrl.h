@@ -1,6 +1,8 @@
 #pragma once
 #ifndef _GN_AMCTRL_H_
 #define _GN_AMCTRL_H_
+#include "containers/baseTypes.h" // B0a：GN_API
+#include "GN_Array.h"             // B0a：P<> / T<>
 
 // GN_AmCtrl.h — 2D 动画的时间轴基座，被 GN_Frame.h 的图筐继承。
 //

@@ -1,5 +1,6 @@
 #ifndef _GN_BASE_H_
 #define _GN_BASE_H_
+#include "containers/baseTypes.h" // B0a：GN_API
 
 // B0a（docs/UI_REFACTOR_PLAN.md）：本头的 inline 函数直接用 memcpy/memset，
 // 此前靠 include 顺序里别的头先带进 <cstring>，单独编译本头会报「未声明」。

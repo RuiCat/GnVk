@@ -1,6 +1,11 @@
 #pragma once
 #ifndef _GN_RUNINFO_H_
 #define _GN_RUNINFO_H_
+#include "containers/baseTypes.h" // B0a：GN_API
+#include "GN_Init.h"              // B0a：GT_AppDefaultFontStyle（同层）
+#include "GN_Array.h"             // B0a：GN::sARRAY_VEC
+#include "GN_DrawArea.h"          // B0a：GNg::sDRAW_AREA（graphics 向下）
+#include "GN_Font.h"              // B0a：sTEXT_SET / cTEXT_ART（graphics 向下）
 
 // GN_RunRec.h — 运行信息记录器：退出诊断、内存使用、绘制区域记录。
 //

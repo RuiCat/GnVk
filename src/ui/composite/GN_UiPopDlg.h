@@ -1,5 +1,11 @@
 #ifndef _GN_UIPOPDLG_H_
 #define _GN_UIPOPDLG_H_
+#include "uiTypes.h"     // B0a：GN_API / P<> / iUI_OBJECT（U0，向下）
+#include "GN_ImageTypes.h" // B0a：GNg::sIMAGE（graphics 层，向下）
+#include "GN_UiBase.h"     // B0a：cPALETTE / cSELECT_LIST_TEXT（U1 向下）
+#include "GN_UiTextIn.h"   // B0a：cTEXT_INPUT（U2 同层）
+#include "GN_UiFBrowser.h" // B0a：cFILE_BROWSER（U2 同层）
+#include "GN_Input.h"      // B0a：GK_* 键码（input 层，向下）
 
 // GN_UiPopDlg.h — 弹出对话框与简单选单：变量设置工具 + 层叠子项。
 //

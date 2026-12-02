@@ -1,5 +1,11 @@
 #ifndef _GN_2D_H_
 #define _GN_2D_H_
+#include "containers/baseTypes.h" // B0a：GN_API
+#include "GN_2Dtype.h"            // B0a：sWINDOW（cVIEW2D 基类，同层）
+#include "GN_ImageTypes.h"        // B0a：sIMAGE / Image
+#include "GN_2Dmath.h"            // B0a：sRECT（同层）
+#include "GN_DrawArea.h"          // B0a：sDRAW_AREA2（同层）
+#include "GN_2Ddraw.h"            // B0a：ImageDraw（inline Show 调用，同层）
 
 namespace GNg {
 class GN_API cVIEW2D : public sWINDOW // ★2D视口 提供实现多个子视图 并管理好图像缩放比例和坐标映射转换
@@ -83,7 +89,7 @@ class GN_API cVIEW2D : public sWINDOW // ★2D视口 提供实现多个子视图
 };
 extern GN_API cVIEW2D *ViewCur; //当前正在渲染的视口
 extern GN_API cVIEW2D View; //主默认视口
-extern GN_API sIMAGE Image; //默认空图像 - 未初始化分配空间
+// extern sIMAGE Image 声明已移入 GN_ImageTypes.h（B0a：GN_Font.h 也需要，避免循环包含）
 extern GN_API sIMAGE BackScreen128; //临时后台渲染图用 一般渲染到它里面的内容即时拿来用 因为可能有很多处理都共享到它
 extern bool RenderRotSupport; //标记图形系统渲染是否支持旋转变换
 

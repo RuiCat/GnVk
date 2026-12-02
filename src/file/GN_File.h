@@ -1,5 +1,7 @@
 #ifndef _GN_FILE_H_
 #define _GN_FILE_H_
+#include "containers/baseTypes.h" // B0a：GN_API
+#include "_Sys/GN_Sys.h"          // B0a：GN_sMUTEX（平台层，向下）
 
 /****************************************************** 文件操作 ***************************************************************/
 namespace GNf {

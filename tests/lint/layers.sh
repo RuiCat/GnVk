@@ -58,6 +58,12 @@ level_of_dir() {
 #   GN_3Dasset.cpp:cgltf.h         资产导入直接解析 glTF（既有）
 #   GN_UiPopDlgIO.cpp:GN_EdPlugin.h 编辑器插件接口（既有）
 #   GN_RunRec.cpp:GN_FontFT.h      运行记录写字形（既有）
+#   GN_Frame.h:GN_ImageTypes.h/GN_2Dmath.h/GN_Font.h/GN_2D.h
+#                                  core 2D 动画筐的值成员/默认参需要 graphics 2D 类型（B0a 显式化既有接缝）
+#   GN_RunRec.h:GN_DrawArea.h/GN_Font.h
+#                                  诊断记录器按值持有绘制区数组与字体成员（同 GN_Frame.h 接缝，B0a）
+#   GN_Sys.h:GN_Array.h            GT_sPROC_INFO 按值持有 P<char>，需容器安全指针完整定义；
+#                                  容器实为最底层基础设施，L0/L1 目录映射是粗粒度口径（B0a）
 KNOWN_VIOLATIONS='
 src/graphics/GN_3Dmodel.h:GN_Vk.h
 src/graphics/GN_3Dmodel.cpp:GN_Vk.h
@@ -70,6 +76,13 @@ src/graphics/GN_EngineContext.cpp:GN_NetTransContext.h
 src/graphics/GN_3Dasset.cpp:cgltf.h
 src/ui/editor/GN_UiPopDlgIO.cpp:GN_EdPlugin.h
 src/core/GN_RunRec.cpp:GN_FontFT.h
+src/core/GN_Frame.h:GN_ImageTypes.h
+src/core/GN_Frame.h:GN_2Dmath.h
+src/core/GN_Frame.h:GN_Font.h
+src/core/GN_Frame.h:GN_2D.h
+src/core/GN_RunRec.h:GN_DrawArea.h
+src/core/GN_RunRec.h:GN_Font.h
+src/platform/_Sys/GN_Sys.h:GN_Array.h
 '
 
 is_known() {

@@ -10,4 +10,18 @@ typedef unsigned long long uint64;
 #ifndef GN_API
 #define GN_API // Linux 口径（GN_SysDef.h 同值）；Windows 口径由 GN_SysDef.h 先行定义
 #endif
+
+// B0a（UI_REFACTOR_PLAN）：函数指针 typedef 与并行上限自 GN.h 下沉——
+// GN_Parallel.h / GN_Sys.h 等子头不能反向依赖伞头的包含顺序。
+// C++11 允许相同 typedef 重声明；GN.h 改为包含本头，不再自带这些定义。
+typedef void (*GT_VOID_PFUNC_UINT)(unsigned int);
+typedef void (*GT_PFUNC_VOID)(void);
+typedef void (*GT_PFUNC_PVOID)(void *);
+typedef void (*GT_PFUNC_PVOID_PVOID)(void *, void *);
+typedef void (*GT_PFUNC_PVOID_UINT3)(void *, unsigned int, unsigned int, unsigned int);
+typedef bool (*GT_BOOL_PFUNC_PVOID)(void *);
+
+#ifndef GN_USING_PARALLEL_MAX
+#define GN_USING_PARALLEL_MAX 32
+#endif
 #endif // GN_CONTAINERS_BASETYPES_H

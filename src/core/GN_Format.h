@@ -1,5 +1,8 @@
 #ifndef _GN_FORMAT_H_
 #define _GN_FORMAT_H_
+#include "containers/baseTypes.h" // B0a：GN_API / uint8
+#include "GN_File.h"              // B0a：GNf::sFILE::DefaultType（file 层，同 L1）
+#include "GN_String.h"            // B0a：GN_StrGetExtName（同层）
 
 extern GN_API bool GN_AddUpperFmtName; //获得引擎支持的文件格式扩展名时是否追加大写名输出 这个在特定系统的文件路径需严格区分大小写时默认值为true否则false
 

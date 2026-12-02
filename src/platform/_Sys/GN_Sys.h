@@ -26,6 +26,10 @@
 #define GN_SYS_CALL
 #endif
 #endif
+// B0a：平台宏（_LINUX_/_MAC_ 等）自带，不再依赖伞头先包含 GN_SysDef.h
+#include "_SysDef/GN_SysDef.h"
+#include "GN_Array.h" // B0a：P<>（容器层，最底层）
+
 /*-----------------------------------------------------------------------------------------------------------------------------------*/
 #if !defined(GN_SYS_USING_SOURCE_CODE) && !defined(GN_SYS_USING_LIB_EXPORTS) && !defined(GN_USING_SDK_INTEGRATION)
 #pragma comment(lib, "GN_Sys_win32.lib")

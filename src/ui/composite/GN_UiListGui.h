@@ -1,5 +1,8 @@
 #ifndef _GN_UILISTGUI_H_
 #define _GN_UILISTGUI_H_
+#include "uiTypes.h"   // B0a：iUI_OBJECT / P<>（U0，向下）
+#include "GN_Format.h" // B0a：GN::sVALUE_LAYOUT2（core 层，向下）
+#include "GN_UiBase.h" // B0a：cSCROLL_LIST（基类，U1 向下）
 // GN_UiListGui.h — 在滚动列表里嵌子 UI：cSCROLL_LIST_GUI + 数值提取/保存。
 //
 // 用途是把"一组同构的小 UI 行"（设置项、属性面板）塞进可滚动列表，

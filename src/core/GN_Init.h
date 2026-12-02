@@ -1,5 +1,6 @@
 #ifndef _GN_INIT_H
 #define _GN_INIT_H
+#include "containers/baseTypes.h" // B0a：GN_API
 // GN_Init.h — 引擎启动、帧循环回调与全局默认值的入口。
 //
 // 应用只提供 5 个回调（AppInit / AppUnInit / AppDisplay2D / AppDisplay3D / AppRun），
@@ -16,6 +17,16 @@
 
 //指定应用程序运行参数(应用程序标识, 控制台调用参数个数, 控制台调用参数数组, Windows系统调用命令 ) 参数argv 和 cmdstr 通常是二选一的 !做系统接口开发的应该在程序入口的开头就调用这个来指定程序运行参数
 GN_INIT_API void GF_AppArgsSet(const int *app, int argc = 0, char **argv = 0, const char *cmdstr = 0);
+
+// B0a：引擎默认值（公开配置变量）移出 _GN_H_ 守卫——GN_RunRec.h 等的默认参引用它们，
+// 子头自含不能依赖伞头包含顺序；帧循环接口仍在守卫内。
+extern GN_INIT_API unsigned short GT_AppDefault_ExtModule; //引擎用到的扩展模块
+extern GN_INIT_API unsigned char GT_AppDefault_MsgCode; //与外部通讯的消息编码 0:使用Unicode 1:使用Ansi 2:Unicode换为Ansi
+extern GN_INIT_API unsigned char GT_AppDefaultFontStyle; //应用默认使用字体式样
+extern GN_INIT_API unsigned int GT_AppDefaultColorFont; //应用默认字体颜色
+extern GN_INIT_API unsigned int GT_AppDefaultColorBack; //应用默认底框颜色
+extern GN_INIT_API unsigned int GT_AppDefaultColorFocus; //应用默认高亮颜色
+
 
 #ifdef _GN_H_
 //使当前程序暂停挂起一定时间(指定时间:单位毫秒)
@@ -52,12 +63,6 @@ GN_INIT_API void GN_AppDirGet(char *dir_out /*[384]*/);
 
 /**************************************************************** 引擎内部一些默认值 *************************************************************************************************************************/
 
-extern GN_INIT_API unsigned short GT_AppDefault_ExtModule; //引擎用到的扩展模块
-extern GN_INIT_API unsigned char GT_AppDefault_MsgCode; //与外部通讯的消息编码 0:使用Unicode 1:使用Ansi 2:Unicode换为Ansi
-extern GN_INIT_API unsigned char GT_AppDefaultFontStyle; //应用默认使用字体式样
-extern GN_INIT_API unsigned int GT_AppDefaultColorFont; //应用默认字体颜色
-extern GN_INIT_API unsigned int GT_AppDefaultColorBack; //应用默认底框颜色
-extern GN_INIT_API unsigned int GT_AppDefaultColorFocus; //应用默认高亮颜色
 
 #ifdef GN_USING_UPDATE
 /************************************************************************ 自动更新 **************************************************************************************************************************/

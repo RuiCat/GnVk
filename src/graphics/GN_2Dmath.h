@@ -1,6 +1,9 @@
 #pragma once
 #ifndef _GN_2DMATH_H_
 #define _GN_2DMATH_H_
+#include <cmath>                  // B0a：sqrtf 等
+#include "containers/baseTypes.h" // B0a：GN_API
+#include "GN_Base.h"              // B0a：GT_ANGLE_UNIT（core 层，向下）
 
 // GN_2Dmath.h — 2D 数学与几何：向量、矩阵、角度换算、线段/矩形工具。
 //

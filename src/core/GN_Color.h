@@ -1,5 +1,6 @@
 #ifndef _GN_COLOR_H_
 #define _GN_COLOR_H_
+#include "containers/baseTypes.h" // B0a：GN_API
 namespace GNg {
 /********************************************************* 颜色运算 **********************************************************/
 union sCOLOR;

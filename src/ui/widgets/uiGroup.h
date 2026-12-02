@@ -14,6 +14,7 @@
 #include "GN_Frame.h"  // GNg::cFRAME / cFRAME_RC / cFRAME_LAUNCHER*
 #include "GN_2D.h"     // GNg::sIMAGE_OBJ / sIMAGE（叶子控件的绘制载体）
 #include "GN_Font.h"   // GNg::cTEXT_ART（静态文本）
+#include "GN_RunRec.h" // B0a：GN::RunRec（cUI_TEXT_ART 默认字体，core 向下）
 
 namespace GNu {
 class GN_API cUI_GROUP : public iUI_OBJECT, public GNg::sDRAW_IN_AREA //★UI组

@@ -1,6 +1,12 @@
 #pragma once
 #ifndef _GN_FRAME_H_
 #define _GN_FRAME_H_
+#include "containers/baseTypes.h" // B0a：GN_API / uint8
+#include "GN_AmCtrl.h"            // B0a：sAM_CTRL（cFRAME_RC 基类，同层）
+#include "GN_ImageTypes.h"        // B0a ③：sIMAGE（cLENS_FLARE_OBJ::zImg 值成员需完整类型；L1→L2 倒置已在 layers.sh 白名单登记）
+#include "GN_2Dmath.h"            // B0a：sTRANSF2D / sRECT2（L1→L2，白名单登记）
+#include "GN_Font.h"              // B0a：sDRAW_ARRANGE（cFRAME_LAUNCHER_FONT 基类；L1→L2，白名单登记）
+#include "GN_2D.h"                // B0a：ViewCur / cVIEW2D（光环 InitToData 默认参；L1→L2，白名单登记）
 // GN_Frame.h — 2D 图筐动画：纹理格序列 + 关键帧事件 + 可选子筐。
 //
 // 两个类是一对：cFRAME_RC 不能旋转、处理快（多数情况够用）；cFRAME 继承它并支持旋转。

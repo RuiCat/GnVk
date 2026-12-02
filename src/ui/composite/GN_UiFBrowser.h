@@ -1,5 +1,8 @@
 #ifndef _GN_UIFBROWSER_H_
 #define _GN_UIFBROWSER_H_
+#include "GN_Array.h"    // B0a：P<>
+#include "_Sys/GN_Sys.h" // B0a：GN_sTHREAD（平台层，向下）
+#include "GN_UiBase.h"   // B0a：cUI_NEAR_OBJECT / cSCROLL_CTRL（U1，向下）
 
 // GN_UiFBrowser.h — 文件浏览器控件：目录树 + 文件列表 + 异步查找。
 //

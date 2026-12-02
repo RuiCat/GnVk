@@ -1,5 +1,12 @@
 #ifndef _GN_UITEXTIN_H_
 #define _GN_UITEXTIN_H_
+#include "containers/baseTypes.h" // B0a：GN_API
+#include "uiTypes.h"              // B0a：cUI_NEAR_OBJECT / eUI_TYPE（U0 向下）
+#include "containers/memMacros.h" // B0a：GN_DeleteArray
+#include "GN_Array.h"             // B0a：GN::sLIST / P<>
+#include "GN_ImageTypes.h"        // B0a：GNg::sIMAGE（graphics 层，向下）
+#include "GN_2D.h"                // B0a：GNg::cVIEW2D（graphics 层，向下）
+#include "GN_Font.h"              // B0a：GNg::cTEXT_ART（graphics 层，向下）
 
 // GN_UiTextIn.h — 文本输入框：编辑缓冲、撤销记录与国际化的 UI 包装。
 //

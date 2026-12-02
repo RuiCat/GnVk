@@ -1,5 +1,7 @@
 #ifndef _GN_UIBASE_H_
 #define _GN_UIBASE_H_
+#include "uiTypes.h" // B0a：GN_API / iUI_OBJECT / P<> / sRECT2（U0，向下）
+#include "uiGroup.h" // B0a：cUI_GROUP（cSCROLL_RECT 基类，U1 同层）
 
 // GN_UiBase.h — 2D UI 控件的基础件：滚动、选择列表、按钮、分页、滑动条、调色板、触屏摇杆。
 //
