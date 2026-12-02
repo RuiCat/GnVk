@@ -82,8 +82,11 @@ vkOnceCmd（9 处 GN_Vk.，全是 device/queue/pool 三句柄）属「一步可�
     管线创建走**回调**（`fnBloomPipeCreate`：核心给 vk-纯 `sBloomPipeReq`，绑定层翻译成引擎
     `sPIPELINE_DESC` 并走 `aPipelineCache`——管线缓存计数与创建行为零变化）；
   - 同批 V0 扩容：`vkSpvUtil`（SPIR-V 直读，rt 两份匿名 loadSpv 去重）、`vkDescUtil` 增单像写入；
-  - 后续按同一模式：vkClothCompute / vkParticleCompute（compute 管线回调更简单，无图形状态），
-    再后 vkSsao/vkSsgi（引用 187/282，需先抽资源句柄包）。
+  - **B3-2 已落地（2026-11-30）**：vkClothCompute → `modules/vkClothSim`、vkParticleCompute →
+    `modules/vkParticleSim`（compute 管线走共享回调契约 `base/vkComputePipe.h` 的
+    `fnComputePipeCreate`；步长/参数裸值化；绘制侧接线与引擎契约校验留绑定层，
+    workgroup 常量 static_assert 钉住同源）；
+  - 后续：vkSsao/vkSsgi（引用 187/282，需先抽资源句柄包）。
 - **B4 重耦合区**（维持 V2）：vk3dInit/vk3dPasses/vkFrame2d/vkEnvironment/vkRenderQueue 等
   （GN_Vk. 引用 100+）是帧编排与上下文本体，短期不参数化；强行拆会制造假边界。
 - 每批验收：单测/gpuCheck/smoke 零回归、强符号零破坏、vk_layers.sh 全绿、`make ci` 通过。
@@ -91,6 +94,6 @@ vkOnceCmd（9 处 GN_Vk.，全是 device/queue/pool 三句柄）属「一步可�
 ## 5. 边界与诚实披露
 
 - 首批只移动了**真正可分**的 8 个文件；57 个上下文绑定文件仍在 V2，分层是渐进的，不是一次性重写。
-- V1 目前 5 个模块（rtDenoise/rtTemporal/bindingLayoutGpu/imageUpload/bloom），V0 有 validation/onceCmd/memUtil/uboBuf/descUtil/spvUtil + bindingLayout 契约；规模仍小是事实，路线图 B1/B3 逐步扩容。
+- V1 目前 7 个模块（rtDenoise/rtTemporal/bindingLayoutGpu/imageUpload/bloom/clothSim/particleSim），V0 有 validation/onceCmd/memUtil/uboBuf/descUtil/spvUtil/computePipe 契约 + bindingLayout 契约；规模仍小是事实，路线图 B1/B3 逐步扩容。
 - `vkBindingLayout.h` 是纯 CPU 数值镜像（不含 vulkan.h），放 V0 是因为它是 vk 绑定契约的地基；
   其实现文件用引擎 eSKIN_* 枚举，按口径留 V2——头与实现分层是有意为之。

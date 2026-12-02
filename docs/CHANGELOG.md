@@ -2,6 +2,15 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — vk 分层 B3-2：cloth/particle compute 核心入 modules（共享 compute 回调契约）
+
+- **两个 compute 模块参数化**：vkClothCompute（386 行，双 SSBO 乒乓）→ `modules/vkClothSim` + 根层 vkClothComputeBinding；vkParticleCompute（349 行，SSBO+UBO）→ `modules/vkParticleSim` + 根层 vkParticleComputeBinding。
+- **共享回调契约**：`base/vkComputePipe.h` 的 `fnComputePipeCreate`（SPIR-V + 布局 → VkPipeline），绑定层翻译成引擎 sPIPELINE_DESC 走 aPipelineCache——compute 管线创建行为与缓存计数零变化。
+- **裸值化**：顶点/粒子步长（uint32）与模拟参数（sClothSimParams/sParticleSimParams 裸 float/uint）入核心，不认 sCLOTH_GPU_VERTEX/sGPU_PARTICLE/sCLOTH_GPU_DESC/sPARTICLE_SIM_DESC；契约校验（validateClothGpuDesc/validateParticleSimDesc/容量上限）留绑定层；workgroup 常量 static_assert 钉住与引擎同源。
+- **绘制侧接线顺序保持**：destroyCloth 先 destroyClothDraw；particle Create/Destroy 的 particleDrawBind/UnbindBuffer 调用顺序与原实现逐条一致。
+- **ABI**：新增 16 符号（clothSim×8、particleSim×8，已登记），无移除；GN_VkCloth*/GN_VkParticle* 公开 API 与内部接口签名零变化，vkClothDraw/vkParticleDraw 调用方零改动。
+- **验收**：make ci 全绿（单测 1023/0、smoke 13/0、gpuCheck 172/0、vk_layers 越界 0、warnings 206<500）。
+
 ## 2026-11-30 — vk 分层 B3 试点：vkBloom 核心/绑定拆分（管线创建回调模式）
 
 - **B3 模式确立**：vkBloom（L1d HDR Bloom mip 链，383 行）拆为 `modules/vkBloom`（V1 核心）+ 根层 `vkBloomBinding`（V2）。引擎耦合全部反转为入参：设备/物理设备/描述符池、HDR 输入视图、尺寸、POST 参数（threshold/knee/exposure 裸 float）。
