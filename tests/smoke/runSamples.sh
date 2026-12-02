@@ -149,6 +149,8 @@ fi
 
 # 画面回归（有像素断言，最严格）：自带 4 象限色块 + alpha + 非全黑。
 run_one headlessCheck "./$BIN_DIR/headlessCheck"
+# UI 组件验收：合成输入驱动 cSLIDER/cSELECT_CALL/cSCROLL_LIST/cUI_GROUP + 文本像素回读。
+run_one uiCheck       "./$BIN_DIR/uiCheck"
 # 场景示例：缺资源时只画背景，判据是「跑完不崩」。
 run_one cornellBox    "./$BIN_DIR/cornellBox"
 run_one mmdViewer     "./$BIN_DIR/mmdViewer"

@@ -49,7 +49,7 @@ fixtures:
 	@echo "$(YELLOW)🧱 生成程序化测试资产 → .local/fixtures/...$(RESET)"
 	@./$(BUILD)/fixtures .local/fixtures
 
-.PHONY: gpuCheck headlessCheck physicsBoxes characterDemo
+.PHONY: gpuCheck headlessCheck uiCheck physicsBoxes characterDemo
 gpuCheck:
 	$(call cmakeBuild,gpuCheck)
 	@echo "$(YELLOW)▶ 运行 GPU 验收（无 /dev/dri 时会 SKIP）...$(RESET)"
@@ -68,6 +68,11 @@ physicsBoxes:
 	$(call cmakeBuild,physicsBoxes)
 	@echo "$(YELLOW)📦 物理场景验收（20 箱堆叠 + 球撞倒，120 帧）...$(RESET)"
 	@LD_LIBRARY_PATH=$(BUILD):$$LD_LIBRARY_PATH ./$(BUILD)/physicsBoxes
+
+uiCheck:
+	$(call cmakeBuild,uiCheck)
+	@echo "$(YELLOW)▶ 运行 UI 组件验收（无窗口离屏 + 合成输入 + 像素回读）...$(RESET)"
+	@LD_LIBRARY_PATH=$(BUILD):$$LD_LIBRARY_PATH ./$(BUILD)/uiCheck
 
 characterDemo:
 	$(call cmakeBuild,characterDemo)
@@ -344,6 +349,7 @@ help:
 	@echo "  make unit              编译并运行单元测试"
 	@echo "  make gpuCheck          GPU 管线验收（无设备 SKIP）"
 	@echo "  make headlessCheck     无窗口渲染验收"
+	@echo "  make uiCheck           UI 组件验收（合成输入 + 像素回读）"
 	@echo "  make physicsBoxes      物理场景验收"
 	@echo "  make characterDemo     角色场景验收"
 	@echo "  make check             unit + 物理 + 角色"

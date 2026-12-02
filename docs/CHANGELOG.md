@@ -2,6 +2,20 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — 新建 UI 组件测试项目 tests/uiCheck（10 站点，并入冒烟门禁）
+
+- **新增 `tests/uiCheck/`**：无窗口离屏（lavapipe）驱动真实 UI 组件 + 合成鼠标输入 + 像素回读，
+  与 tests/unit 纯 CPU 单测互补（单测验状态机/签名，本验收在真实 2D 帧里验「画得出 + 交互触发」）。
+- **10 站点**：cSLIDER 满量程往返×3 / cSELECT_CALL 初始化 / 点选动作回调（选新 action=2 + 取消旧 -1）/
+  cSCROLL_LIST 9 参绘制回调分派（DA-1126-15 渲染路径回归）/ cSLIDER 按紧态 / cUI_GROUP 绘制区 /
+  文本像素非空 / 选中项绿色像素。
+- **合成输入手法**：直写 ViewCur->mouseMX/MY、GN::Mouse/Mouse1[GM_LEFT]、GNu::RecvInputUiObject；
+  选择联用显式 dx/dy 参数不依赖布局，滑杆/滚动列表构造 sUI_LEVEL 父链（父区全视口、组件 x/y 绝对定位）。
+- **测试约定（实测）**：每帧先 OutText 初始化字体图集/2D 默认纹理，再画 UI 组件——null-img ImageDraw
+  需纹理系统先初始化才出像素；选择联每帧驱动（首帧注入点击、后续保持选中让关注度动画收敛）保证末帧可回读。
+- **构建/门禁**：CMake `uiCheck` 目标 + `make uiCheck`；并入 `tests/smoke/runSamples.sh`（冒烟 13→14 站点）。
+- **验收**：uiCheck 10/0；make ci 全绿（单测 1023/0、smoke 14/0、gpuCheck 172/0、doc-check、warnings）。
+
 ## 2026-11-30 — vk 分层 B4-b 收尾：nightSky/probe 核心入 modules（上下文累计瘦身 69 字段）
 
 - **vkNightSky（207 行）→ `modules/vkNightSky`（V1）+ 根层 vkNightSkyBinding**：8 字段迁出（nightStar 图/内存/视图/采样器 + nightSky UBO 缓冲/内存/映射/ready）；星图 CPU 烘焙（starCatalog::bakeStarCubemap）、天空盒 binding4/5 + 环境烘焙 6 面描述符接线、sNIGHT_SKY_PARAMS 契约留绑定层。

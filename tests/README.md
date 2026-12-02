@@ -43,7 +43,9 @@
   `if(GN_TryRunHeadlessFromEnv(w, h)) return;`。
 - 验收：`make headlessCheck`（`tests/headless/`）。画四个色块→回读→断言象限颜色、
   清屏 alpha 与非全黑。退出码 `0` 通过、`1` 有失败、`2` 无 Vulkan 设备（SKIP）。
-- 示例冒烟：`make smoke`（`tests/smoke/runSamples.sh`）—— headlessCheck / cornellBox /
+- UI 组件验收：`make uiCheck`（`tests/uiCheck/`）。无窗口离屏驱动 cSLIDER/cSELECT_CALL/
+  cSCROLL_LIST/cUI_GROUP + 文本，注入合成鼠标状态，断言逻辑迁移 + 交互回调 + 像素回读（10 站点）。
+- 示例冒烟：`make smoke`（`tests/smoke/runSamples.sh`）—— headlessCheck / uiCheck / cornellBox /
   mmdViewer / imoScene / gpuCheck 各跑 8 帧（`SMOKE_FRAMES=N` 可调）。缺模型资源的示例
   只画背景，判据是「跑完不崩」。
 - 一条命令：`make ci` = `check`（构建 + 单测）+ `smoke`。
