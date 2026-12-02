@@ -823,7 +823,7 @@ bool ensureMixedReady() {
         hdrInfo.imageView = GN_Vk.hdrView;
         hdrInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         VkDescriptorImageInfo depthInfo = {};
-        depthInfo.sampler = GN_Vk.ssgiNearestSampler;
+        depthInfo.sampler = ssgiNearestSamplerForGi();
         depthInfo.imageView = GN_Vk.gDepthView;
         depthInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
         VkWriteDescriptorSet writes[2] = {};

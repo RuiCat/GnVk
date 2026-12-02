@@ -2,6 +2,17 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — vk 分层 B3-6：SSGI 核心入 modules（B3 收尾，上下文累计瘦身 55 字段）
+
+- **vkSsgi（678 行、282 处上下文引用）参数化**：→ `modules/vkSsgi`（V1）+ 根层 vkSsgiBinding（V2）。
+- **上下文瘦身第二批**：34 个 ssgi* 字段迁出（raw/denoised/history×2 图/内存/视图/fb、双采样器、双 render pass、描述符/管线布局与管线×3、时域描述符集×2、UBO、parity/hasPrev/prevViewProj/temporalEnabled）；加 B3-5 的 21 个 ssao*，累计 **55 字段**迁出引擎全局上下文。
+- **资源句柄包**：外部输入打包 `sSsgiInputs`（G-Buffer normal/depth/albedo 视图 + GI/Light UBO 缓冲与尺寸）；UBO 字段偏移（params@128/screen@144）由绑定层 offsetof 传入，核心不认 giParams.h。
+- **时域语义 move-only**：history ping-pong、72B push（prevViewProj/historyValid/blend=0.8）、copy→固定 denoised 的 barrier 链、resize/切换历史失效，逐条保持。
+- **消费方改隐藏访问器**：vk3dPasses（就绪）/vkDescriptorGuard（规范集）/vkRenderQueue（NEAREST 采样器）/vkRtGiPass（GI 源视图+采样器）。
+- **ABI**：新增 13 导出符号（已登记），强符号零移除；GN_Vk 内部布局变更已登记。
+- **验收**：make ci 全绿（单测 1023/0、smoke 13/0、gpuCheck 172/0、vk_layers 越界 0、warnings 206<500）。
+- **B3 功能模块参数化至此收尾**（bloom/cloth/particle/decal/precip/cloudCube/ssao/ssgi 八模块）；V2 余下为帧编排/资源缓存/上下文本体（B4 维持区）。
+
 ## 2026-11-30 — vk 分层 B3-5：SSAO 核心入 modules + 上下文瘦身首例（21 字段迁出）
 
 - **vkSsao（420 行、187 处上下文引用）参数化**：→ `modules/vkSsao`（V1）+ 根层 vkSsaoBinding（V2）。

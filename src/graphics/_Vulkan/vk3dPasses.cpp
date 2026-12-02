@@ -470,7 +470,7 @@ void GN_VkSSAOPass() {
 // G4：SSGI Pass（在 GN_VkSSAOPass 之后、GN_VkDeferredLighting 之前调用）。
 // GI UBO 的 envParams.w<=0 时直接返回（默认关，不跑 pass，观感/开销不变）。
 void GN_VkSSGIPass() {
-    if(!GN_Vk.initialized || GN_Vk.ssgiPipeline == VK_NULL_HANDLE) return;
+    if(!GN_Vk.initialized || !ssgiPipelineReady()) return;
     if(!isSsgiEnabled() || !GN_Vk.hasDeferredViewProj) return;
     if(GN_Vk.in3DPass) {
         vkCmdEndRenderPass(GN_Vk.commandBuffers[GN_Vk.currentFrame]);

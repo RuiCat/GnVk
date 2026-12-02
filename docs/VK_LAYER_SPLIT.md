@@ -1,6 +1,6 @@
 # Vulkan 后端三层拆分（VK_LAYER_SPLIT）
 
-> **状态**：🚧 进行中 — vk 后端按依赖方向拆三层：V0 base（vk 底层）/ V1 modules（只依赖 vk）/ V2 根目录（交叉依赖）；分层编译（每层 Makefile → .a → whole-archive 链接）与 B1 首批已落地，其余上下文绑定文件按路线图渐进参数化。
+> **状态**：🚧 进行中 — vk 后端按依赖方向拆三层：V0 base（vk 底层）/ V1 modules（只依赖 vk）/ V2 根目录（交叉依赖）；分层编译（每层 Makefile → .a → whole-archive 链接）已落地，B1/B3 全部收尾（V1 达 13 模块，55 个上下文字段迁出），B4 重耦合帧编排区维持 V2。
 
 - 立档：2026-11-30，基于 HEAD `9accc36`（引擎/业务分离 S1–S3 之后）实测。
 - 上游：[ENGINE_BUSINESS_SPLIT_PLAN.md](ENGINE_BUSINESS_SPLIT_PLAN.md) 管引擎↔业务边界；本文件管 **vk 后端内部**的依赖分层。
@@ -97,7 +97,14 @@ vkOnceCmd（9 处 GN_Vk.，全是 device/queue/pool 三句柄）属「一步可�
     **21 个 ssao* 资源字段从引擎全局上下文迁入核心 sSsao**（上下文瘦身首例）；
     GI UBO 启用位读取、逆矩阵（引擎数学）、延迟 binding12=blurAO 接线、管线契约留绑定层；
     vk3dPasses/vkDescriptorGuard 改隐藏访问器（ssaoPipelineReady/ssaoCanonicalDescriptorSet）；
-  - 后续：vkSsgi（282 处，同模式 + 历史缓冲/时域状态，工作量更大）。
+  - **B3-6 已落地（2026-11-30）**：vkSsgi → `modules/vkSsgi` + 根层 vkSsgiBinding；
+    **34 个 ssgi* 资源/时域状态字段迁出引擎全局上下文**（含 history ping-pong 双缓冲、
+    parity/hasPrev/prevViewProj/temporalEnabled）；外部输入打包为 `sSsgiInputs` 资源句柄包
+    （G-Buffer 三视图 + GI/Light UBO 缓冲与尺寸）；UBO 字段偏移（params/screen）由绑定层
+    offsetof 传入；GI 启用位、逆矩阵、延迟 binding13 接线留绑定层；
+    vk3dPasses/vkDescriptorGuard/vkRenderQueue/vkRtGiPass 改隐藏访问器。
+  - **B3 功能模块参数化至此收尾**：bloom/clothSim/particleSim/decalDraw/precipDraw/
+    cloudCubeDraw/ssao/ssgi 全部落地；剩余 V2 为帧编排/资源缓存/上下文本体（B4 维持区）。
 - **B4 重耦合区**（维持 V2）：vk3dInit/vk3dPasses/vkFrame2d/vkEnvironment/vkRenderQueue 等
   （GN_Vk. 引用 100+）是帧编排与上下文本体，短期不参数化；强行拆会制造假边界。
 - 每批验收：单测/gpuCheck/smoke 零回归、强符号零破坏、vk_layers.sh 全绿、`make ci` 通过。
@@ -105,6 +112,6 @@ vkOnceCmd（9 处 GN_Vk.，全是 device/queue/pool 三句柄）属「一步可�
 ## 5. 边界与诚实披露
 
 - 首批只移动了**真正可分**的 8 个文件；57 个上下文绑定文件仍在 V2，分层是渐进的，不是一次性重写。
-- V1 目前 12 个模块（rtDenoise/rtTemporal/bindingLayoutGpu/imageUpload/bloom/clothSim/particleSim/vertexSlots/decalDraw/precipDraw/cloudCubeDraw/ssao），V0 有 validation/onceCmd/memUtil/uboBuf/descUtil/spvUtil/computePipe 契约 + bindingLayout 契约；路线图 B3 剩 vkSsgi（同 SSAO 模式 + 历史缓冲/时域状态）。
+- V1 目前 13 个模块（rtDenoise/rtTemporal/bindingLayoutGpu/imageUpload/bloom/clothSim/particleSim/vertexSlots/decalDraw/precipDraw/cloudCubeDraw/ssao/ssgi），V0 有 validation/onceCmd/memUtil/uboBuf/descUtil/spvUtil/computePipe 契约 + bindingLayout 契约；B1/B3 收尾，B4（帧编排/资源缓存/上下文本体）按设计维持 V2。
 - `vkBindingLayout.h` 是纯 CPU 数值镜像（不含 vulkan.h），放 V0 是因为它是 vk 绑定契约的地基；
   其实现文件用引擎 eSKIN_* 枚举，按口径留 V2——头与实现分层是有意为之。

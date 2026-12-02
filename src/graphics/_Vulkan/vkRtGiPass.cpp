@@ -137,8 +137,8 @@ void deriveCameraBasis(const sMAT44 &vp, const sVEC3 &eye, sRtGiParams *out) {
 void GN_VkSetRtGiEnabled(bool enabled) {
     s_pass.enabled = enabled;
     if(!enabled && s_pass.boundToRt) {
-        if(GN_Vk.ssgiDenoisedView)
-            bindGiSource(GN_Vk.ssgiDenoisedView, GN_Vk.ssgiSampler);
+        if(ssgiDenoisedViewForGi())
+            bindGiSource(ssgiDenoisedViewForGi(), ssgiSamplerForGi());
         s_pass.boundToRt = false;
     }
 }

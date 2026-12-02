@@ -38,7 +38,7 @@ const char *canonicalSetName(VkDescriptorSet set) {
     if(set == GN_Vk.compositeDescriptorSet) return "compositeDescriptorSet";
     if(set == GN_Vk.skyboxDescriptorSet) return "skyboxDescriptorSet";
     if(set == ssaoCanonicalDescriptorSet()) return "ssaoDescriptorSet";
-    if(set == GN_Vk.ssgiDescriptorSet) return "ssgiDescriptorSet";
+    if(set == ssgiCanonicalDescriptorSet()) return "ssgiDescriptorSet";
     return nullptr;
 }
 

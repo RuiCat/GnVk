@@ -188,6 +188,12 @@ GN_VK_INTERNAL void recordSsaoPasses(VkCommandBuffer cb);
 // B3-5：SSAO 资源已迁 modules/vkSsao（sSsao）；经访问器取，不再直读 GN_Vk.ssao*。
 GN_VK_INTERNAL bool ssaoPipelineReady();
 GN_VK_INTERNAL VkDescriptorSet ssaoCanonicalDescriptorSet();
+// B3-6：SSGI 资源已迁 modules/vkSsgi（sSsgi）；经访问器取，不再直读引擎上下文 ssgi*。
+GN_VK_INTERNAL bool ssgiPipelineReady();
+GN_VK_INTERNAL VkDescriptorSet ssgiCanonicalDescriptorSet();
+GN_VK_INTERNAL VkImageView ssgiDenoisedViewForGi();
+GN_VK_INTERNAL VkSampler ssgiSamplerForGi();
+GN_VK_INTERNAL VkSampler ssgiNearestSamplerForGi();
 GN_VK_INTERNAL void init3DSsgi();        // G4：半分辨率 SSGI raw/denoise 资源（默认关）
 GN_VK_INTERNAL void destroy3DSsgi();
 GN_VK_INTERNAL void recreate3DSsgiTargets(); // resize：半分辨率目标/fb/管线 + 描述符重写
