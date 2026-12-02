@@ -2,6 +2,19 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — vk 分层编译（.a）+ B1 原语参数化首批（VK_LAYER_SPLIT）
+
+- **分层编译**：vk 三层各自编译成静态库——CMake 新增 `gn_vk_base`/`gn_vk_modules`/`gn_vk_cross` 三个 STATIC 目标（PIC ON，flags/宏/include 与 GN_mini 同源变量），GN_mini 以 `-Wl,--whole-archive` 全量吸收（防按需抽取静默丢导出符号）。
+- **每层一个 make 入口**：`src/graphics/_Vulkan/{base,modules,.}/Makefile`（薄封装到对应 CMake 目标，B8 口径：编译定义唯一来源仍是根 CMakeLists）；`make -C src/graphics/_Vulkan/base` 等可单独产出 `build-cmake/libgn_vk_*.a`。
+- **B1 首批**：`base/vkMemUtil`（vkMemFindType/vkMemCreateBuffer，rtDenoise/rtTemporal 两份匿名助手去重）；`modules/vkImageUpload`（持久上传缓存参数化为 sImageUploader + Init/Begin/End/Destroy），根层 vkImageUploadBinding.cpp 持全局实例 + initialized 守卫，旧接口调用方零改动。
+- **ABI**：分层编译本身 nm -D 零差异（whole-archive 实证）；B1 新增 6 符号（已登记），无移除。
+- **同批修复两个缺陷**：
+  - **DA-1130-10（🔴 Critical）**：三层 .a 若 PUBLIC 链进 GN_mini 会传播给可执行文件，按需抽取把 `GN_Vk.o` 再抽一份进 exe → `GN_Vk` 全局双实例（ASan odr-violation 实证），smoke 11/13 崩溃（double free）。修复：.a 改 PRIVATE 链接，exe 只见 .so 单一实例。
+  - **DA-1130-11（🟠 High，B8 遗留）**：`GN_OUT_DIR` 硬编码 build-cmake 致 asan/fuzz 构建覆盖 release 产物、`make asan/fuzz` 找不到自己的二进制。修复：改 `${CMAKE_BINARY_DIR}`，产物跟随各自构建目录。
+  - **DA-1130-12（🟠 High，既有潜伏）**：`sCLOTH_DESC.aFriction` 注释承诺默认 0 但无初始化器，ASan 毒化栈下 create 校验必失败（testCloth 4 例）。修复：`float aFriction = 0.0f;`；ASan 单测 1023/0。
+- **验收**：make ci 全绿（单测 1023/0、smoke 13/0、gpuCheck 172/0、lint-strict 含 vk_layers、doc-check、spv-check、warnings 206<500）；ASan 单测 1023/0（make asan，产物在 build-asan/）。
+- 边界披露：vkDescriptorGuard/vkImage（sIMAGE 生命周期）审计后判为本质 V2（职责就是盯引擎状态/公共类型方法），不强行参数化；vkPostProcess 需先裁决 sPOST_UBO 契约头归属，留后续。
+
 ## 2026-11-30 — vk 后端三层拆分首批（VK_LAYER_SPLIT）
 
 - **分层定义**：V0 `_Vulkan/base/`（vk 底层，只依赖 Vulkan/系统）/ V1 `_Vulkan/modules/`（只依赖 vk，设备参数化）/ V2 根目录（交叉依赖：GN_VkContext/引擎/薄绑定）。

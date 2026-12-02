@@ -1,5 +1,6 @@
 // src/graphics/_Vulkan/vkRtTemporal.cpp — 引擎通用时域累积实现（设备参数化）。
 #include "vkRtTemporal.h"
+#include "vkMemUtil.h" // V0：公共内存/缓冲助手（B1 去重）
 
 #include <cstdio>
 #include <cstring>
@@ -8,39 +9,6 @@
 namespace GNg {
 namespace {
 
-uint32_t findMemType(VkPhysicalDevice physical, uint32_t typeBits,
-                     VkMemoryPropertyFlags required) {
-    VkPhysicalDeviceMemoryProperties props;
-    vkGetPhysicalDeviceMemoryProperties(physical, &props);
-    for(uint32_t i = 0; i < props.memoryTypeCount; ++i) {
-        if((typeBits & (1u << i)) &&
-           (props.memoryTypes[i].propertyFlags & required) == required) {
-            return i;
-        }
-    }
-    return UINT32_MAX;
-}
-
-bool createBuffer(VkDevice device, VkPhysicalDevice physical, VkDeviceSize size,
-                  VkBufferUsageFlags usage, VkMemoryPropertyFlags props, VkBuffer *buffer,
-                  VkDeviceMemory *memory, void **mapped = nullptr) {
-    VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bci.size = size;
-    bci.usage = usage;
-    bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    if(vkCreateBuffer(device, &bci, nullptr, buffer) != VK_SUCCESS) return false;
-    VkMemoryRequirements req;
-    vkGetBufferMemoryRequirements(device, *buffer, &req);
-    const uint32_t type = findMemType(physical, req.memoryTypeBits, props);
-    if(type == UINT32_MAX) return false;
-    VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    mai.allocationSize = req.size;
-    mai.memoryTypeIndex = type;
-    if(vkAllocateMemory(device, &mai, nullptr, memory) != VK_SUCCESS) return false;
-    if(vkBindBufferMemory(device, *buffer, *memory, 0) != VK_SUCCESS) return false;
-    if(mapped && vkMapMemory(device, *memory, 0, size, 0, mapped) != VK_SUCCESS) return false;
-    return true;
-}
 
 bool loadSpv(const char *path, std::vector<uint32_t> *out) {
     FILE *file = std::fopen(path, "rb");
@@ -107,7 +75,7 @@ bool rtTemporalCreate(VkDevice device, VkPhysicalDevice physical, int width, int
        VK_SUCCESS)
         return false;
 
-    if(!createBuffer(device, physical, sizeof(sRtTemporalParams),
+    if(!vkMemCreateBuffer(device, physical, sizeof(sRtTemporalParams),
                      VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                      &out->aUbo, &out->aUboMem, &out->aUboMapped)) {

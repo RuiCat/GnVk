@@ -27,8 +27,10 @@ set(CMAKE_CXX_FLAGS_RELEASE "-O3")
 option(GN_BUILD_TESTS "编译引擎验证（单测/GPU 验收/headless/fuzz/cornell）" ON)
 option(GN_BUILD_EXAMPLES "编译业务示例（examples/，ENGINE_BUSINESS_SPLIT_PLAN S1）" ON)
 
-# 产物输出到源码目录 build-cmake/（runSamples.sh 用 GN_BUILD_DIR 指向这里做 parity）
-set(GN_OUT_DIR "${CMAKE_SOURCE_DIR}/build-cmake")
+# 产物跟随各自构建目录（DA-1130-11）：default→build-cmake/（runSamples.sh 用 GN_BUILD_DIR
+# 指向这里做 parity）、asan→build-asan/、fuzz→build-fuzz/、debug→build-cmake-debug/。
+# 此前硬编码 build-cmake 会让 asan/fuzz 构建覆盖 release 产物，且 make asan/fuzz 找不到自己的二进制。
+set(GN_OUT_DIR "${CMAKE_BINARY_DIR}")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${GN_OUT_DIR}")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${GN_OUT_DIR}")
 
@@ -72,8 +74,7 @@ endif()
 # ── 引擎共享库（源文件集合与 Makefile 的 ENGINE_SRC 一致）────────
 file(GLOB GN_ENGINE_SRC CONFIGURE_DEPENDS
     src/core/*.cpp
-    src/graphics/*.cpp src/graphics/_Vulkan/*.cpp
-    src/graphics/_Vulkan/base/*.cpp src/graphics/_Vulkan/modules/*.cpp
+    src/graphics/*.cpp
     src/audio/*.cpp src/audio/_Sound/*.cpp
     src/input/*.cpp
     src/ui/*.cpp
@@ -82,6 +83,39 @@ file(GLOB GN_ENGINE_SRC CONFIGURE_DEPENDS
     src/platform/_Main/*.cpp src/platform/_Sys/*.cpp
     src/media/Media/*.cpp
     src/mmd/*.cpp)
+# ── vk 后端三层静态库（VK_LAYER_SPLIT：分层编译 → .a → 链接进 GN_mini）────
+# V0 base（纯 vk）/ V1 modules（只依赖 vk）/ V2 cross（交叉依赖）。
+# 编译 flags/宏/include 与 GN_mini 完全同源（下方变量），避免分层后漂移；
+# 每层另有独立 make 入口（src/graphics/_Vulkan/{base,modules,.}/Makefile，薄封装到本 CMake 目标）。
+set(GN_PUBLIC_INCS
+    src src/core src/graphics src/graphics/_Vulkan src/graphics/_Vulkan/base
+    src/graphics/_Vulkan/modules src/audio src/input src/ui
+    src/network src/file src/platform src/media src/plugin external/include)
+set(GN_PUBLIC_DEFS
+    GN_USING_VULKAN_GLFW_LINUX
+    GN_USING_SOURCE_CODE GN_INIT_USING_SOURCE_CODE GN_MAIN_USING_SOURCE_CODE
+    GN_SYS_USING_SOURCE_CODE GN_G_USING_SOURCE_CODE GN_SOUND_USING_SOURCE_CODE
+    GN_NET_USING_SOURCE_CODE GNm_USING_SOURCE_CODE
+    ${GN_FEATURE_DEFS})
+
+file(GLOB GN_VK_BASE_SRC CONFIGURE_DEPENDS src/graphics/_Vulkan/base/*.cpp)
+file(GLOB GN_VK_MODULES_SRC CONFIGURE_DEPENDS src/graphics/_Vulkan/modules/*.cpp)
+file(GLOB GN_VK_CROSS_SRC CONFIGURE_DEPENDS src/graphics/_Vulkan/*.cpp)
+add_library(gn_vk_base STATIC ${GN_VK_BASE_SRC})
+add_library(gn_vk_modules STATIC ${GN_VK_MODULES_SRC})
+add_library(gn_vk_cross STATIC ${GN_VK_CROSS_SRC})
+foreach(t gn_vk_base gn_vk_modules gn_vk_cross)
+    # .a 要链接进共享库，全部目标文件必须 PIC
+    set_target_properties(${t} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(${t} PUBLIC ${GN_PUBLIC_INCS})
+    target_compile_definitions(${t} PUBLIC ${GN_PUBLIC_DEFS})
+    target_compile_options(${t} PRIVATE -Wall -Wextra -Wno-unused-parameter -msse2 -include cctype)
+    target_link_libraries(${t} PUBLIC vulkan)
+endforeach()
+# 层间依赖方向：modules → base；cross → modules/base（lint 钉住，见 tests/lint/vk_layers.sh）
+target_link_libraries(gn_vk_modules PUBLIC gn_vk_base)
+target_link_libraries(gn_vk_cross PUBLIC gn_vk_modules gn_vk_base)
+
 add_library(GN_mini SHARED ${GN_ENGINE_SRC})
 target_include_directories(GN_mini PUBLIC
     src src/core src/graphics src/graphics/_Vulkan src/graphics/_Vulkan/base src/graphics/_Vulkan/modules src/audio src/input src/ui
@@ -96,6 +130,13 @@ target_compile_definitions(GN_mini PUBLIC
 # parity：-O3 来自 CMAKE_CXX_FLAGS_RELEASE；其余与 CXXFLAGS_BASE+EXTRA 一致
 # -Wno-unused-parameter：接口桩/虚函数空实现的未用形参过多（约 1.1 万条），降噪但保留其余警告
 target_compile_options(GN_mini PRIVATE -Wall -Wextra -Wno-unused-parameter -msse2 -include cctype)
+# whole-archive：三层 .a 的全部目标文件都进 .so——导出 API 可能只被外部调用，
+# 按需抽取会静默丢符号（ABI 破坏）；这里显式全量吸收，nm -D 与分层前一致。
+# 三层 .a 必须 PRIVATE：PUBLIC 会把静态库传播给链接 GN_mini 的可执行文件，
+# 测试/示例直引 GN_Vk 等符号时会从 .a 再抽一份目标文件进 exe——GN_Vk 全局出现
+# 两份实例（ODR 违规，ASan 实证），状态分裂导致 double free。PRIVATE 后 exe 只见 .so。
+target_link_libraries(GN_mini PRIVATE
+    -Wl,--whole-archive gn_vk_cross gn_vk_modules gn_vk_base -Wl,--no-whole-archive)
 target_link_libraries(GN_mini PUBLIC glfw vulkan png openal z ${GN_FEATURE_LIBS})
 
 # ── 引擎验证与业务示例（-O2；B9-1 起无 -fpermissive）───

@@ -6,6 +6,7 @@
 
 | 日期 | 批次 | 变更 | 原因 | 消费者同步 |
 |---|---|---|---|---|
+| 2026-11-30 | VK_LAYER_SPLIT B1 + 分层编译 | 新增导出 6：`GNg::vkMemFindType`/`vkMemCreateBuffer`（V0 公共内存/缓冲助手，rt 模块匿名副本去重）、`GNg::imageUploaderInit/Begin/End/Destroy`（V1 持久上传缓存参数化）；其余强/弱符号零变化。分层编译（三层 .a + whole-archive 链接）本身 nm -D 零差异 | vk 三层各自编译成 libgn_vk_base/modules/cross.a 再链接进 GN_mini（每层独立 Makefile 薄封装）；vkImageUpload 句柄参数化，旧接口由根绑定层保留、调用方零改动 | 仓内调用方不变（vkInternal.h 声明照旧）；rt 模块改调 base 助手；make ci 全绿 |
 | 2026-11-30 | VK_LAYER_SPLIT 首批（vk 三层拆分） | 新增导出 2：`GNg::beginOnceCommandEx(VkDevice,VkCommandPool)` / `submitOnceCommandEx(VkDevice,VkQueue,VkCommandPool,VkCommandBuffer)`（T）；其余强/弱符号零变化（vkValidation/vkBindingLayoutGpu/rtDenoise/rtTemporal 核心 move-only；旧无参 beginOnceCommand/submitOnceCommand 为 GN_VK_INTERNAL 隐藏符号，绑定层保留） | vk 后端按依赖分层：V0 base（纯 vk）/ V1 modules（设备参数化）/ V2 根（交叉）；vkOnceCmd 句柄参数化，调用方零改动 | 仓内调用方不变（vkInternal.h 声明照旧）；vk_layers.sh 门禁进 lint-strict；make ci 全绿 |
 | 2026-11-30 | S2（引擎/业务分离·公共 API 面） | 新增导出 1：`GNg::GN_VkGetSwapchainSize(uint32_t*,uint32_t*)`（T）；其余强/弱符号零变化（声明 move-only：vkApi2d/3d.inc 与 vkLayerPbr.h 的引擎级声明移入 GN_VkApi.h，GN_Vk.h 改内部头） | ENGINE_BUSINESS_SPLIT_PLAN S2：业务不再直读 GN_Vk.swapchainExtent / include 内部头；GN.h 不再透传 GN_VkContext | 仓内 imoSceneMain/GN_Init 改 getter；examples 内部头 include 清零；make ci 全绿 |
 | 2026-11-29 | 玻璃透明 opacity 管线 | `GNg::GN_VkDraw3DPBR` 末尾加 `float opacity=1.0f` 参（强符号签名变更：旧 …ffff 移除 / 新 …fffff 新增）；sMATERIAL 加 `aOpacity` 字段（默认 1.0）。内部绘制 API，默认值保证旧调用逐位一致 | 打通 BLEND 玻璃不透明度：此前 pc.albedo[3] 写死 1.0，透明管线有形无实 | 仓内 DrawPBRLevel 传 aMaterial->aOpacity；make ci 955/0 |

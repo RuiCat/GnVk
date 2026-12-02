@@ -1,6 +1,6 @@
 # Vulkan 后端三层拆分（VK_LAYER_SPLIT）
 
-> **状态**：🚧 进行中 — vk 后端按依赖方向拆三层：V0 base（vk 底层）/ V1 modules（只依赖 vk）/ V2 根目录（交叉依赖）；首批 8 文件已分层 + 门禁上线，其余 57 个上下文绑定文件按路线图渐进参数化。
+> **状态**：🚧 进行中 — vk 后端按依赖方向拆三层：V0 base（vk 底层）/ V1 modules（只依赖 vk）/ V2 根目录（交叉依赖）；分层编译（每层 Makefile → .a → whole-archive 链接）与 B1 首批已落地，其余上下文绑定文件按路线图渐进参数化。
 
 - 立档：2026-11-30，基于 HEAD `9accc36`（引擎/业务分离 S1–S3 之后）实测。
 - 上游：[ENGINE_BUSINESS_SPLIT_PLAN.md](ENGINE_BUSINESS_SPLIT_PLAN.md) 管引擎↔业务边界；本文件管 **vk 后端内部**的依赖分层。
@@ -51,14 +51,24 @@ vkOnceCmd（9 处 GN_Vk.，全是 device/queue/pool 三句柄）属「一步可�
 | move-only + 去掉无用 `<GN.h>`；eSKIN_UBO/SSBO 改用 V0 镜像枚举 eVK_SKIN_*（vkBindingLayout.cpp static_assert 钉住同源） | vkBindingLayoutGpu.h/.cpp | → V1 modules/ |
 
 - 构建：CMake GLOB 与 include 路径、Makefile.legacy 同步加 base/ modules/。
+- **分层编译（2026-11-30 追加）**：三层各自编译成静态库再链接——
+  `gn_vk_base`（V0）/ `gn_vk_modules`（V1）/ `gn_vk_cross`（V2）三个 CMake STATIC 目标（PIC ON），
+  GN_mini 以 `-Wl,--whole-archive` 全量吸收（导出 API 可能只被外部调用，按需抽取会静默丢符号）；
+  **三层 .a 必须 PRIVATE 链接**（DA-1130-10：PUBLIC 会传播给 exe，按需抽取造成 GN_Vk 双实例 ODR 违规）；
+  每层一个独立 make 入口：`src/graphics/_Vulkan/{base,modules,.}/Makefile`（薄封装到对应 CMake 目标，
+  flags/宏/include 唯一来源仍是根 CMakeLists，B8 口径不漂移）。产物 `build-cmake/libgn_vk_*.a`。
+  验收：分层前后 `nm -D` 零差异、单测 1023/0。
 - ABI：既有符号零变化；新增 `beginOnceCommandEx`/`submitOnceCommandEx`（登记 abi/changes.md）。
 - 门禁：`tests/lint/vk_layers.sh` 进 `make lint-strict`。
 
 ## 4. 渐进路线图（后续批次，每批独立验收）
 
-- **B1 原语参数化**（V0 扩容）：vkImage/vkImageData/vkImageUpload 式的缓冲/图像助手，
-  把 `GN_Vk.device` 等句柄改入参；根层留薄绑定。优先挑引用数少、句柄集中的文件
-  （vkDescriptorGuard 10、vkPostProcess 15、vkImage 22 起步）。
+- **B1 原语参数化**（V0 扩容）——**首批已落地（2026-11-30）**：
+  - `base/vkMemUtil`：内存类型查找 + 缓冲创建（vkMemFindType/vkMemCreateBuffer），
+    自 rtDenoise/rtTemporal 两份同名匿名助手抽公共去重；
+  - `modules/vkImageUpload`：持久上传缓存参数化（sImageUploader 状态 struct + Init/Begin/End/Destroy），
+    根层 vkImageUploadBinding.cpp 持全局实例并保留 initialized 守卫，旧接口与调用方零改动。
+  - 后续候选：vkPostProcess（POST UBO 管理，需先裁决 sPOST_UBO 契约头归属）等。
 - **B2 契约实现归层**：vkPipeline/vkShader/vkShaderProgram/vkRenderFrame 依赖的是引擎 L2 **CPU 契约**
   （GN_Pipeline/GN_Shader/GN_RenderPipeline/GN_3Dmodel）——按口径属交叉，留 V2；
   若未来契约头自身下沉为纯描述（如 vkBindingLayout.h 的数值镜像手法），可再降层。
@@ -72,6 +82,6 @@ vkOnceCmd（9 处 GN_Vk.，全是 device/queue/pool 三句柄）属「一步可�
 ## 5. 边界与诚实披露
 
 - 首批只移动了**真正可分**的 8 个文件；57 个上下文绑定文件仍在 V2，分层是渐进的，不是一次性重写。
-- V1 目前 3 个模块（rtDenoise/rtTemporal/bindingLayoutGpu），规模小是事实；路线图 B1/B3 逐步扩容。
+- V1 目前 4 个模块（rtDenoise/rtTemporal/bindingLayoutGpu/imageUpload），V0 有 validation/onceCmd/memUtil/bindingLayout 契约；规模仍小是事实，路线图 B1/B3 逐步扩容。
 - `vkBindingLayout.h` 是纯 CPU 数值镜像（不含 vulkan.h），放 V0 是因为它是 vk 绑定契约的地基；
   其实现文件用引擎 eSKIN_* 枚举，按口径留 V2——头与实现分层是有意为之。

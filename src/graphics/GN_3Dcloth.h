@@ -65,7 +65,9 @@ struct sCLOTH_DESC {
     // 切向摩擦系数（0..1）。接触时切向速度乘以 (1 - aFriction)。
     // 默认 **0**（保持 v1 的"无摩擦"行为，老代码与老测试不受影响）；
     // 实际场景建议 0.2~0.5 —— 否则布料落在球/桌面上会一直往下滑。
-    float aFriction;
+    // DA-1130-12：必须显式初始化——注释承诺默认 0 但此前无初始化器，
+    // 调用方不填时读到栈垃圾（ASan 毒化栈下 create 校验必失败）。
+    float aFriction = 0.0f;
     // P1.6：自碰撞（默认关）。开启后非相邻顶点间距小于 aSelfCollisionThickness
     // 时互相推开（空间哈希加速）；相邻顶点（网格拓扑 2 环内）跳过，避免与距离约束打架。
     bool aSelfCollision = false;

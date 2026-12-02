@@ -3,6 +3,7 @@
 // 自包含 Vulkan 缓冲助手（不依赖 GN_Vk / CreateBuf），供引擎与 Cornell 预览共用。
 // 着色器 assets/shaders/gn_rt_denoise.comp.spv 直接 fopen 读取（与 Cornell loadSpv 同法）。
 #include "vkRtDenoise.h"
+#include "vkMemUtil.h" // V0：公共内存/缓冲助手（B1 去重）
 
 #include <cstdio>
 #include <cstring>
@@ -22,37 +23,6 @@ struct sFilterPC {
     float aPad;
 };
 
-uint32_t findMemType(VkPhysicalDevice physical, uint32_t typeBits,
-                     VkMemoryPropertyFlags required) {
-    VkPhysicalDeviceMemoryProperties props;
-    vkGetPhysicalDeviceMemoryProperties(physical, &props);
-    for(uint32_t i = 0; i < props.memoryTypeCount; ++i) {
-        if((typeBits & (1u << i)) &&
-           (props.memoryTypes[i].propertyFlags & required) == required) {
-            return i;
-        }
-    }
-    return UINT32_MAX;
-}
-
-bool createBuffer(VkDevice device, VkPhysicalDevice physical, VkDeviceSize size,
-                  VkBufferUsageFlags usage, VkMemoryPropertyFlags props, VkBuffer *buffer,
-                  VkDeviceMemory *memory) {
-    VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bci.size = size;
-    bci.usage = usage;
-    bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    if(vkCreateBuffer(device, &bci, nullptr, buffer) != VK_SUCCESS) return false;
-    VkMemoryRequirements req;
-    vkGetBufferMemoryRequirements(device, *buffer, &req);
-    const uint32_t type = findMemType(physical, req.memoryTypeBits, props);
-    if(type == UINT32_MAX) return false;
-    VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    mai.allocationSize = req.size;
-    mai.memoryTypeIndex = type;
-    if(vkAllocateMemory(device, &mai, nullptr, memory) != VK_SUCCESS) return false;
-    return vkBindBufferMemory(device, *buffer, *memory, 0) == VK_SUCCESS;
-}
 
 bool loadSpv(const char *path, std::vector<uint32_t> *out) {
     FILE *file = std::fopen(path, "rb");
@@ -127,7 +97,7 @@ bool rtDenoiseCreate(VkDevice device, VkPhysicalDevice physical, int width, int 
 
     const VkDeviceSize colorBytes = static_cast<VkDeviceSize>(width) * height * 16u;
     for(int i = 0; i < 2; ++i) {
-        if(!createBuffer(device, physical, colorBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        if(!vkMemCreateBuffer(device, physical, colorBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                          VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &out->aScratch[i],
                          &out->aScratchMem[i])) {
             rtDenoiseDestroy(out);

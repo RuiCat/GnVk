@@ -73,7 +73,7 @@
 | [GI_RT_TYNDALL_PLAN.md](GI_RT_TYNDALL_PLAN.md) | 🚧 规划 | 光追 GI + 丁达尔；**无对应着色器，未实现** |
 | [UI_FIX_PLAN.md](UI_FIX_PLAN.md) | 🚧 规划 | UI 组件修复：排版 256 栈溢出（UI-A）+ 文件浏览器图标 Vulkan 适配（UI-B/DA-M3）；澄清输入直读等非缺陷 |
 | [ENGINE_BUSINESS_SPLIT_PLAN.md](ENGINE_BUSINESS_SPLIT_PLAN.md) | 🚧 进行中 | 引擎层/业务层分离：S1 目录（examples/）/ S2 公共 API 面（GN_VkApi.h、GN.h 收口）/ S3 L6 门禁已落地；S4 拆库可选未启动 |
-| [VK_LAYER_SPLIT.md](VK_LAYER_SPLIT.md) | 🚧 进行中 | vk 后端三层拆分：V0 base（vk 底层）/ V1 modules（只依赖 vk）/ V2 根（交叉依赖）；首批 8 文件 + vk_layers.sh 门禁已落地，B1–B4 渐进路线图 |
+| [VK_LAYER_SPLIT.md](VK_LAYER_SPLIT.md) | 🚧 进行中 | vk 后端三层拆分：V0 base / V1 modules / V2 根（交叉）；分层编译（每层 Makefile→.a→whole-archive 链接）+ B1 首批 + vk_layers.sh 门禁已落地，B2–B4 路线图 |
 
 ---
 

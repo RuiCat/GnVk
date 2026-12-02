@@ -258,6 +258,42 @@ rg -n '^[A-Za-z_][A-Za-z0-9_:<>]*[ \*]+(GT_|z)[A-Za-z0-9_]+(\[[^]]*\])?\s*(=|;)'
   `layoutOver256ColsNoOverflow`/`layoutRowBoundaryNoOverflow`（300 行/300 列/254~257 行边界）ASan 无越界；
   单测 1019→1023/0。中期动态化解除 256 限制见 `UI_FIX_PLAN.md`（可选）。
 
+#### DA-1130-10 分层编译 PUBLIC 静态库传播致 GN_Vk 双实例（VK_LAYER_SPLIT 分层编译引入，同批修复）
+
+- **判定：已修复（2026-11-30）**　**严重度：🔴 Critical**　**锚点**：`CMakeLists.txt`（GN_mini 对三层 .a 的链接可见性）、
+  `src/graphics/_Vulkan/GN_Vk.cpp:22`（`GN_Vk` 全局定义）。
+- **机制（ASan odr-violation 实证）**：分层编译把 vk 三层做成 STATIC 库后，若以 `PUBLIC` 链进 GN_mini，
+  CMake 会把三个 .a 传播给所有链接 GN_mini 的可执行文件；测试/示例直引 `GN_Vk` 等符号时按需抽取
+  会把 `GN_Vk.o` 再抽一份进 exe——`GN_Vk` 全局在 exe 与 .so 各一份（11872 B × 2），状态分裂：
+  exe 侧初始化的上下文与 .so 侧绘制用的上下文不是同一个，表现为初始化后 `free(): double free detected in tcache 2`
+  / `corrupted size vs. prev_size`，smoke 13 项里 11 项崩溃。
+- **修复**：三层 .a 改 `PRIVATE` 链接（whole-archive 仍只作用于 GN_mini 自身），exe 只见 .so 单一实例；
+  glfw/vulkan/png/openal/z 维持 PUBLIC 不变。
+- **复算**：ASan 构建 `headlessCheck` 报 odr-violation（修复前）→ 修复后消失；`nm -D` 与分层前零差异；
+  smoke 13/0、gpuCheck 172/0（修复后全量门禁）。
+- **教训**：静态库吸收进共享库时链接可见性必须 PRIVATE；PUBLIC 传播 + 按需抽取 = 全局变量双实例。
+  分层构建的验收必须包含**可执行文件侧**的冒烟，不能只看库的 nm/单测。
+
+#### DA-1130-11 构建产物目录硬编码致 asan/fuzz 覆盖 release 产物（B8 遗留，分层编译验收时暴露，已修复）
+
+- **判定：已修复（2026-11-30）**　**严重度：🟠 High（工程流程）**　**锚点**：`CMakeLists.txt`（`GN_OUT_DIR` 原硬编码 `${CMAKE_SOURCE_DIR}/build-cmake`）、`Makefile:326,121`（`make asan`/`make fuzz` 期望 `./build-asan/unit_tests`、`./build-fuzz/fuzzParsers`）。
+- **机制（实证）**：所有构建目录（default/debug/asan/fuzz）的可执行文件与库都输出到 `build-cmake/`——
+  ASan 构建会**覆盖 release 的 libGN_mini.so 与二进制**（本次分层编译验收时 nm 出现 `__odr_asan.*` 符号实证）；
+  且 `make asan`/`make fuzz` 按 Makefile 路径找不到自己的产物（`build-asan/unit_tests` 不存在）。
+- **修复**：`GN_OUT_DIR` 改 `${CMAKE_BINARY_DIR}`——产物跟随各自构建目录；default 仍 build-cmake（smoke/parity/根软链零改动），asan→build-asan、fuzz→build-fuzz、debug→build-cmake-debug，与 Makefile 期望对齐。
+- **复算**：修复后 `make asan` 产出 `build-asan/unit_tests` 并跑通；default 构建 nm 无 `__odr_asan.*`；smoke 13/0。
+- **教训**：多构建目录共用一个产物目录 = 互相覆盖；验收 ASan/调试构建后必须重链 release 产物再跑门禁。
+
+#### DA-1130-12 sCLOTH_DESC.aFriction 承诺默认 0 但无初始化器（ASan 单测暴露，已修复）
+
+- **判定：已修复（2026-11-30）**　**严重度：🟠 High**　**锚点**：`src/graphics/GN_3Dcloth.h`（`float aFriction;` 原无初始化器）、`src/graphics/GN_3Dcloth.cpp`（create 校验 `!(desc.aFriction >= 0.0f)`）、`tests/unit/testCloth.cpp:17`（makeDesc 不填 aFriction）。
+- **机制（ASan 实证）**：注释承诺「默认 0（保持 v1 无摩擦行为）」但字段无初始化器；调用方不填时读栈垃圾。
+  release 优化下栈碰巧为 0 → 单测通过；ASan 毒化栈（0xbe…）→ `aFriction >= 0` 校验失败 → create 返回 false，
+  testCloth 4 例失败（1023 中 4 failed / 11 assertions）。属既有潜伏缺陷（摩擦字段引入时即存在），非本批改动引入。
+- **修复**：`float aFriction = 0.0f;`（与注释契约一致；显式填值的调用方行为逐位不变）。
+- **复算**：`make asan`（修复后产物在 build-asan/，见 DA-1130-11）单测 1023/0；release 单测 1023/0 无回归。
+- **教训**：「注释承诺的默认值」必须由初始化器兑现；ASan 构建是未初始化栈读的有效探针，门禁应常跑。
+
 ## 6. 相关台账
 
 - `docs/DEFECT_AUDIT_2026-11-21.md` — B5e 逐条复核（判定、锚点、17 条差集、越界发现）。
