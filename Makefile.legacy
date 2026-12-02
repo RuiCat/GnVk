@@ -194,7 +194,7 @@ CXX        := $(CROSS)$(CXX)
 CXXFLAGS   := $(CXXFLAGS_BASE) $(CXXFLAGS_EXTRA)
 DEFINES    := $(DEFINES) $(MODULE_DEFINES)
 
-INCLUDES   := -Isrc -Isrc/core -Isrc/graphics -Isrc/graphics/_Vulkan -Isrc/audio -Isrc/input -Isrc/ui \
+INCLUDES   := -Isrc -Isrc/core -Isrc/graphics -Isrc/graphics/_Vulkan -Isrc/graphics/_Vulkan/base -Isrc/graphics/_Vulkan/modules -Isrc/audio -Isrc/input -Isrc/ui \
               -Isrc/network -Isrc/file -Isrc/platform \
               -Isrc/media -Isrc/plugin \
               -Iexternal/include
@@ -202,7 +202,9 @@ INCLUDES   := -Isrc -Isrc/core -Isrc/graphics -Isrc/graphics/_Vulkan -Isrc/audio
 # ── 源文件列表 ──────────────────────────────────────────
 CORE_SRC   := $(wildcard src/core/*.cpp)
 GFX_SRC    := $(wildcard src/graphics/*.cpp) \
-              $(wildcard src/graphics/_Vulkan/*.cpp)
+              $(wildcard src/graphics/_Vulkan/*.cpp) \
+              $(wildcard src/graphics/_Vulkan/base/*.cpp) \
+              $(wildcard src/graphics/_Vulkan/modules/*.cpp)
 AUDIO_SRC  := $(wildcard src/audio/*.cpp) \
               $(wildcard src/audio/_Sound/*.cpp)
 INPUT_SRC  := $(wildcard src/input/*.cpp)

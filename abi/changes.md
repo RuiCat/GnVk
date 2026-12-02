@@ -6,6 +6,7 @@
 
 | 日期 | 批次 | 变更 | 原因 | 消费者同步 |
 |---|---|---|---|---|
+| 2026-11-30 | VK_LAYER_SPLIT 首批（vk 三层拆分） | 新增导出 2：`GNg::beginOnceCommandEx(VkDevice,VkCommandPool)` / `submitOnceCommandEx(VkDevice,VkQueue,VkCommandPool,VkCommandBuffer)`（T）；其余强/弱符号零变化（vkValidation/vkBindingLayoutGpu/rtDenoise/rtTemporal 核心 move-only；旧无参 beginOnceCommand/submitOnceCommand 为 GN_VK_INTERNAL 隐藏符号，绑定层保留） | vk 后端按依赖分层：V0 base（纯 vk）/ V1 modules（设备参数化）/ V2 根（交叉）；vkOnceCmd 句柄参数化，调用方零改动 | 仓内调用方不变（vkInternal.h 声明照旧）；vk_layers.sh 门禁进 lint-strict；make ci 全绿 |
 | 2026-11-30 | S2（引擎/业务分离·公共 API 面） | 新增导出 1：`GNg::GN_VkGetSwapchainSize(uint32_t*,uint32_t*)`（T）；其余强/弱符号零变化（声明 move-only：vkApi2d/3d.inc 与 vkLayerPbr.h 的引擎级声明移入 GN_VkApi.h，GN_Vk.h 改内部头） | ENGINE_BUSINESS_SPLIT_PLAN S2：业务不再直读 GN_Vk.swapchainExtent / include 内部头；GN.h 不再透传 GN_VkContext | 仓内 imoSceneMain/GN_Init 改 getter；examples 内部头 include 清零；make ci 全绿 |
 | 2026-11-29 | 玻璃透明 opacity 管线 | `GNg::GN_VkDraw3DPBR` 末尾加 `float opacity=1.0f` 参（强符号签名变更：旧 …ffff 移除 / 新 …fffff 新增）；sMATERIAL 加 `aOpacity` 字段（默认 1.0）。内部绘制 API，默认值保证旧调用逐位一致 | 打通 BLEND 玻璃不透明度：此前 pc.albedo[3] 写死 1.0，透明管线有形无实 | 仓内 DrawPBRLevel 传 aMaterial->aOpacity；make ci 955/0 |
 | 2026-11-28 | B7-7（L2 图形 API static 收敛） | 新增导出 2：`GNg::GN_ScissorState`/`GN_ImageLoadState`（B）；弱符号零变化（sRECT 数组+uint8、char* 均平凡可析构，无析构符号）；无移除 | c4：L2 2D 剪裁嵌套栈/图像加载类型名作为 L2 子系统上下文纳入门面（前向声明头同层包含，无需跨层白名单；不塞进 L3 GN_Vk） | 仓内引用改 GNg::GN_ScissorState/GN_ImageLoadState（仅本文件）；make ci 955/0 |

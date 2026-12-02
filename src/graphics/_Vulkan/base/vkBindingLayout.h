@@ -31,6 +31,10 @@ enum eVK_BINDING_DESC {
 // 镜像 VkShaderStageFlagBits（VERTEX=0x1，FRAGMENT=0x10）。
 enum eVK_BINDING_STAGE { eVK_STAGE_VERTEX = 0x1u, eVK_STAGE_FRAGMENT = 0x10u };
 
+// 镜像 GN_RenderPipeline.h 的 eSKIN_PALETTE_PATH（数值同源；vkBindingLayout.cpp 里
+// static_assert 钉住防漂移）。V1 模块只认镜像值，不 include 引擎契约头。
+enum eVK_SKIN_DATA { eVK_SKIN_NONE = 0, eVK_SKIN_UBO = 1, eVK_SKIN_SSBO = 2 };
+
 struct sVK_BINDING {
     uint32_t aSet;           // eVK_BINDING_SET
     uint32_t aBinding;       // set 内 binding 号（canonical 表内连续）

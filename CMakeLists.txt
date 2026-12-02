@@ -73,6 +73,7 @@ endif()
 file(GLOB GN_ENGINE_SRC CONFIGURE_DEPENDS
     src/core/*.cpp
     src/graphics/*.cpp src/graphics/_Vulkan/*.cpp
+    src/graphics/_Vulkan/base/*.cpp src/graphics/_Vulkan/modules/*.cpp
     src/audio/*.cpp src/audio/_Sound/*.cpp
     src/input/*.cpp
     src/ui/*.cpp
@@ -83,7 +84,7 @@ file(GLOB GN_ENGINE_SRC CONFIGURE_DEPENDS
     src/mmd/*.cpp)
 add_library(GN_mini SHARED ${GN_ENGINE_SRC})
 target_include_directories(GN_mini PUBLIC
-    src src/core src/graphics src/graphics/_Vulkan src/audio src/input src/ui
+    src src/core src/graphics src/graphics/_Vulkan src/graphics/_Vulkan/base src/graphics/_Vulkan/modules src/audio src/input src/ui
     src/network src/file src/platform src/media src/plugin external/include)
 # 宏与 Makefile 的 DEFINES + MODULE_DEFINES 一致；PUBLIC 让测试目标同样拿到
 target_compile_definitions(GN_mini PUBLIC

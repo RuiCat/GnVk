@@ -103,6 +103,7 @@ lint:
 lint-strict:
 	@echo "$(YELLOW)🧭 分层依赖检查（strict）...$(RESET)"
 	@bash tests/lint/layers.sh --strict
+	@bash tests/lint/vk_layers.sh
 	@bash tests/lint/output.sh
 	@bash tests/lint/context_groups.sh
 	@bash tests/lint/input.sh

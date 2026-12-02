@@ -2,9 +2,7 @@
 //
 // 自包含 Vulkan 缓冲助手（不依赖 GN_Vk / CreateBuf），供引擎与 Cornell 预览共用。
 // 着色器 assets/shaders/gn_rt_denoise.comp.spv 直接 fopen 读取（与 Cornell loadSpv 同法）。
-#include <GN.h>
 #include "vkRtDenoise.h"
-#include "GN_Vk.h"
 
 #include <cstdio>
 #include <cstring>
@@ -236,35 +234,6 @@ void rtDenoiseRecord(VkCommandBuffer cb, sRtDenoise *state, int iterations, floa
                                  0, nullptr);
         }
     }
-}
-
-// ── 引擎级 API（绑定 GN_Vk 设备）：供引擎通用 RT-GI  post-trace 去噪调用 ──
-// 与设备参数化核心共用同一实现；Cornell 预览用核心 API（独立设备），引擎用这组全局 API。
-namespace {
-sRtDenoise gRtDenoise;
-}
-
-bool GN_VkRtDenoiseCreate(int width, int height) {
-    if(GN_Vk.device == VK_NULL_HANDLE) return false;
-    if(gRtDenoise.aReady) return true;
-    return rtDenoiseCreate(GN_Vk.device, GN_Vk.physicalDevice, width, height, &gRtDenoise);
-}
-
-void GN_VkRtDenoiseSetInputs(VkBuffer inColor, VkBuffer inDepth, VkBuffer outPixels) {
-    rtDenoiseSetInputs(&gRtDenoise, inColor, inDepth, outPixels);
-}
-
-void GN_VkRtDenoiseRecord(VkCommandBuffer cb, int iterations, float sigmaL, float sigmaZ,
-                          float varScale) {
-    rtDenoiseRecord(cb, &gRtDenoise, iterations, sigmaL, sigmaZ, varScale);
-}
-
-bool GN_VkRtDenoiseReady() {
-    return gRtDenoise.aReady;
-}
-
-void GN_VkRtDenoiseDestroy() {
-    rtDenoiseDestroy(&gRtDenoise);
 }
 
 } // namespace GNg

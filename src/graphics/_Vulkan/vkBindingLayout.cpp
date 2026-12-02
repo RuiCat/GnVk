@@ -130,6 +130,10 @@ const char *BindingSetName(eVK_BINDING_SET set) {
 bool ValidateCanonicalBindingTable(char *reason, size_t reasonSize) {
     if(reason && reasonSize) reason[0] = 0;
     static_assert(kVkBindingLayoutVersion == kBindingLayoutVersion, "binding layout version drift");
+    // V0 镜像枚举与引擎契约同源（VK_LAYER_SPLIT：modules 层不 include 引擎头，靠这里钉住）。
+    static_assert((uint32_t)eSKIN_NONE == eVK_SKIN_NONE, "eVK_SKIN_NONE drift");
+    static_assert((uint32_t)eSKIN_UBO == eVK_SKIN_UBO, "eVK_SKIN_UBO drift");
+    static_assert((uint32_t)eSKIN_SSBO == eVK_SKIN_SSBO, "eVK_SKIN_SSBO drift");
     static_assert(countOf(kShadowBindings) == 1u, "shadow layout must have exactly one binding");
     if(countOf(kSceneBindings) != 13u) { setReason(reason, reasonSize, "canonical set0 must have 13 bindings"); return false; }
     if(countOf(kMaterialBindings) != 8u) { setReason(reason, reasonSize, "canonical set1 must have 8 bindings"); return false; }

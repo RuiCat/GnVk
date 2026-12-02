@@ -2,6 +2,16 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-11-30 — vk 后端三层拆分首批（VK_LAYER_SPLIT）
+
+- **分层定义**：V0 `_Vulkan/base/`（vk 底层，只依赖 Vulkan/系统）/ V1 `_Vulkan/modules/`（只依赖 vk，设备参数化）/ V2 根目录（交叉依赖：GN_VkContext/引擎/薄绑定）。
+- **审计**（65 个 .cpp）：57 个上下文绑定留 V2；首批分出 8 文件——vkValidation（纯 vk→V0）、vkBindingLayout.h（纯 CPU 镜像契约→V0）、vkOnceCmd（9 处句柄引用参数化为 *Ex→V0 + 根绑定）、vkRtDenoise/vkRtTemporal（核心/引擎 API 尾段拆分→V1 + 根绑定）、vkBindingLayoutGpu（去无用 GN.h、eSKIN_* 改 V0 镜像枚举 eVK_SKIN_*，static_assert 钉住同源→V1）。
+- **门禁**：新增 `tests/lint/vk_layers.sh`（V0/V1 禁 GN_Vk 上下文、禁向上 include），进 `make lint-strict`；负向路径同 layers.sh 机制。
+- **ABI**：既有符号零变化；新增 beginOnceCommandEx/submitOnceCommandEx 2 符号（已登记）。
+- **构建**：CMake GLOB/include 路径与 Makefile.legacy 同步加 base/ modules/；绑定文件按仓内惯例先 include <GN.h> 再 GN_Vk.h。
+- **验收**：make ci 全绿（单测 1023/0、smoke 13/0、gpuCheck 172/0、lint-strict 含 vk_layers、doc-check、spv-check、warnings）。
+- 边界披露：V1 目前仅 3 模块，57 个上下文绑定文件仍在 V2；扩容按 VK_LAYER_SPLIT §4 路线图（B1 原语参数化 → B3 功能模块参数化），重耦合帧编排区（B4）维持 V2 不强行拆。
+
 ## 2026-11-30 — 引擎/业务分离 S1–S3 落地（ENGINE_BUSINESS_SPLIT_PLAN）
 
 - **S1 目录分离**（`0fa130b`）：22 个业务示例 + `common/` 共 23 目录 `git mv` → `examples/`（纯 rename 100%）；

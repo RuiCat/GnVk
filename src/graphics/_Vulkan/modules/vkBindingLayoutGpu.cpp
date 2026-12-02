@@ -1,5 +1,4 @@
 // vkBindingLayoutGpu.cpp — canonical 绑定表 → VkDescriptorSetLayout（P2b 基础设施砖）。
-#include <GN.h>
 #include "vkBindingLayoutGpu.h"
 #include "vkBindingLayout.h"
 
@@ -67,8 +66,8 @@ bool CreateCanonicalBindingLayouts(VkDevice device, sVK_BINDING_LAYOUTS &out) {
     uint32_t sceneCount = 0, materialCount = 0, shadowCount = 0;
     const sVK_BINDING *scene = CanonicalSceneBindings(&sceneCount);
     const sVK_BINDING *material = CanonicalMaterialBindings(&materialCount);
-    const sVK_BINDING *skinUbo = CanonicalSkinBinding(eSKIN_UBO);
-    const sVK_BINDING *skinSsbo = CanonicalSkinBinding(eSKIN_SSBO);
+    const sVK_BINDING *skinUbo = CanonicalSkinBinding(eVK_SKIN_UBO);
+    const sVK_BINDING *skinSsbo = CanonicalSkinBinding(eVK_SKIN_SSBO);
     const sVK_BINDING *shadow = ShadowBindings(&shadowCount);
 
     out.aScene = CreateLayoutFromTable(device, scene, sceneCount);

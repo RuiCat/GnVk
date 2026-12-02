@@ -1,7 +1,5 @@
 // src/graphics/_Vulkan/vkRtTemporal.cpp — 引擎通用时域累积实现（设备参数化）。
-#include <GN.h>
 #include "vkRtTemporal.h"
-#include "GN_Vk.h"
 
 #include <cstdio>
 #include <cstring>
@@ -195,33 +193,6 @@ void rtTemporalRecord(VkCommandBuffer cb, sRtTemporal *state) {
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, state->aPipelineLayout, 0, 1,
                             &state->aSet, 0, nullptr);
     vkCmdDispatch(cb, groupsX, groupsY, 1);
-}
-
-// ── 引擎级 API（绑定 GN_Vk 设备）──
-namespace {
-sRtTemporal gRtTemporal;
-}
-
-bool GN_VkRtTemporalCreate(int width, int height) {
-    if(GN_Vk.device == VK_NULL_HANDLE) return false;
-    if(gRtTemporal.aReady) return true;
-    return rtTemporalCreate(GN_Vk.device, GN_Vk.physicalDevice, width, height, &gRtTemporal);
-}
-void GN_VkRtTemporalSetInputs(VkBuffer curColor, VkBuffer curWorld, VkBuffer histColor,
-                              VkBuffer histDepth, VkBuffer outColor, VkBuffer outDepth) {
-    rtTemporalSetInputs(&gRtTemporal, curColor, curWorld, histColor, histDepth, outColor, outDepth);
-}
-void GN_VkRtTemporalSetParams(const sRtTemporalParams *params) {
-    rtTemporalSetParams(&gRtTemporal, params);
-}
-void GN_VkRtTemporalRecord(VkCommandBuffer cb) {
-    rtTemporalRecord(cb, &gRtTemporal);
-}
-bool GN_VkRtTemporalReady() {
-    return gRtTemporal.aReady;
-}
-void GN_VkRtTemporalDestroy() {
-    rtTemporalDestroy(&gRtTemporal);
 }
 
 } // namespace GNg
