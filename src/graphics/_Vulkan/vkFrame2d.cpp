@@ -26,12 +26,20 @@ bool SameScissorRect(const VkRect2D &a, const VkRect2D &b) {
 
 // 给已排队的顶点封批：它们属于**旧**剪裁矩形，之后改矩形不能连带改它们。
 // 与 BatchSwitch（描述符集边界）同构，但不碰 lastDS——否则下一批会拿到空描述符集。
-void BatchSwitchScissor() {
-    if(GN_Vk.vcnt == 0) return;
+// P4：五表同步封批（batchEnd/DS/Pipe/Scissor/Stencil 必须一一对齐，DA-1202-03 教训）。
+static inline void SealBatchTables() {
     GN_Vk.s2DDyn.batchEnd.push_back(GN_Vk.vcnt);
     GN_Vk.s2DDyn.batchDS.push_back(GN_Vk.lastDS);
     GN_Vk.s2DDyn.batchPipe.push_back(GN_Vk.lastPipeline);
     GN_Vk.s2DDyn.batchScissor.push_back(GN_Vk.scissorRect);
+    sBATCH_STENCIL bs;
+    bs.aRef = GN_Vk.stencilRef; bs.aCmpMask = GN_Vk.stencilCmpMask;
+    bs.aWriteMask = GN_Vk.stencilWriteMask; bs.aOn = GN_Vk.stencilOn;
+    GN_Vk.s2DDyn.batchStencil.push_back(bs);
+}
+void BatchSwitchScissor() {
+    if(GN_Vk.vcnt == 0) return;
+    SealBatchTables();
 }
 
 void GN_VkSetScissor(int x, int y, int w, int h, bool enable) {
@@ -53,12 +61,7 @@ void GN_VkSetScissor(int x, int y, int w, int h, bool enable) {
 // Record batch boundary when descriptor set changes
 void BatchSwitch(VkDescriptorSet ds) {
     if(ds == GN_Vk.lastDS) return;
-    if(GN_Vk.vcnt > 0) {
-        GN_Vk.s2DDyn.batchEnd.push_back(GN_Vk.vcnt);
-        GN_Vk.s2DDyn.batchDS.push_back(GN_Vk.lastDS);
-        GN_Vk.s2DDyn.batchPipe.push_back(GN_Vk.lastPipeline);
-        GN_Vk.s2DDyn.batchScissor.push_back(GN_Vk.scissorRect);
-    }
+    if(GN_Vk.vcnt > 0) SealBatchTables();
     GN_Vk.lastDS = ds;
 }
 
@@ -66,12 +69,7 @@ void BatchSwitch(VkDescriptorSet ds) {
 // 否则 flush 按末批管线绘制会让先画的混合模式失效）。
 void BatchSwitchPipeline(VkPipeline pipe) {
     if(pipe == GN_Vk.lastPipeline) return;
-    if(GN_Vk.vcnt > 0) {
-        GN_Vk.s2DDyn.batchEnd.push_back(GN_Vk.vcnt);
-        GN_Vk.s2DDyn.batchDS.push_back(GN_Vk.lastDS);
-        GN_Vk.s2DDyn.batchPipe.push_back(GN_Vk.lastPipeline);
-        GN_Vk.s2DDyn.batchScissor.push_back(GN_Vk.scissorRect); // 四张表必须同步 push
-    }
+    if(GN_Vk.vcnt > 0) SealBatchTables(); // 五张表必须同步 push
     GN_Vk.lastPipeline = pipe;
 }
 
@@ -97,12 +95,13 @@ void FlushVertexBatch() {
     }
     // 无条件封最后一批：批次表(batchEnd/DS/Pipe/Scissor)必须一一对齐，
     // 旧实现在 lastDS 为空时跳过 push，会让三张表长度不一致（flush 时越界读/丢几何）。
-    GN_Vk.s2DDyn.batchEnd.push_back(GN_Vk.vcnt);
-    GN_Vk.s2DDyn.batchDS.push_back(GN_Vk.lastDS);
-    GN_Vk.s2DDyn.batchPipe.push_back(GN_Vk.lastPipeline);
-    GN_Vk.s2DDyn.batchScissor.push_back(GN_Vk.scissorRect);
+    SealBatchTables();
+    // P4：游标追加上传——同帧多次 flush（掩码趟/RT 趟）不再覆写已录制批引用的顶点区。
+    if(GN_Vk.vtxOfs2D + GN_Vk.vcnt > GN_Vk.vmax) {
+        if(!GrowVBufIfNeeded(0)) return;
+    }
     void *d;
-    vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory, 0, GN_Vk.vcnt * sizeof(VkVertex), 0, &d);
+    vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory, (VkDeviceSize)GN_Vk.vtxOfs2D * sizeof(VkVertex), GN_Vk.vcnt * sizeof(VkVertex), 0, &d);
     memcpy(d, GN_Vk.vbuf, GN_Vk.vcnt * sizeof(VkVertex));
     vkUnmapMemory(GN_Vk.device, GN_Vk.vertexMemory);
     uint32_t prevEnd = 0;
@@ -116,18 +115,27 @@ void FlushVertexBatch() {
         // F6/A7：本批按自己的剪裁矩形绘制（矩形在封批时记录）。
         if(i < GN_Vk.s2DDyn.batchScissor.size())
             vkCmdSetScissor(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1, &GN_Vk.s2DDyn.batchScissor[i]);
+        // P4：逐批落地 stencil 命令状态（掩码写入批与颜色测试批参数不同）
+        if(i < GN_Vk.s2DDyn.batchStencil.size() && GN_Vk.s2DDyn.batchStencil[i].aOn) {
+            const sBATCH_STENCIL &bs = GN_Vk.s2DDyn.batchStencil[i];
+            vkCmdSetStencilReference(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_STENCIL_FRONT_AND_BACK, bs.aRef);
+            vkCmdSetStencilCompareMask(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_STENCIL_FRONT_AND_BACK, bs.aCmpMask);
+            vkCmdSetStencilWriteMask(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_STENCIL_FRONT_AND_BACK, bs.aWriteMask);
+        }
         vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame],
                                 VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &GN_Vk.s2DDyn.batchDS[i], 0, 0);
-        VkDeviceSize offs[] = {prevEnd * sizeof(VkVertex)};
+        VkDeviceSize offs[] = {(VkDeviceSize)(GN_Vk.vtxOfs2D + prevEnd) * sizeof(VkVertex)};
         vkCmdBindVertexBuffers(GN_Vk.commandBuffers[GN_Vk.currentFrame], 0, 1, &GN_Vk.vertexBuffer, offs);
         vkCmdDraw(GN_Vk.commandBuffers[GN_Vk.currentFrame], count, 1, 0, 0);
         prevEnd = GN_Vk.s2DDyn.batchEnd[i];
     }
+    GN_Vk.vtxOfs2D += GN_Vk.vcnt;
     GN_Vk.vcnt = 0;
     GN_Vk.s2DDyn.batchEnd.clear();
     GN_Vk.s2DDyn.batchDS.clear();
     GN_Vk.s2DDyn.batchPipe.clear();
     GN_Vk.s2DDyn.batchScissor.clear();
+    GN_Vk.s2DDyn.batchStencil.clear();
     GN_Vk.lastDS = VK_NULL_HANDLE;
 }
 
@@ -153,9 +161,10 @@ void releaseRetired2DBuffers() {
 // Begin3DPass 已上传并绘制），立即销毁会 UAF。改为入退休表，BeginFrame fence 后释放。
 // 返回 false 表示扩容失败（OOM），调用方应跳过本次绘制（不再静默越界写）。
 bool GrowVBufIfNeeded(uint32_t need) {
-    if(GN_Vk.vcnt + need <= GN_Vk.vmax) return true;
+    // P4：容量须含 flush 游标（同帧已上传区不可覆写）
+    if(GN_Vk.vtxOfs2D + GN_Vk.vcnt + need <= GN_Vk.vmax) return true;
     uint32_t newMax = GN_Vk.vmax ? GN_Vk.vmax : 65536;
-    while(GN_Vk.vcnt + need > newMax) newMax *= 2;
+    while(GN_Vk.vtxOfs2D + GN_Vk.vcnt + need > newMax) newMax *= 2;
     VkVertex *nb = new VkVertex[newMax];
     if(GN_Vk.vbuf && GN_Vk.vcnt) memcpy(nb, GN_Vk.vbuf, GN_Vk.vcnt * sizeof(VkVertex));
     VkBuffer nbuf = VK_NULL_HANDLE;
@@ -198,6 +207,8 @@ bool GN_VkBeginFrame() {
     // 3D 绘制偏移按帧单调追加（阴影 4 级 + 主 pass），帧首归零。
     // 旧实现在每个 pass 开头归零，4 级 cascade 的 draw 会在提交前互相覆盖顶点数据。
     GN_Vk.vtxOfs3D = 0;
+    GN_Vk.vtxOfs2D = 0; // P4：2D flush 游标帧首归零
+    ClipPath2DReset();  // P4：stencil 附件 loadOp=CLEAR，clip 状态同步复位
     GN_Vk.idxOfs3D = 0;
     // 描述符集同步必须在命令缓冲开始录制之前（录制中改写已绑定的 set 会让 CB 失效）。
     applyRingResetIfRequested(); // 纹理解放后作废旧环集（含 vkFreeDescriptorSets，必须先于本帧分配）
@@ -225,13 +236,16 @@ bool GN_VkBeginFrame() {
     VkCommandBufferBeginInfo bi{}; bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(GN_Vk.commandBuffers[GN_Vk.currentFrame], &bi);
-    VkClearValue cv = {{{0.0f, 0.0f, 0.0f, 1.0f}}};
+    // P4：pass 含 2 附件（颜色+stencil），clearValue 必须给全两个（stencil CLEAR=0）
+    VkClearValue cv[2];
+    cv[0].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+    cv[1].depthStencil = {0.0f, 0};
     VkRenderPassBeginInfo rpi{}; rpi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
     rpi.renderPass = GN_Vk.renderPass;
     rpi.framebuffer = GN_Vk.framebuffers[GN_Vk.currentFrame];
     rpi.renderArea = {{0, 0}, GN_Vk.swapchainExtent};
-    rpi.clearValueCount = 1;
-    rpi.pClearValues = &cv;
+    rpi.clearValueCount = 2;
+    rpi.pClearValues = cv;
     vkCmdBeginRenderPass(GN_Vk.commandBuffers[GN_Vk.currentFrame], &rpi, VK_SUBPASS_CONTENTS_INLINE);
     GN_Vk.inRenderPass = true; // 标记2D渲染通道活跃
     vkValidationBeginLabel(GN_Vk.commandBuffers[GN_Vk.currentFrame], "frame-2D");
@@ -265,6 +279,7 @@ bool GN_VkBeginFrame() {
     GN_Vk.s2DDyn.batchDS.clear();
     GN_Vk.s2DDyn.batchPipe.clear();
     GN_Vk.s2DDyn.batchScissor.clear();
+    GN_Vk.s2DDyn.batchStencil.clear();
     GN_Vk.lastDS = VK_NULL_HANDLE; // reset for new frame
     return true;
 }
@@ -309,14 +324,21 @@ void GN_VkEndFrame() {
 void GN_VkBegin2DPass() {
     if(!GN_Vk.initialized || GN_Vk.inRenderPass) return; // 已有活跃通道时不重复开
     if(GN_Vk.renderPass2DOverlay == VK_NULL_HANDLE || GN_Vk.framebuffers2DOverlay == nullptr) return;
+    if(GN_Vk.framebuffers2DOverlay[GN_Vk.currentFrame] == VK_NULL_HANDLE) return; // P4：stencil 资源失败时不进入
     VkCommandBuffer commandBuffer = GN_Vk.commandBuffers[GN_Vk.currentFrame];
     VkRenderPassBeginInfo rpi{}; rpi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
     rpi.renderPass = GN_Vk.renderPass2DOverlay;
     rpi.framebuffer = GN_Vk.framebuffers2DOverlay[GN_Vk.currentFrame];
     rpi.renderArea = {{0, 0}, GN_Vk.swapchainExtent};
-    rpi.clearValueCount = 0; // loadOp=LOAD：沿用 3D 的结果
+    // P4：颜色 LOAD 沿用 3D 结果，但 stencil 附件 CLEAR 需要 clearValue（2 附件给全）
+    VkClearValue ovCv[2];
+    ovCv[0].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+    ovCv[1].depthStencil = {0.0f, 0};
+    rpi.clearValueCount = 2;
+    rpi.pClearValues = ovCv;
     vkCmdBeginRenderPass(commandBuffer, &rpi, VK_SUBPASS_CONTENTS_INLINE);
     GN_Vk.inRenderPass = true;
+    ClipPath2DReset(); // P4：overlay stencil loadOp=CLEAR，状态复位
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipeline);
     GN_Vk.lastPipeline = GN_Vk.pipeline;
     GN_Vk.lastBlendMode = 1; // DA-1130-05：与绑定的 NORMAL 管线同步

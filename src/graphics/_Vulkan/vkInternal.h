@@ -106,6 +106,7 @@ GN_VK_INTERNAL void releaseShadowCascadeUbo();
 
 GN_VK_INTERNAL void BatchSwitch(VkDescriptorSet ds);
 GN_VK_INTERNAL void BatchSwitchPipeline(VkPipeline pipe);
+GN_VK_INTERNAL void BatchSwitchScissor(); // P4：也用作强制封批（五表同步）
 // 交换链 present mode：GN_VSYNC=0 时优先 IMMEDIATE/MAILBOX，缺省 FIFO。
 GN_VK_INTERNAL VkPresentModeKHR ChoosePresentMode(VkPhysicalDevice physical, VkSurfaceKHR surface);
 // sIMAGE::DataFill 的持久上传缓存：Begin 返回映射写指针，End 提交并等待。
@@ -116,6 +117,13 @@ GN_VK_INTERNAL void DestroyImageUploadCache();
 GN_VK_INTERNAL void FlushBatchIfScissorDirty();
 GN_VK_INTERNAL bool GrowVBufIfNeeded(uint32_t need);
 GN_VK_INTERNAL void FlushVertexBatch();
+// P4（2D_LIBRARY_PLAN）：stencil 路径剪裁资源/管线组/选择器（vkClip2d.cpp）
+GN_VK_INTERNAL bool createClipStencilImage();
+GN_VK_INTERNAL void destroyClipStencilImage();
+GN_VK_INTERNAL bool create2DClipPipelines();
+GN_VK_INTERNAL bool create2DRtPipelines();
+GN_VK_INTERNAL bool create2DPipelineSet(VkRenderPass rp, VkPipeline out[6], bool stencilState, bool clipTest, VkPipeline *maskWrite);
+GN_VK_INTERNAL VkPipeline Select2DPipeline(unsigned short blendmode);
 GN_VK_INTERNAL void releaseRetired2DBuffers();
 
 // ── RenderTarget 离屏渲染（vkRenderTarget.cpp）──────────────────

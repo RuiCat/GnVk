@@ -2,6 +2,20 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — 2D 库 P4 落地：stencil 路径剪裁（draw2dCheck 79/79，golden 零回归）
+
+- 主 pass+overlay 加 S8 stencil 附件（CLEAR）；管线契约扩 stencil 八字段进缓存键；
+  管线组：主 6（测试关）+ ovClip 6（EQUAL/KEEP 动态）+ ovMaskWrite（REPLACE/无颜色输出）+ RT 6。
+- 第五张批表 batchStencil 与四表同步封批、flush 逐批落地；flush 游标 vtxOfs2D 防同帧多次
+  flush 覆写（顺带修既有 RT 多 flush 隐患）；位平面嵌套 ≤8 层，pop 只改测试掩码。
+- API：ClipPath2DPush/PushCircle/PushRoundRect/Pop/Reset/Active。
+- 实测抓到三个真 bug：①新 _Vulkan TU 未先 include GN.h → GN_USING_3D 缺失 → vkContext.inc
+  布局 ODR 分歧（extent 读 0）；②pass 加附件后 clearValueCount 未给全；③Pop/Reset 不封
+  pending 批 → 反剪裁（DA-1202-02 同类教训第三次应验：状态变更前必须先封批）。
+- 验收：draw2dCheck 69→79（+10 剪裁站点）、golden 69 零回归、单测 1050/0；ABI +10（6 公开+4 弱模板）/-1
+  （BatchSwitchScissor 收为内部隐藏，可见性收敛如实登记）；
+  回滚点 snap-20261203-173233。
+
 ## 2026-12-03 — 2D 库 P6 落地：缓动族 + 2D 路径动画 + 2D 状态机（单测 1050/0、draw2dCheck 69/69）
 
 - 缓动：eEASE_TYPE 31 值（Penner 公开公式）+ EaseValue/LinearWithEase（core/GN_Linear）；

@@ -12,6 +12,11 @@
 
 // DA-1130-05/06：2D 动态批表 + 顶点缓冲扩容退休表。动态容器（std::vector）不能放匿名
 // aggregate（带析构的成员非法），故独立命名 struct，作为 GN_VkContext 顶层命名成员 s2DDyn。
+// P4（2D_LIBRARY_PLAN）：第五张批表——每批自己的 stencil 命令状态（与四表同步封批）。
+struct sBATCH_STENCIL {
+    uint32_t aRef, aCmpMask, aWriteMask;
+    bool aOn;
+};
 struct s2DDynRes {
     // 批表动态化（原固定 256，>255 次纹理切换静默丢几何）；每批记录 {末顶点, 描述符集, 管线}，
     // flush 按批重绑管线 ⇒ 混合模式逐批正确。
@@ -22,6 +27,7 @@ struct s2DDynRes {
     // 才 vkCmdDraw，共用「最后一次」矩形会把帧中途被改回的剪裁（滚列表画完自己恢复全视口）
     // 用到先前那批顶点上 → 列表内容溢出边框。逐批记录矩形、flush 时逐批设置即可。
     std::vector<VkRect2D> batchScissor;
+    std::vector<sBATCH_STENCIL> batchStencil; // P4：五表必须同步 push（DA-1202-03 教训）
     // 顶点缓冲扩容退休表（同 aRetired3DBuffers）：旧缓冲可能仍被当前帧已录制命令引用，
     // 立即销毁会 UAF；只在 BeginFrame fence 等待后释放。
     std::vector<sRETIRED_3D_BUFFER> aRetired2DBuffers;
@@ -147,6 +153,21 @@ struct GN_VkContext {
         unsigned char alphaDirection = 0; // DA-1130-08：纯色绘制方向性 alpha 渐变（GNu::eNEAR_TYPE）
         VkPipeline pipelineDstAlphaMask = VK_NULL_HANDLE; // DA-1130-07：eBLEND_DST_ALPHA_MASK（src×dstA）
         VkPipeline pipelineBlackMask = VK_NULL_HANDLE;    // DA-1130-07：eBLEND_BLACK_MASK（dst×(1-srcA)）
+        // P4 stencil 路径剪裁（位平面 ≤8 层；pop 只改 draw 测试掩码，无需重写 stencil）
+        unsigned int vtxOfs2D = 0; // P4：flush 游标（顶点缓冲内累积偏移，帧首归零；防多次 flush 覆写）
+        unsigned char clip2dLevel = 0;
+        unsigned char clip2dMask = 0;
+        unsigned int stencilRef = 0, stencilCmpMask = 0, stencilWriteMask = 0;
+        bool stencilOn = false; // 当前命令状态（封批时记录进第五表）
+        VkImage clipStencilImage = VK_NULL_HANDLE;
+        VkDeviceMemory clipStencilMemory = VK_NULL_HANDLE;
+        VkImageView clipStencilView = VK_NULL_HANDLE;
+        // P4 管线组：主组 GN_Vk.pipeline*（stencil 状态提供、测试关）服务主 pass+overlay；
+        // ovClipPipeline=stencil 测试组；ovMaskWrite=掩码写入；rtPipeline=RT 趟（无 stencil 附件）。
+        // 索引=eBLEND 映射：0 NULL / 1 NORMAL / 2 BRIGHT / 3 MODULATE / 4 DST_ALPHA_MASK / 5 BLACK_MASK
+        VkPipeline ovClipPipeline[6] = {};
+        VkPipeline ovMaskWrite = VK_NULL_HANDLE;
+        VkPipeline rtPipeline[6] = {};
     };
 
     // ── sForwardRes：3D 前向：MSAA/深度、3D 管线与 UBO、PBR（含透明变体）、阴影 CSM、3D 动态顶点索引

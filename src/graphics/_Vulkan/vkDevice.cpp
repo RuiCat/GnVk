@@ -191,6 +191,7 @@ void GN_VkShutdown() {
     delete[] GN_Vk.framebuffers;
     delete[] GN_Vk.commandBuffers;
     destroyOverlayFramebuffers();
+    destroyClipStencilImage(); // P4：FB 已毁，stencil 图像可安全释放
     if(GN_Vk.renderPass2DOverlay != VK_NULL_HANDLE) {
         vkDestroyRenderPass(GN_Vk.device, GN_Vk.renderPass2DOverlay, 0);
         GN_Vk.renderPass2DOverlay = VK_NULL_HANDLE;

@@ -94,17 +94,26 @@
 - 验收：**draw2dCheck 66/66**（+11：径向中心/外缘/中径/内盘、水平三色标、垂直黑白、平铺格/周期）；
   **单测 1034/0**（+5 flood：内部/边界/越界种子/容差/同色 no-op/16bpp）；ABI +6 零移除。
 
-### Phase 4 · 剪裁扩展（G4，Q2=stencil）
+### Phase 4 · 剪裁扩展（G4，Q2=stencil）✅ 已落地（2026-12-03）
 
-- 2D overlay render pass 增 **stencil 附件**（VK_FORMAT_D24_UNORM_S8_UINT 或独立 S8），
-  帧缓冲/管线契约同步：`GN_Pipeline.h` 扩 stencil 测试/写入状态，2D 管线族增 stencil 变体。
-- 掩码流程：路径（多边形/圆/贝塞尔，Phase 1 图元复用）CPU 细分 → stencil 写入趟
-  （colorWriteMask=0）→ 后续绘制带 stencil 测试（EQUAL/NOTEQUAL 实现包含/排除）。
-- 嵌套剪裁：stencil 位平面分层（最多 8 层）或与现有矩形 scissor 栈复合（矩形仍走 scissor，
-  非矩形走 stencil，两者求交）。
-- 圆角剪裁：圆角矩形路径写 stencil（不再用 alpha 掩码近似）。
-- 验收：圆角外像素=背景、任意路径内外断言、嵌套层数上限断言、stencil 趟不污染颜色断言；
-  **既有 golden 站点必须全过**（无 stencil 时逐位不变）。
+- **架构实测修正**：2D 默认路径是主 renderPass（BeginFrame 即进入），overlay 只是 3D 后的叠层——
+  stencil 附件（S8_UINT，loadOp=CLEAR）加到**主 pass 与 overlay 两者**（格式一致互相兼容）；
+  RT pass 无 stencil → 独立 rtPipeline 组（首次进 RT 时建）。
+- 管线契约：sPIPELINE_DESC 扩 aStencilTest/Compare/PassOp/Dynamic/Ref/CompareMask/WriteMask/
+  aColorWrite（进缓存键与相等性）；动态态 +3（vkCmdSetStencil*）。管线组：主组 6（stencil 状态
+  提供测试关）+ ovClip 6（EQUAL/KEEP 动态）+ ovMaskWrite（REPLACE、colorWriteMask=0）+ RT 6。
+- **第五张批表 batchStencil**：与四表同步封批，flush 逐批落地 stencil 命令状态；
+  掩码趟立即封批+flush；**flush 游标 vtxOfs2D**（同帧多次 flush 追加上传不覆写——
+  顺带修掉既有 RT 多 flush 覆写隐患）。
+- API：ClipPath2DPush（多边形耳切）/PushCircle/PushRoundRect/Pop/Reset/Active；
+  位平面嵌套 ≤8 层（push 求交：测旧位 EQUAL+写新位 REPLACE；pop 只改测试掩码无需重写）。
+- **实测抓到的三个真 bug（登记）**：①新 _Vulkan TU 未先 include <GN.h> → GN_USING_3D 未定义 →
+  vkContext.inc 布局分歧（ODR），extent 读出 0——_Vulkan 源文件必须先含 GN.h（既有纪律，
+  新文件违反即炸）；②pass 加附件后 clearValueCount 必须给全（stencil CLEAR 值缺失）；
+  ③**Pop/Reset 不封 pending 批 → 反剪裁**（批按封批时状态绘制，DA-1202-02 同类教训第三次应验：
+  任何全局绘制状态变更前必须先封批）。
+- 验收：**draw2dCheck 79/79**（+10：圆/圆角/三角形内外、pop 恢复、嵌套求交、pop 恢复外层、
+  掩码不污染颜色）；**golden 69 站点零回归**；单测 1050/0；ABI +10（6 公开 + 4 弱模板）/ -1（BatchSwitchScissor 收为 GN_VK_INTERNAL 隐藏，内部封批函数可见性收敛，如实登记）。
 
 ### Phase 5 · 图层合成（G5，Q3=实现）
 

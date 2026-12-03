@@ -258,16 +258,30 @@ void GN_VkInit(GLFWwindow *window, int w, int h) {
     ad.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     ad.finalLayout = GN_Vk.swapFinalLayout; // 窗口=PRESENT_SRC；无窗口=TRANSFER_SRC
     VkAttachmentReference ar = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    // P4（2D_LIBRARY_PLAN）：stencil 附件（S8，每帧 CLEAR）——2D 路径剪裁位平面。
+    VkAttachmentDescription adStencil = {};
+    adStencil.format = VK_FORMAT_S8_UINT;
+    adStencil.samples = VK_SAMPLE_COUNT_1_BIT;
+    adStencil.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    adStencil.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    adStencil.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    adStencil.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    adStencil.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    adStencil.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    VkAttachmentReference arStencil = {1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
     VkSubpassDescription sp = {};
     sp.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     sp.colorAttachmentCount = 1;
     sp.pColorAttachments = &ar;
+    sp.pDepthStencilAttachment = &arStencil;
+    VkAttachmentDescription ads[2] = {ad, adStencil};
     VkRenderPassCreateInfo rpi{}; rpi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-    rpi.attachmentCount = 1;
-    rpi.pAttachments = &ad;
+    rpi.attachmentCount = 2;
+    rpi.pAttachments = ads;
     rpi.subpassCount = 1;
     rpi.pSubpasses = &sp;
     VkCheck(vkCreateRenderPass(GN_Vk.device, &rpi, 0, &GN_Vk.renderPass), "vkCreateRenderPass");
+    if(!createClipStencilImage()) fprintf(stderr, "[GN_Vk] WARN: clip stencil 图像创建失败，路径剪裁不可用\n");
 
 // Shaders — 必须从 .spv 文件加载 (make shaders 编译 GLSL→SPIR-V)
 #include "gn2d_vert_spv.h"
@@ -323,7 +337,7 @@ void GN_VkInit(GLFWwindow *window, int w, int h) {
     desc2D.aLayout = GN_Vk.pipelineLayout;
     desc2D.aDepthTest = false;
     desc2D.aDepthWrite = false;
-    desc2D.aDepthStencil = false; // 旧 2D 管线 pDepthStencilState = 空
+    desc2D.aDepthStencil = true; // P4：pass 含 stencil 附件，必须提供深度/模板状态（测试关闭）
     desc2D.aCullBack = true;
     desc2D.aFrontFace = VK_FRONT_FACE_CLOCKWISE;
     desc2D.aBlend = GN3d::eBLEND_NONE;
@@ -374,13 +388,16 @@ void GN_VkInit(GLFWwindow *window, int w, int h) {
         return;
     }
 
+    if(!create2DClipPipelines()) fprintf(stderr, "[GN_Vk] WARN: 2D 剪裁管线组创建失败，路径剪裁不可用\n");
+
     // Framebuffers
     GN_Vk.framebuffers = new VkFramebuffer[GN_Vk.swapchainImageCount];
     for(uint32_t i = 0; i < GN_Vk.swapchainImageCount; i++) {
         VkFramebufferCreateInfo fci{}; fci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
         fci.renderPass = GN_Vk.renderPass;
-        fci.attachmentCount = 1;
-        fci.pAttachments = &GN_Vk.swapchainViews[i];
+        VkImageView fbAtts[2] = {GN_Vk.swapchainViews[i], GN_Vk.clipStencilView};
+        fci.attachmentCount = GN_Vk.clipStencilView ? 2 : 1;
+        fci.pAttachments = fbAtts;
         fci.width = GN_Vk.swapchainExtent.width;
         fci.height = GN_Vk.swapchainExtent.height;
         fci.layers = 1;
@@ -399,13 +416,26 @@ void GN_VkInit(GLFWwindow *window, int w, int h) {
         adOverlay.initialLayout = GN_Vk.swapFinalLayout;
         adOverlay.finalLayout = GN_Vk.swapFinalLayout;
         VkAttachmentReference arOverlay = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+        // P4：overlay 同样带 stencil（CLEAR），与主 pass 附件格式一致 → 管线互相兼容。
+        VkAttachmentDescription adOvStencil = {};
+        adOvStencil.format = VK_FORMAT_S8_UINT;
+        adOvStencil.samples = VK_SAMPLE_COUNT_1_BIT;
+        adOvStencil.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        adOvStencil.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        adOvStencil.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        adOvStencil.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        adOvStencil.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        adOvStencil.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        VkAttachmentReference arOvStencil = {1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
         VkSubpassDescription spOverlay = {};
         spOverlay.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         spOverlay.colorAttachmentCount = 1;
         spOverlay.pColorAttachments = &arOverlay;
+        spOverlay.pDepthStencilAttachment = &arOvStencil;
+        VkAttachmentDescription adsOv[2] = {adOverlay, adOvStencil};
         VkRenderPassCreateInfo rpiOverlay{}; rpiOverlay.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-        rpiOverlay.attachmentCount = 1;
-        rpiOverlay.pAttachments = &adOverlay;
+        rpiOverlay.attachmentCount = 2;
+        rpiOverlay.pAttachments = adsOv;
         rpiOverlay.subpassCount = 1;
         rpiOverlay.pSubpasses = &spOverlay;
         vkCreateRenderPass(GN_Vk.device, &rpiOverlay, 0, &GN_Vk.renderPass2DOverlay);

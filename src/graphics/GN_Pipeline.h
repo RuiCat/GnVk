@@ -93,6 +93,17 @@ struct sPIPELINE_DESC {
     bool aDepthBiasEnable;
     float aDepthBiasConstant;
     float aDepthBiasSlope;
+    // P4（2D_LIBRARY_PLAN）stencil：aStencilTest=true 启用模板测试；compareOp/passOp 固化在管线，
+    // ref/compareMask/writeMask 可动态（aStencilDynamic=true 时走 vkCmdSetStencil*，动态态 +3）。
+    // failOp/depthFailOp 恒 KEEP。aColorWrite=false → colorWriteMask=0（掩码写入趟）。
+    bool aStencilTest;
+    VkCompareOp aStencilCompare;
+    VkStencilOp aStencilPassOp;
+    bool aStencilDynamic;
+    uint32_t aStencilRef;
+    uint32_t aStencilCompareMask;
+    uint32_t aStencilWriteMask;
+    bool aColorWrite;
     bool aCullBack;
     VkFrontFace aFrontFace;
     ePIPELINE_BLEND aBlend;

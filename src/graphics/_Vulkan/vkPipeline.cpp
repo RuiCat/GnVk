@@ -12,7 +12,7 @@ const uint32_t MAX_COLOR_ATTACHMENTS = 8;
 // 自定义因子优先：既有 2D 的 alpha 因子是 ONE/ZERO，必须能精确复刻而不是走 eBLEND_ALPHA 预设。
 void FillBlendAttachment(const sPIPELINE_DESC &desc, VkPipelineColorBlendAttachmentState &out) {
     out = VkPipelineColorBlendAttachmentState();
-    out.colorWriteMask = 0xF;
+    out.colorWriteMask = desc.aColorWrite ? 0xF : 0;
     if (desc.aCustomBlend) {
         out.blendEnable = VK_TRUE;
         out.srcColorBlendFactor = desc.aBlendSrcColor;
@@ -148,10 +148,15 @@ VkPipeline CreateGraphicsPipeline(VkDevice device, const sPIPELINE_DESC &desc,
     viewportState.scissorCount = 1;
     viewportState.pScissors = &desc.aScissor;
 
-    VkDynamicState dynamicStates[2];
+    VkDynamicState dynamicStates[5];
     uint32_t dynamicStateCount = 0;
     if (desc.aDynamicViewport) dynamicStates[dynamicStateCount++] = VK_DYNAMIC_STATE_VIEWPORT;
     if (desc.aDynamicScissor) dynamicStates[dynamicStateCount++] = VK_DYNAMIC_STATE_SCISSOR;
+    if (desc.aStencilDynamic) {
+        dynamicStates[dynamicStateCount++] = VK_DYNAMIC_STATE_STENCIL_REFERENCE;
+        dynamicStates[dynamicStateCount++] = VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK;
+        dynamicStates[dynamicStateCount++] = VK_DYNAMIC_STATE_STENCIL_WRITE_MASK;
+    }
     VkPipelineDynamicStateCreateInfo dynamicState = {};
     dynamicState.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
     dynamicState.dynamicStateCount = dynamicStateCount;
@@ -176,6 +181,16 @@ VkPipeline CreateGraphicsPipeline(VkDevice device, const sPIPELINE_DESC &desc,
     depthStencil.depthTestEnable = desc.aDepthTest ? VK_TRUE : VK_FALSE;
     depthStencil.depthWriteEnable = desc.aDepthWrite ? VK_TRUE : VK_FALSE;
     depthStencil.depthCompareOp = desc.aDepthCompare;
+    // P4 stencil：failOp/depthFailOp 恒 KEEP；动态态下 ref/mask 由命令缓冲设置
+    depthStencil.stencilTestEnable = desc.aStencilTest ? VK_TRUE : VK_FALSE;
+    depthStencil.front.failOp = VK_STENCIL_OP_KEEP;
+    depthStencil.front.passOp = desc.aStencilPassOp;
+    depthStencil.front.depthFailOp = VK_STENCIL_OP_KEEP;
+    depthStencil.front.compareOp = desc.aStencilCompare;
+    depthStencil.front.compareMask = desc.aStencilCompareMask;
+    depthStencil.front.writeMask = desc.aStencilWriteMask;
+    depthStencil.front.reference = desc.aStencilRef;
+    depthStencil.back = depthStencil.front;
 
     VkPipelineColorBlendAttachmentState blendAttachments[MAX_COLOR_ATTACHMENTS];
     const uint32_t attachmentCount = desc.aColorAttachmentCount < MAX_COLOR_ATTACHMENTS

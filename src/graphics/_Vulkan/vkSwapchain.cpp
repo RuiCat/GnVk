@@ -58,8 +58,9 @@ void createOverlayFramebuffers() {
         GN_Vk.framebuffers2DOverlay[i] = VK_NULL_HANDLE;
         VkFramebufferCreateInfo fci{}; fci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
         fci.renderPass = GN_Vk.renderPass2DOverlay;
-        fci.attachmentCount = 1;
-        fci.pAttachments = &GN_Vk.swapchainViews[i];
+        VkImageView ovAtts[2] = {GN_Vk.swapchainViews[i], GN_Vk.clipStencilView};
+        fci.attachmentCount = GN_Vk.clipStencilView ? 2 : 1;
+        fci.pAttachments = ovAtts;
         fci.width = GN_Vk.swapchainExtent.width;
         fci.height = GN_Vk.swapchainExtent.height;
         fci.layers = 1;
@@ -90,7 +91,7 @@ static bool recreate2DPipelines() {
     desc2D.aLayout = GN_Vk.pipelineLayout;
     desc2D.aDepthTest = false;
     desc2D.aDepthWrite = false;
-    desc2D.aDepthStencil = false;
+    desc2D.aDepthStencil = true; // P4：主 pass 含 stencil 附件
     desc2D.aCullBack = true;
     desc2D.aFrontFace = VK_FRONT_FACE_CLOCKWISE;
     desc2D.aBlend = GN3d::eBLEND_NONE;
@@ -125,6 +126,7 @@ static bool recreate2DPipelines() {
     GN_Vk.pipelineBright = pipelineBright;
     GN_Vk.pipelineMultiply = pipelineMultiply;
     GN_Vk.pipelineNull = pipelineNull;
+    if(!create2DClipPipelines()) fprintf(stderr, "[GN_Vk] 警告: resize 后 2D 剪裁管线组重建失败\n");
     return true;
 }
 
@@ -205,13 +207,15 @@ void GN_VkResize(int w, int h) {
     for(uint32_t i = 0; i < GN_Vk.swapchainImageCount; i++) {
         VkFramebufferCreateInfo fci{}; fci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
         fci.renderPass = GN_Vk.renderPass;
-        fci.attachmentCount = 1;
-        fci.pAttachments = &GN_Vk.swapchainViews[i];
+        VkImageView mAtts[2] = {GN_Vk.swapchainViews[i], GN_Vk.clipStencilView};
+        fci.attachmentCount = GN_Vk.clipStencilView ? 2 : 1;
+        fci.pAttachments = mAtts;
         fci.width = GN_Vk.swapchainExtent.width;
         fci.height = GN_Vk.swapchainExtent.height;
         fci.layers = 1;
         vkCreateFramebuffer(GN_Vk.device, &fci, 0, &GN_Vk.framebuffers[i]);
     }
+    createClipStencilImage(); // P4：stencil 随新尺寸重建（上方已 waitIdle）
     createOverlayFramebuffers();
     recreate2DPipelines(); // task-26：2D 叠层固定视口也随新尺寸重建（失败只告警）
 #ifdef GN_USING_3D

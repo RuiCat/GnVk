@@ -20,7 +20,7 @@
 namespace {
 
 int gWidth = 640;
-int gHeight = 880; // P3 渐变行扩展（原 720）
+int gHeight = 1040; // P4 剪裁行扩展（原 880）
 int gFailures = 0;
 int gPass = 0;
 
@@ -250,6 +250,29 @@ void onFrame(int index) {
     q = px(rgba, w, 560, 840);
     report("d2d.sm2d.stateColor", q[0] > 228 && q[1] < 145, "状态机切到 run 态画红");
 
+    // ── P4 stencil 剪裁（行13 y890..950）──
+    q = px(rgba, w, 60, 920);
+    report("d2d.clip.circleIn", sum3(q) > 400, "圆剪裁内有色");
+    q = px(rgba, w, 25, 885);
+    report("d2d.clip.circleOut", sum3(q) < 60, "圆外角背景（掩码不污染颜色）");
+    q = px(rgba, w, 160, 900);
+    report("d2d.clip.popRestore", sum3(q) > 400, "pop 后无剪裁泄漏");
+    q = px(rgba, w, 240, 910);
+    report("d2d.clip.roundIn", sum3(q) > 400, "圆角矩形内有色");
+    q = px(rgba, w, 202, 882);
+    report("d2d.clip.roundCorner", sum3(q) < 60, "尖角位置被裁");
+    q = px(rgba, w, 360, 900);
+    report("d2d.clip.polyIn", sum3(q) > 400, "三角形剪裁内有色");
+    q = px(rgba, w, 325, 935);
+    report("d2d.clip.polyOut", sum3(q) < 60, "三角形外被裁");
+    // ── 行14 y960..1030：嵌套求交 + pop 恢复外层 ──
+    q = px(rgba, w, 495, 990);
+    report("d2d.clip.nestIn", sum3(q) > 400, "两圆交集内有色");
+    q = px(rgba, w, 455, 990);
+    report("d2d.clip.nestOutA", sum3(q) < 60, "仅 A 圆区被 B 层裁掉");
+    q = px(rgba, w, 465, 1015);
+    report("d2d.clip.popOuter", q[0] > 200 && q[2] > 200 && q[1] < 145, "pop 恢复 A 层后 A-only 区有色（洋红）");
+
     GN_GrabFrameFree(rgba);
 }
 
@@ -428,6 +451,28 @@ GN_CALL void AppDisplay2D(uint nTime) {
         unsigned int c = (gSm.CurrentState() == gSmRunId) ? 0xFFE03030u : 0xFF30E030u;
         GNg::ImageDraw(0, 540, 820, 40, 40, c, 0, 1);
     }
+
+    // 行13：P4 stencil 剪裁（每段 push→画→pop，验证恢复）
+    GNg::ClipPath2DPushCircle(60, 920, 25);
+    GNg::ImageDraw(0, 20, 880, 80, 80, 0xFF30E060u, 0, 1);
+    GNg::ClipPath2DPop();
+    GNg::ImageDraw(0, 140, 880, 40, 40, 0xFFE03030u, 0, 1); // pop 后应可见
+    GNg::ClipPath2DPushRoundRect(200, 880, 80, 60, 15);
+    GNg::ImageDraw(0, 195, 875, 90, 70, 0xFFE08030u, 0, 1);
+    GNg::ClipPath2DPop();
+    {
+        GNg::sVEC2 tri[3] = {GNg::sVEC2(320, 880), GNg::sVEC2(400, 880), GNg::sVEC2(360, 940)};
+        GNg::ClipPath2DPush(tri, 3);
+        GNg::ImageDraw(0, 315, 875, 90, 70, 0xFF30E0E0u, 0, 1);
+        GNg::ClipPath2DPop();
+    }
+    // 行14：嵌套求交（A∩B）→ pop 恢复 A → 重画验证
+    GNg::ClipPath2DPushCircle(480, 990, 30);
+    GNg::ClipPath2DPushCircle(510, 990, 30);
+    GNg::ImageDraw(0, 440, 950, 120, 80, 0xFFE0E030u, 0, 1);
+    GNg::ClipPath2DPop(); // 剩 A 层
+    GNg::ImageDraw(0, 440, 1000, 60, 30, 0xFFE030E0u, 0, 1); // A-only 区 (465,1015) 应可见
+    GNg::ClipPath2DPop();
 } // AppDisplay2D
 
 } // extern "C"

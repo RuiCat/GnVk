@@ -62,6 +62,10 @@ void BeginRTRenderPass() {
                              0, 0, 0, 0, 0, 1, &b);
     }
     if(!GN_Vk.rtRenderPass) GN_Vk.rtRenderPass = CreateRTRenderPass();
+    // P4：RT pass 无 stencil 附件 → 独立管线组（首次进入 RT 时建）
+    if(!GN_Vk.rtPipeline[1]) {
+        if(!create2DRtPipelines()) fprintf(stderr, "[GN_Vk] WARN: RT 2D 管线组创建失败\n");
+    }
     if(GN_Vk.rtFramebuffer) vkDestroyFramebuffer(GN_Vk.device, GN_Vk.rtFramebuffer, 0);
     {
         VkFramebufferCreateInfo fci{}; fci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;

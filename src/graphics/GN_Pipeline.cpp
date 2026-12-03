@@ -141,6 +141,10 @@ bool SameGraphicsState(const sPIPELINE_DESC &a, const sPIPELINE_DESC &b) {
     if (a.aRenderPass != b.aRenderPass || a.aSubpass != b.aSubpass) return false;
     if (a.aDepthTest != b.aDepthTest || a.aDepthWrite != b.aDepthWrite) return false;
     if (a.aDepthCompare != b.aDepthCompare || a.aDepthStencil != b.aDepthStencil) return false;
+    if (a.aStencilTest != b.aStencilTest || a.aStencilCompare != b.aStencilCompare ||
+        a.aStencilPassOp != b.aStencilPassOp || a.aStencilDynamic != b.aStencilDynamic ||
+        a.aStencilRef != b.aStencilRef || a.aStencilCompareMask != b.aStencilCompareMask ||
+        a.aStencilWriteMask != b.aStencilWriteMask || a.aColorWrite != b.aColorWrite) return false;
     if (a.aDepthBiasEnable != b.aDepthBiasEnable) return false;
     if (!SameFloat(a.aDepthBiasConstant, b.aDepthBiasConstant)) return false;
     if (!SameFloat(a.aDepthBiasSlope, b.aDepthBiasSlope)) return false;
@@ -193,6 +197,9 @@ sPIPELINE_DESC::sPIPELINE_DESC()
       aDepthTest(true), aDepthWrite(true), aDepthCompare(VK_COMPARE_OP_LESS),
       aDepthStencil(true),
       aDepthBiasEnable(false), aDepthBiasConstant(0.0f), aDepthBiasSlope(0.0f),
+      aStencilTest(false), aStencilCompare(VK_COMPARE_OP_EQUAL), aStencilPassOp(VK_STENCIL_OP_KEEP),
+      aStencilDynamic(false), aStencilRef(0), aStencilCompareMask(0xff), aStencilWriteMask(0xff),
+      aColorWrite(true),
       aCullBack(true), aFrontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE), aBlend(eBLEND_NONE),
       aTopology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST), aSamples(VK_SAMPLE_COUNT_1_BIT),
       aColorAttachmentCount(1),
@@ -341,6 +348,14 @@ uint64_t ComputePipelineKey(const sPIPELINE_DESC &desc) {
     MixU64(hash, static_cast<uint64_t>(desc.aDepthWrite));
     MixU64(hash, static_cast<uint64_t>(desc.aDepthCompare));
     MixU64(hash, static_cast<uint64_t>(desc.aDepthStencil));
+    MixU64(hash, static_cast<uint64_t>(desc.aStencilTest));
+    MixU64(hash, static_cast<uint64_t>(desc.aStencilCompare));
+    MixU64(hash, static_cast<uint64_t>(desc.aStencilPassOp));
+    MixU64(hash, static_cast<uint64_t>(desc.aStencilDynamic));
+    MixU64(hash, desc.aStencilRef);
+    MixU64(hash, desc.aStencilCompareMask);
+    MixU64(hash, desc.aStencilWriteMask);
+    MixU64(hash, static_cast<uint64_t>(desc.aColorWrite));
     MixU64(hash, static_cast<uint64_t>(desc.aDepthBiasEnable));
     MixFloat(hash, desc.aDepthBiasConstant);
     MixFloat(hash, desc.aDepthBiasSlope);

@@ -115,5 +115,16 @@ void Draw2DLinearGradient(float x, float y, float w, float h, const sGRAD_STOP *
 // CLAMP _WRAP 时边缘拉伸而非平铺——如实登记，不静默改采样器）
 void Draw2DTile(sIMAGE *img, int x, int y, int w, int h, float uTiles, float vTiles, unsigned short blend = 1);
 
+// ── P4 stencil 路径剪裁（Q2=stencil；位平面嵌套 ≤8 层；实现在 _Vulkan/vkClip2d.cpp）──
+// push 第 k 层 = 与前 k-1 层求交（测试旧位 EQUAL + 写新位 REPLACE）；pop 只改测试掩码无需重写。
+// 只在屏幕 2D pass 内有效（RT 趟无 stencil 附件，返回 false）；矩形剪裁仍走 ScissorRectSetup，
+// 两者可复合（求交）。掩码写入趟 colorWriteMask=0，不污染颜色。
+bool ClipPath2DPush(const sVEC2 *pts, int count);            // 多边形（耳切，支持凹）
+bool ClipPath2DPushCircle(float cx, float cy, float r);      // 圆
+bool ClipPath2DPushRoundRect(float x, float y, float w, float h, float r); // 圆角矩形
+void ClipPath2DPop();      // 弹出一层
+void ClipPath2DReset();    // 清空全部层（帧首/pass 首自动调用）
+bool ClipPath2DActive();
+
 }; // namespace GNg
 #endif // _GN_2DDRAW_H_

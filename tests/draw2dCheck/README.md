@@ -9,7 +9,7 @@
 离屏目标是 sRGB 格式（format=50）：传入颜色按线性解释、写入时 sRGB 编码
 （0xE0→241、0x30→120、0x80→188）。断言阈值按 sRGB 传递函数校准。
 
-## 站点表（69 = 22 golden + 21 图元 + 12 变换 + 11 渐变填充 + 3 动画）
+## 站点表（79 = 22 golden + 21 图元 + 12 变换 + 11 渐变填充 + 3 动画 + 10 剪裁）
 
 | 站点 | 锁的行为 |
 |---|---|
@@ -47,12 +47,18 @@
 | d2d.tile.cells / period | REPEAT 平铺棋盘格交替 + 16px 周期接缝一致 |
 | d2d.pathAnim.pos / notThere | 路径动画 3 帧×16ms → t=0.48 位置有色、终点尚无标记 |
 | d2d.sm2d.stateColor | 状态机参数转换 idle→run 后绘制决策切红 |
+| d2d.clip.circleIn / circleOut | 圆剪裁内有色、外角背景（掩码趟不污染颜色） |
+| d2d.clip.popRestore | pop 后无剪裁泄漏 |
+| d2d.clip.roundIn / roundCorner | 圆角矩形内有色、尖角位置被裁 |
+| d2d.clip.polyIn / polyOut | 三角形剪裁内外 |
+| d2d.clip.nestIn / nestOutA | 两圆位平面嵌套求交：交集有色、A-only 被 B 层裁掉 |
+| d2d.clip.popOuter | pop 恢复外层后 A-only 区有色 |
 
 ## 已知约定
 
 - 字体先行 warmup（历史兼容，与 uiCheck 同口径）：首笔 OutText 初始化字体图集/默认纹理。
 - 混合模式 15 种只实现 6 种（其余 fallback NORMAL）——新实现一种必须来这里加 A/B 站点（库 P7）。
-- 图元画布 640×880（P3 扩展）；平铺用裸 RGBA 走 CreateEmptyToData+DataFill（ImageLoadFromMem 要 PNG），
+- 图元画布 640×1040（P4 扩展）；stencil 剪裁位平面 ≤8 层，Pop/Reset 先封 pending 批（反剪裁教训）；平铺用裸 RGBA 走 CreateEmptyToData+DataFill（ImageLoadFromMem 要 PNG），
   wrap 字段创建前设 REPEAT；变换用既有 sMAT33（行向量口径，M33Get*/MultM33T 构造复合），
   线宽为屏幕像素不随矩阵缩放；图元实现在 L2 graphics/GN_2Dprims.cpp（CPU 细分→退化 quad 进批，
   零批处理/着色器改动）；耳切对数值退化输入有 guard 兜底（放弃剩余部分，不静默画错）。

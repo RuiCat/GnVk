@@ -72,23 +72,14 @@ static void imageDrawImpl(sIMAGE *img, int x, int y, int w, int h, unsigned int 
     if(ds == VK_NULL_HANDLE) return;
     BatchSwitch(ds);
     vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &ds, 0, 0);
-    // Select blend pipeline per draw call
-    // B7-5：混排管线缓存已迁 GN_Vk.s2DRes.lastBlendMode（初值 1=eBLEND_NORMAL）。
-    if(blendmode != GN_Vk.lastBlendMode) {
-        VkPipeline pipe = GN_Vk.pipeline; // default: eBLEND_NORMAL (1)
-        switch(blendmode) {
-            case 0: pipe = GN_Vk.pipelineNull; break; // NULL: no blend
-            case 2: pipe = GN_Vk.pipelineBright; break; // BRIGHT: additive
-            case 11:
-                pipe = GN_Vk.pipelineMultiply;
-                break; // MODULATE: multiply
-            case 14: pipe = GN_Vk.pipelineDstAlphaMask; break; // DST_ALPHA_MASK: src×dstA（DA-1130-07）
-            case 5: pipe = GN_Vk.pipelineBlackMask; break; // BLACK_MASK: dst×(1-srcA)（DA-1130-07）
-            // 其余 Photoshop 类模式（3/4/6/7/8/9/10/12/13）需原始公式/着色器数学，暂 fallback NORMAL。
-            default: pipe = GN_Vk.pipeline; break;
+    // P4：管线选择收口 Select2DPipeline（RT/主/overlay × clip 态 × 混合）；
+    // 以管线身份为封批触发（同混合不同 clip 态也会换管线 → 正确封批）。
+    {
+        VkPipeline pipe = Select2DPipeline(blendmode);
+        if(pipe != GN_Vk.lastPipeline && pipe != VK_NULL_HANDLE) {
+            BatchSwitchPipeline(pipe); // DA-1130-05：管线切换产生批边界 + 更新 lastPipeline
+            vkCmdBindPipeline(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
         }
-        BatchSwitchPipeline(pipe); // DA-1130-05：管线切换产生批边界 + 更新 lastPipeline
-        vkCmdBindPipeline(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
         GN_Vk.lastBlendMode = blendmode;
     }
     float u0 = (u1 == 0 && v1 == 0 && u2 == 0 && v2 == 0) ? 0.0f : u1, v0 = (u1 == 0 && v1 == 0 && u2 == 0 && v2 == 0) ? 0.0f : v1;
@@ -201,6 +192,14 @@ static void imageDraw4PImpl(sIMAGE *img, int x, int y, int w, int h,
     BatchSwitch(ds);
     vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &ds, 0, 0);
 
+    {
+        VkPipeline pipe = Select2DPipeline(blend);
+        if(pipe != GN_Vk.lastPipeline && pipe != VK_NULL_HANDLE) {
+            BatchSwitchPipeline(pipe);
+            vkCmdBindPipeline(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+        }
+        GN_Vk.lastBlendMode = blend;
+    }
     auto fc = [](unsigned int c) -> float { return ((c >> 24) & 0xff) / 255.0f; };
     auto fr = [](unsigned int c) -> float { return ((c >> 16) & 0xff) / 255.0f; };
     auto fg = [](unsigned int c) -> float { return ((c >> 8) & 0xff) / 255.0f; };
@@ -254,6 +253,14 @@ static void imageDraw4PVtImpl(sIMAGE *img, float *vt, unsigned int color, unsign
     BatchSwitch(ds);
     vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &ds, 0, 0);
 
+    {
+        VkPipeline pipe = Select2DPipeline(blend);
+        if(pipe != GN_Vk.lastPipeline && pipe != VK_NULL_HANDLE) {
+            BatchSwitchPipeline(pipe);
+            vkCmdBindPipeline(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+        }
+        GN_Vk.lastBlendMode = blend;
+    }
     float r = ((color >> 16) & 0xff) / 255.0f, g = ((color >> 8) & 0xff) / 255.0f, b = (color & 0xff) / 255.0f, a = ((color >> 24) & 0xff) / 255.0f;
     float px[4] = {vt[0], vt[2], vt[4], vt[6]}, py[4] = {vt[1], vt[3], vt[5], vt[7]};
     if(xf) {
@@ -290,6 +297,14 @@ static void imageDraw4PColorImpl(sIMAGE *img, float *vt, unsigned int c0, unsign
     if(ds == VK_NULL_HANDLE) return;
     BatchSwitch(ds);
     vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &ds, 0, 0);
+    {
+        VkPipeline pipe = Select2DPipeline(blend);
+        if(pipe != GN_Vk.lastPipeline && pipe != VK_NULL_HANDLE) {
+            BatchSwitchPipeline(pipe);
+            vkCmdBindPipeline(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+        }
+        GN_Vk.lastBlendMode = blend;
+    }
     auto fc = [](unsigned int c) -> float { return ((c >> 24) & 0xff) / 255.0f; };
     auto fr = [](unsigned int c) -> float { return ((c >> 16) & 0xff) / 255.0f; };
     auto fg = [](unsigned int c) -> float { return ((c >> 8) & 0xff) / 255.0f; };
