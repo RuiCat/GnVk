@@ -5,22 +5,8 @@
 // 包含点在 GN_VkApi.h 的全局作用域段（本片段在 namespace GNg 内被包含，
 // 不能在这里 include 自带 namespace/vulkan.h 的独立头）。
 
-// 补充绘制函数
-void ImageDraw4P(sIMAGE *img, int x, int y, int w, int h,
-                 unsigned int color0, unsigned int color1,
-                 unsigned int color2, unsigned int color3,
-                 unsigned short blend = 0);
-void ImageDraw4P(sIMAGE *img, float *vt, unsigned int color, unsigned short texID,
-                 unsigned short blend, float u1, float v1, float u2, float v2);
-void ImageDrawEx(sIMAGE *img, int x, int y, int w, int h,
-                 unsigned int color, unsigned short blend,
-                 float angle = 0, float cx = 0.5f, float cy = 0.5f);
-void ImageDrawDitherBlur(sIMAGE *img, int x, int y, int w, int h,
-                         unsigned int color, unsigned short tid,
-                         unsigned short blend, int blur, float dither);
-void Draw2DLine(sIMAGE *img, float x1, float y1, float x2, float y2,
-                float width, float center);
-void TextDraw(void *textArt, const char *text, int x, int y, int w, int h);
+// 补充绘制函数声明已上提 graphics/GN_2Ddraw.h（2D库 P1：L2 细分层需要 ImageDraw4P/Draw2DLine，
+// 与 B0a ③扩展同模式；包含点在 GN_VkApi.h 全局作用域段）。
 
 // ── 前向声明 ──────────────────────────────────────────────
 struct sIMAGE;

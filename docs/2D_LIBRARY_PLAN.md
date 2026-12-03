@@ -52,14 +52,20 @@
 
 ## 2. 阶段划分（每阶段独立提交、可回滚）
 
-### Phase 1 · 图元补全（G1）
+### Phase 1 · 图元补全（G1）✅ 已落地（2026-12-03）
 
-- 路线：**CPU 细分 → 既有三角形批**。批已是三角形对（6 顶点/quad），任意三角形走
-  「退化 quad」（第 4 顶点重复）即可零批处理改动；圆/弧/环按角度自适应细分，
-  多边形凸扇形/凹耳切，贝塞尔 2/3 阶自适应细分，圆角矩形 = 4 角弧 + 边 quad。
-- API 形态（新增，不动旧签名）：`Draw2DPoint/Draw2DCircle/Draw2DArc/Draw2DRing/
-  Draw2DPolygon/Draw2DBezier/Draw2DRoundRect`，声明进 `GN_2Ddraw.h`（L2），实现进 vkDraw2d 族（L3）。
-- 验收：每图元 ≥2 像素站点（形状覆盖 + 边缘抗锯齿口径如实登记：无 MSAA 时硬边）。
+- 8 个新 API：`Draw2DPoint/Draw2DCircle/Draw2DRing/Draw2DArc/Draw2DPolygon/
+  Draw2DRoundRect/Draw2DBezier/Draw2DBezierQuad`，声明进 `GN_2Ddraw.h`（L2）。
+- **实现落 L2**（`graphics/GN_2Dprims.cpp`，比原计划「实现进 L3」更优）：细分是纯 CPU、
+  只调公共 2D API（ImageDraw4P 浮点重载退化 quad / ImageDraw / Draw2DLine 带色重载），
+  零 GN_Vk 直引——与画布同纪律，后端无关。
+- 顺带把 ImageDraw4P×2/ImageDrawEx/ImageDrawDitherBlur/Draw2DLine(浮点)/TextDraw 声明
+  自 vkImageTypes.inc（L3）上提 GN_2Ddraw.h（B0a ③扩展同模式，move-only）。
+- 技术口径：圆/弧/环自适应段数（周长 ~4px/段，钳制 [8,128]，弧按扫掠折减）；
+  多边形耳切支持凹（O(n²)，数值退化 guard 兜底不静默画错）；贝塞尔 de Casteljau
+  自适应细分（弦距 <0.5px 直段化，深度上限 12）；二次升三次复用同一细分。
+- 验收：**draw2dCheck 43/43**（22 golden 零回归 + 21 图元站点一次全过）；
+  ABI 恰好新增 8 符号、零移除；无 MSAA 硬边口径如实登记。
 
 ### Phase 2 · 变换（G2，Q5=传值）
 

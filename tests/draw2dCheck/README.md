@@ -9,7 +9,7 @@
 离屏目标是 sRGB 格式（format=50）：传入颜色按线性解释、写入时 sRGB 编码
 （0xE0→241、0x30→120、0x80→188）。断言阈值按 sRGB 传递函数校准。
 
-## 站点表（22）
+## 站点表（43 = 22 golden + 21 图元）
 
 | 站点 | 锁的行为 |
 |---|---|
@@ -24,8 +24,19 @@
 | d2d.scissor.noLeak | 撤剪裁后绘制不被泄漏吞掉（DA-1130-13 同族） |
 | d2d.blend.null / normal / bright / multiply / blackmask / dstAlphaMask | 6 种已实现混合的编码后像素值 |
 | d2d.text.pixels | 字库文本路径出像素 |
+| d2d.point.on / off | 点图元中心有色、点外背景 |
+| d2d.circle.center / edge / out | 圆扇形细分：圆心/r-2 有色、r+3 背景 |
+| d2d.arc.on / hollow | 弧带中点有色、弧心空（非饼） |
+| d2d.ring.on / hollow / out | 环带中径有色、环心空、环外背景 |
+| d2d.poly.convex / convexOut | 凸多边形内外 |
+| d2d.poly.concave / notch | 凹 L 形耳切：左腿内部有色、缺口背景 |
+| d2d.bezier.on / off | 三次贝塞尔 t=0.5 点（(p0+3p1+3p2+p3)/8）有色、曲线下背景 |
+| d2d.roundrect.center / cornerCut / edge | 圆角矩形中心/顶边有色、尖角位置被切 |
+| d2d.bezierQuad.on / off | 二次贝塞尔 t=0.5 点有色、曲线下背景 |
 
 ## 已知约定
 
 - 字体先行 warmup（历史兼容，与 uiCheck 同口径）：首笔 OutText 初始化字体图集/默认纹理。
 - 混合模式 15 种只实现 6 种（其余 fallback NORMAL）——新实现一种必须来这里加 A/B 站点（库 P7）。
+- 图元画布 640×560（P1 扩展）；图元实现在 L2 graphics/GN_2Dprims.cpp（CPU 细分→退化 quad 进批，
+  零批处理/着色器改动）；耳切对数值退化输入有 guard 兜底（放弃剩余部分，不静默画错）。

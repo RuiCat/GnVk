@@ -2,6 +2,19 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — 2D 库 P1 落地：8 个图元 API（draw2dCheck 43/43，golden 零回归）
+
+- 新增 Draw2DPoint/Circle/Ring/Arc/Polygon/RoundRect/Bezier/BezierQuad（GN 风格命名，
+  角度=度与 ImageDrawRot 同口径）；声明进 GN_2Ddraw.h（L2），**实现落 L2 graphics/GN_2Dprims.cpp**
+  （纯 CPU 细分只调公共 2D API，零 GN_Vk——比原计划 L3 实现更优，与画布同纪律）。
+- 技术口径：任意三角形=退化 quad 经 ImageDraw4P 浮点重载进批（零批处理/着色器改动）；
+  圆/弧/环自适应段数；凹多边形耳切（数值退化 guard 兜底）；贝塞尔 de Casteljau 自适应细分
+  （弦距<0.5px，深度上限 12），二次升三次复用。
+- 顺带：ImageDraw4P×2/ImageDrawEx/DitherBlur/Draw2DLine(浮点)/TextDraw 声明自 L3 片段上提
+  GN_2Ddraw.h（B0a 同模式 move-only）。
+- 验收：draw2dCheck 22→43 站点一次全过（golden 零回归）；ABI 恰好 +8 符号零移除；
+  回滚点 snap-20261203-131251。
+
 ## 2026-12-03 — 2D 库 P0 落地：draw2dCheck golden 验收基建（22 站点全过）
 
 - 新建 tests/draw2dCheck（lavapipe 离屏 + GN_GrabFrame 回读，不驱动 UI）：纯色/纹理/

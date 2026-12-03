@@ -18,7 +18,7 @@
 namespace {
 
 int gWidth = 640;
-int gHeight = 400;
+int gHeight = 560; // P1 图元行扩展（原 400）
 int gFailures = 0;
 int gPass = 0;
 
@@ -119,6 +119,54 @@ void onFrame(int index) {
     std::snprintf(buf, sizeof(buf), "文本区亮像素=%ld", lit);
     report("d2d.text.pixels", lit > 20, buf);
 
+    // ── P1 图元（行6 y340..400）──
+    q = px(rgba, w, 30, 360);
+    report("d2d.point.on", sum3(q) > 400, "点中心有色");
+    q = px(rgba, w, 30, 350);
+    report("d2d.point.off", sum3(q) < 60, "点外为背景");
+    q = px(rgba, w, 90, 370);
+    report("d2d.circle.center", sum3(q) > 400, "圆心有色");
+    q = px(rgba, w, 113, 370);
+    report("d2d.circle.edge", sum3(q) > 400, "r-2 处有色");
+    q = px(rgba, w, 118, 370);
+    report("d2d.circle.out", sum3(q) < 60, "r+3 处背景");
+    q = px(rgba, w, 170, 395);
+    report("d2d.arc.on", sum3(q) > 400, "90° 弧带中点有色");
+    q = px(rgba, w, 170, 370);
+    report("d2d.arc.hollow", sum3(q) < 60, "弧心空（非饼）");
+    q = px(rgba, w, 267, 370);
+    report("d2d.ring.on", sum3(q) > 400, "环带中径有色");
+    q = px(rgba, w, 250, 370);
+    report("d2d.ring.hollow", sum3(q) < 60, "环心空");
+    q = px(rgba, w, 275, 370);
+    report("d2d.ring.out", sum3(q) < 60, "环外背景");
+
+    // ── 行7 y410..470：多边形/贝塞尔 ──
+    q = px(rgba, w, 70, 427);
+    report("d2d.poly.convex", sum3(q) > 400, "凸三角形内部有色");
+    q = px(rgba, w, 35, 455);
+    report("d2d.poly.convexOut", sum3(q) < 60, "三角形外背景");
+    q = px(rgba, w, 150, 445);
+    report("d2d.poly.concave", sum3(q) > 400, "凹 L 形左腿内部有色（耳切）");
+    q = px(rgba, w, 200, 450);
+    report("d2d.poly.notch", sum3(q) < 60, "凹缺口处背景（耳切正确性）");
+    q = px(rgba, w, 300, 422);
+    report("d2d.bezier.on", sum3(q) > 400, "三次贝塞尔 t=0.5 点有色");
+    q = px(rgba, w, 300, 450);
+    report("d2d.bezier.off", sum3(q) < 60, "曲线下方背景");
+
+    // ── 行8 y480..545：圆角矩形/二次贝塞尔 ──
+    q = px(rgba, w, 80, 505);
+    report("d2d.roundrect.center", sum3(q) > 400, "圆角矩形中心有色");
+    q = px(rgba, w, 32, 482);
+    report("d2d.roundrect.cornerCut", sum3(q) < 60, "尖角位置被切掉");
+    q = px(rgba, w, 80, 481);
+    report("d2d.roundrect.edge", sum3(q) > 400, "顶边中点有色");
+    q = px(rgba, w, 200, 505);
+    report("d2d.bezierQuad.on", sum3(q) > 400, "二次贝塞尔 t=0.5 点有色");
+    q = px(rgba, w, 200, 530);
+    report("d2d.bezierQuad.off", sum3(q) < 60, "曲线下方背景");
+
     GN_GrabFrameFree(rgba);
 }
 
@@ -183,6 +231,26 @@ GN_CALL void AppDisplay2D(uint nTime) {
 
     // 行5：文本
     GN::RunRec.aFont.OutText("2D golden", 0, 20, 280, 120, 30, 0xFFFFFFFFu);
+
+    // 行6：点 / 圆 / 弧 / 环（P1 图元）
+    GNg::Draw2DPoint(30, 360, 8, 0xFFE06030u);
+    GNg::Draw2DCircle(90, 370, 25, 0xFF30E060u);
+    GNg::Draw2DArc(170, 370, 25, 0, 180, 8, 0xFF6030E0u);
+    GNg::Draw2DRing(250, 370, 12, 22, 0xFFE0E030u);
+
+    // 行7：凸/凹多边形 + 三次贝塞尔
+    GNg::sVEC2 tri3[3] = {GNg::sVEC2(30, 410), GNg::sVEC2(110, 410), GNg::sVEC2(70, 460)};
+    GNg::Draw2DPolygon(tri3, 3, 0xFF30E0E0u);
+    GNg::sVEC2 concave[6] = {GNg::sVEC2(140, 410), GNg::sVEC2(220, 410), GNg::sVEC2(220, 430),
+                             GNg::sVEC2(160, 430), GNg::sVEC2(160, 460), GNg::sVEC2(140, 460)};
+    GNg::Draw2DPolygon(concave, 6, 0xFFE030E0u);
+    GNg::Draw2DBezier(GNg::sVEC2(260, 460), GNg::sVEC2(280, 410), GNg::sVEC2(320, 410),
+                      GNg::sVEC2(340, 460), 6, 0xFF60E030u);
+
+    // 行8：圆角矩形 + 二次贝塞尔
+    GNg::Draw2DRoundRect(30, 480, 100, 50, 12, 0xFFE08030u);
+    GNg::Draw2DBezierQuad(GNg::sVEC2(160, 530), GNg::sVEC2(200, 480), GNg::sVEC2(240, 530),
+                          6, 0xFF3080E0u);
 }
 
 } // extern "C"

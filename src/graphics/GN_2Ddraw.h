@@ -8,6 +8,7 @@
 
 #include "GN_ImageTypes.h" // sIMAGE / P<> / VkSamplerAddressMode
 #include "GN_DrawArea.h"   // sDRAW_RANGE
+#include "GN_2Dmath.h"     // sVEC2（图元 API 参数）
 
 namespace GNg {
 
@@ -56,6 +57,34 @@ bool ImageLoadFromMem(const void *data, int len, sIMAGE *out,
                       VkSamplerAddressMode wrapV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
 void ImageSaveToFile(const char *fn, sIMAGE *img);
 bool ImageToData(sIMAGE *img, void *out, int fmt);
+
+// 补充绘制函数
+void ImageDraw4P(sIMAGE *img, int x, int y, int w, int h,
+                 unsigned int color0, unsigned int color1,
+                 unsigned int color2, unsigned int color3,
+                 unsigned short blend = 0);
+void ImageDraw4P(sIMAGE *img, float *vt, unsigned int color, unsigned short texID,
+                 unsigned short blend, float u1, float v1, float u2, float v2);
+void ImageDrawEx(sIMAGE *img, int x, int y, int w, int h,
+                 unsigned int color, unsigned short blend,
+                 float angle = 0, float cx = 0.5f, float cy = 0.5f);
+void ImageDrawDitherBlur(sIMAGE *img, int x, int y, int w, int h,
+                         unsigned int color, unsigned short tid,
+                         unsigned short blend, int blur, float dither);
+void Draw2DLine(sIMAGE *img, float x1, float y1, float x2, float y2,
+                float width, float center);
+void TextDraw(void *textArt, const char *text, int x, int y, int w, int h);
+
+// ── 图元补全（2D_LIBRARY_PLAN P1）：CPU 细分 → 既有三角形批，实现在 graphics/GN_2Dprims.cpp ──
+// 角度单位=度（与 ImageDrawRot 同口径），0°=+x 轴，屏幕 y 向下。blend 取 eBLEND_MODE。
+void Draw2DPoint(float x, float y, float size, unsigned int color, unsigned short blend = 1);
+void Draw2DCircle(float cx, float cy, float radius, unsigned int color, unsigned short blend = 1, int segments = 0);
+void Draw2DRing(float cx, float cy, float innerR, float outerR, unsigned int color, unsigned short blend = 1, int segments = 0);
+void Draw2DArc(float cx, float cy, float radius, float startDeg, float endDeg, float width, unsigned int color, unsigned short blend = 1, int segments = 0);
+void Draw2DPolygon(const sVEC2 *pts, int count, unsigned int color, unsigned short blend = 1); // 耳切，支持凹（简单多边形无孔洞）
+void Draw2DRoundRect(float x, float y, float w, float h, float radius, unsigned int color, unsigned short blend = 1);
+void Draw2DBezier(const sVEC2 &p0, const sVEC2 &p1, const sVEC2 &p2, const sVEC2 &p3, float width, unsigned int color, unsigned short blend = 1); // 三次，描边
+void Draw2DBezierQuad(const sVEC2 &p0, const sVEC2 &p1, const sVEC2 &p2, float width, unsigned int color, unsigned short blend = 1); // 二次，描边
 
 }; // namespace GNg
 #endif // _GN_2DDRAW_H_

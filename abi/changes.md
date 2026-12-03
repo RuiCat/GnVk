@@ -6,6 +6,7 @@
 
 | 日期 | 批次 | 变更 | 原因 | 消费者同步 |
 |---|---|---|---|---|
+| 2026-12-03 | 2D 库 P1（图元补全） | **新增导出 8**：`GNg::Draw2DPoint/Draw2DCircle/Draw2DRing/Draw2DArc/Draw2DPolygon/Draw2DRoundRect/Draw2DBezier/Draw2DBezierQuad`（T）；**移除 0**，其余强/弱符号零变化（ImageDraw4P 等声明自 vkImageTypes.inc 上提 GN_2Ddraw.h 为 move-only） | 2D_LIBRARY_PLAN P1：CPU 细分→退化 quad 进既有批，零批处理/着色器改动；实现在 L2 graphics/GN_2Dprims.cpp | 仓内调用方零改动（纯新增）；draw2dCheck 43/43（22 golden 零回归） |
 | 2026-12-03 | B0a 扩展（UI 链外 18 头自含收清零） | **强/弱符号零变化**：`nm -D` 对基线逐符号 diff=0（4431 符号）。纯补 include/前向声明/拆伞头 hack，实现与定义位置未动 | 全仓头自包含 181/181（失败 18→0）；headers.sh --strict 进 lint-strict，headers-baseline.txt 清空；5 条既有接缝登记 layers 白名单 | 仓内调用方零改动；make ci 全绿（单测 1024/0、gpuCheck 172/0、uiCheck 15/0、smoke 14/0） |
 | 2026-12-03 | B0a（上游头自含：typedef 下沉 + 类型族上提） | **强/弱符号零变化**：`nm -D` 对拆分前基线逐符号 diff=0（4431 符号）。纯头文件重组：typedef/类型定义/声明搬家 + 补 include，实现与定义位置未动；GN_Init.h 六个默认值 extern 移出 _GN_H_ 守卫仅改变可见性（符号本已导出） | UI_REFACTOR_PLAN B0a：UI 头 12/12 自含；新建 graphics/GN_DrawArea.h、GN_ImageTypes.h、GN_2Ddraw.h；全仓头自包含失败 66→18（headers-baseline.txt 重生成） | 仓内调用方零改动；make ci 全绿（单测 1024/0、gpuCheck 172/0、uiCheck 15/0、smoke 14/0） |
 | 2026-12-03 | UI 分层 B3（三层 .a 分层编译） | **强/弱符号零变化**：拆分前后 `nm -D --defined-only` 逐符号 diff=0（4431 符号；对 4217 旧基线的差额仍是 11-29 后累积，见 12-02 行注）。纯构建组织变更：UI 三层改 STATIC + whole-archive，源文件与编译 flags 未动 | UI_REFACTOR_PLAN B3：U0 base / U1 widgets / U2 composite 各编 .a 再链进 GN_mini（照 VK_LAYER_SPLIT 模式）；editor/ 留 GN_mini 源集待 S4 | 仓内调用方零改动；make ci 全绿（单测 1024/0、gpuCheck 172/0、uiCheck 15/0） |
