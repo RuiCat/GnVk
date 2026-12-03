@@ -94,13 +94,13 @@
 
 收尾产物：`canvas-showcase.mp4`（路径/渐变/剪裁/合成/离屏层/动画各一段，720p 可下载）。
 
-## 3. 待裁决
+## 3. 裁决记录（2026-12-03 用户拍板）
 
-| 编号 | 问题 | 选项 |
+| 编号 | 问题 | **裁决** |
 |---|---|---|
-| Q-C1 | API 命名风格 | HTML5 Canvas 式（moveTo/fill/stroke，默认）/ 引擎 GN 式（PathMoveTo/PathFill） |
-| Q-C2 | 描边 cap/join 完整度 | 全量（butt/square/round × miter/bevel/round，默认）/ 先 butt+miter 最小集 |
-| Q-C3 | cSCENE2D 画布钩子 | 做（C7）/ 不做（画布纯独立面） |
+| Q-C1 | API 命名风格 | **GN 风格**：PathMoveTo/PathLineTo/PathArc/PathBezier/PathFill/PathStroke、CanvasSave/CanvasRestore 式（对象方法也带 GN 语义前缀，不用 HTML5 裸名）；§1 设计中的 HTML5 名是实现时映射参照 |
+| Q-C2 | 描边 cap/join | **全量**：butt/square/round × miter/bevel/round 九组合，C2 一次做全 |
+| Q-C3 | cSCENE2D 画布钩子 | **保留**：做 OnDrawCanvas 钩子（C7 纳入范围，保留式对象可用画布画自定义内容） |
 
 ## 4. 横切约束
 
@@ -109,9 +109,62 @@
 - **parity**：画布上线前后，裸 API 的 golden 站点逐位不变（画布是 additive 消费方）。
 - **门禁**：每阶段 make ci 全绿；draw2dCheck 站点写进 tests/README 同一提交。
 
-## 5. 与其他文档的关系
+## 5. 全量替换旧 2D API 的复杂性分析（2026-12-03，实测）
+
+> 问题：画布建成后，能否用 cCANVAS2D **全量替换**旧 2D API？结论先行：
+> **物理删除式替换（方案 C）复杂度最高且与既有裁决冲突，不建议；公开面收敛式替换（方案 B）是合理上限。**
+
+### 5.1 实测基数
+
+| 项 | 数值 | 取证 |
+|---|---|---|
+| 旧 2D 绘制 API 调用点 | **≈254 处**（src 181 / examples 36 / tests 37） | 逐 API grep（排除声明/定义/注释） |
+| src 内消费者分布 | ui 12 文件（最大头，PopDlgRun 24 / PageSlider 17 / Palette 14…）、core 5（动画筐字/光环/Def 宏）、graphics 4（字体/帧）、input 1、media 1 | 按模块统计 |
+| 2D API 族导出符号 | **37 个**（ImageDraw 族/Draw2DLine/OutText/ImageLoad 族/RenderFinish…） | `nm -D` |
+| 高频调用 | ImageDraw src 122 处；OutText examples 24 处（文本每字形一 quad，逐帧热路径） | grep |
+| 零调用 API | TextDraw（空壳）、ImageDrawFull | grep（Q4 已裁决实现 TextDraw） |
+
+### 5.2 复杂性来源（按深度排序）
+
+1. **语义冲突（最深）**：旧 API 是无状态自由函数，画布是有状态对象。全量替换意味着每个调用点
+   都要有画布实例——要么引入**全局默认画布**（重新引入全局状态，与 Q5 传值裁决、B7 static
+   收敛方向直接冲突），要么**实例穿透**（19 类 UI 控件 + 字体引擎 + 动画筐的绘制签名全部加参，
+   内部 ABI 连锁变更）。
+2. **画布本身建在旧 API 上**：画布是 additive 消费方，像素落地仍走 vkDraw2d 批处理。
+   「删旧 API」等于让画布直接吸收全部特殊语义（texID 图集映射、9-slice、mask、抖动、
+   渐变 quad、批级 scissor 封批）——**重写 vkDraw2d**，golden parity 基准全量重建。
+3. **约 1/3 的「旧 2D API」根本不是绘制**：ImageLoad/ImageSaveToFile/ImageToData（资源管理，
+   11 处调用）、Draw2DLinesToMem（CPU 内存光栅化，不走 GPU）、RenderFinish（帧编排）、
+   SetAlphaColorKey/Draw2DAlphaDirection（全局状态）、scissor（cVIEW2D 方法）——画布化无从谈起，
+   这些必须保留或另立归宿。
+4. **热路径性能**：文本渲染每字形一 quad、UI 逐帧重绘；画布的路径细分/状态栈开销在字形热路径
+   不可接受——字体引擎内部必须保留直接 quad 路径，「全量」在引擎内部做不到。
+5. **ABI 与外部消费者**：37 个导出符号是公开面，仓外消费者未知（用户其他工程）；删除 = 破坏性
+   ABI 变更，需登记 + 接口版本升级（现 2.2.0）。.gui 存档不含绘制调用（存类名/eUI_TYPE），不受影响。
+6. **验收基准重建**：tests 37 处调用 + uiCheck 15 站点 + gpuCheck 2D 站点 + golden 全以旧 API
+   为 oracle；替换后参考基准本身变了，等于重做验收体系（D4 去 oracle 化的工作量重演）。
+
+### 5.3 三方案对比
+
+| 方案 | 内容 | 改动量 | ABI | 风险 |
+|---|---|---|---|---|
+| A 共存（默认） | 画布新增，旧 API 不动，新代码可选画布 | 0 调用点迁移 | 只新增 | 无 |
+| B 公开面收敛 | examples（36）+ UI（~90）迁画布；引擎内部（字体/动画筐/批处理）保留旧 API 作实现基座；旧绘制 API 降为内部口径（符号保留，文档/公共头清单不再推荐） | ≈130 点 + UI 控件状态穿透 + uiCheck 改造 | 新增 + 内部签名变更登记 | 中：UI 逐类视觉验收（部分需真机） |
+| C 物理删除 | 254 点全迁 + vkDraw2d 重写进画布 + 37 符号删除 + golden 重建 | 数倍于 B | **破坏**（37 符号移除 + 版本升级） | 高：热路径性能、全局状态冲突、验收基准重建 |
+
+### 5.4 结论与建议
+
+- **C 与既有裁决冲突**（Q5 传值/无全局状态、B7 static 收敛、ABI 零差异口径），且字体热路径
+  决定了引擎内部永远需要直接 quad 层——「全量替换」在物理上不成立。
+- **建议上限是 B**：替换的实质是**公开面收敛**（业务/UI 消费方走画布，旧 API 退居引擎内部
+  实现基座），不是物理删除。B 可分阶段：先 examples 迁移（无 ABI 风险）验证画布表达力，
+  再裁决 UI 迁移（需控件状态穿透设计 + 真机视觉验收）。
+- 无论 A/B，**资源管理/帧编排/CPU 内存绘制三类 API 永不进画布**，保留原归宿。
+- 是否启动 B、何时启动，待用户裁决（不阻塞 C0–C7 画布建设）。
+
+## 6. 与其他文档的关系
 
 - [2D_LIBRARY_PLAN](2D_LIBRARY_PLAN.md)：能力供给方（P0–P7）；本文是其消费侧集成，
-  依赖关系见 §2 表；两文阶段可交错推进（C0/C1 只需库 P0/P2）。
+  依赖关系见 §2 表；两文阶段可交错推进（C0/C1 只需库 P0/P2）。旧 API 替换复杂性见 §5。
 - [UI_REFACTOR_PLAN](UI_REFACTOR_PLAN.md)：UI 控件未来可选用画布画自定义内容，但本轮不动 UI。
 - [VK_LAYER_SPLIT](VK_LAYER_SPLIT.md)：画布不新增后端模块；stencil/混合管线变体归库 P4/P7。
