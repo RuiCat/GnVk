@@ -116,15 +116,24 @@
 - 验收：msaa 边缘覆盖率断言、isnew 清空/保留断言、两层不同不透明度叠加、层序交换、
   离屏层不污染主帧。
 
-### Phase 6 · 动画库补全（G6/G7）
+### Phase 6 · 动画库补全（G6/G7）✅ 已落地（2026-12-03）
 
-- 缓动函数库：标准 ease 族（quad/cubic/quart/quint/sine/expo/circ/back/elastic/bounce
-  的 In/Out/InOut），**旧 LINEAR_TYPE 5 标志保持兼容**（映射或并存，新增 eEASE_TYPE）。
-- 2D 路径动画：2D 样条（Catmull-Rom/Bezier）采样 + `cFRAME` 位置事件沿路径驱动；
-  3D 样条构建器（GN_Gizmo）不复用（维度/依赖方向不同），2D 版进 core 动画族。
-- 2D 动画状态机：参照 3D cANIM_STATE_MACHINE 的状态/转换/参数表/事件设计，
-  驱动 cFRAME 播放模式切换（idle/run/jump 式 2D 角色动画）。
-- 验收：缓动端点/中点值断言（纯 CPU 单测）、路径动画位置断言、状态机转换单测 + 像素站点。
+- **缓动族**：`eEASE_TYPE` 31 值（linear + quad/cubic/quart/quint/sine/expo/circ/back/
+  elastic/bounce × In/Out/InOut，Penner 公开公式）+ `EaseValue`/`LinearWithEase`，
+  落 core/GN_Linear；**旧 LINEAR_TYPE 5 标志并存不替换**（sAM_CTRL 既有路径逐位不变）；
+  t 钳制端点锚定，back/elastic 中段过冲如实保留，未知类型退化线性。
+- **2D 路径动画**：`SampleSpline2D`（Catmull-Rom 穿控制点/闭合 + 三次贝塞尔链 count=3k+1）
+  + `cPATH_ANIM2D`（时长/缓动/循环/Restart，纯 CPU），落 graphics/GN_2Dpath（L2，
+  位置输出由调用方应用到 cFRAME/cOBJ2D——比原计划「进 core」更优，不新增 L1→L2 接缝）。
+- **2D 状态机**：`cANIM_STATE_MACHINE2D`（graphics/GN_AnimStateMachine2D），参照 3D 语义：
+  状态持 cFRAME_RC*（非拥有）、参数转换/触发器转换（复用 GN3d::sANIM_PARAMS/eANIM_COMPARE）、
+  exitTime 门槛、优先级、级联上限 4、归一化时间事件（loop 回绕）、触发器帧末清空、
+  dt<=0/NaN 转换照常评估；驱动 PlayFrame（双时间轴教训同 3D）。
+  **边界如实登记：2D 切换即时无 crossFade**（cFRAME 无混合播放器）。
+- 验收：**单测 1050/0**（+16：缓动端点/已知值/过冲/bounce/桥接，样条穿点/闭合/贝塞尔中点/
+  非法拒绝/动画器推进循环缓动，状态机参数/触发器/exitTime/事件/Finished/零 dt）；
+  **draw2dCheck 69/69**（+3：路径动画 t=0.48 位置、终点无标记、状态机切态画红）；
+  ABI 新增见 changes.md、旧符号零移除。
 
 ### Phase 7 · 混合模式与名不副实 API（G8/G9，Q1=标准公式 / Q4=实现）
 

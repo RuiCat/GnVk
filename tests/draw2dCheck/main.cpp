@@ -10,6 +10,8 @@
 //
 // 用法: ./build-cmake/draw2dCheck    （退出码 = 失败站点数；0 = 全过）
 #include <GN.h>
+#include "GN_2Dpath.h"
+#include "GN_AnimStateMachine2D.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -31,6 +33,14 @@ GNg::sIMAGE gTex; // 8×8 纯红纹理（纹理采样站点）
 bool gTexReady = false;
 GNg::sIMAGE gChecker; // 8×8 棋盘 REPEAT wrap（平铺站点）
 bool gCheckerReady = false;
+// P6：路径动画 + 状态机（跨帧存活）
+GNg::cPATH_ANIM2D gPathAnim;
+bool gPathReady = false;
+GNg::cFRAME_RC gSmIdle, gSmRun;
+GNg::cANIM_STATE_MACHINE2D gSm;
+GN3d::sANIM_PARAMS gSmParams;
+uint16_t gSmIdleId = 0xffff, gSmRunId = 0xffff;
+bool gSmReady = false;
 
 const unsigned char *px(const unsigned char *rgba, int w, int x, int y) {
     return rgba + ((size_t)y * w + x) * 4u;
@@ -230,6 +240,16 @@ void onFrame(int index) {
     q = px(rgba, w, 65, 830);
     report("d2d.radial.innerDisk", q[0] > 228 && q[1] > 228 && q[2] < 140, "innerR 内纯色盘黄");
 
+    // ── P6 动画（行12 右侧）──
+    // 路径动画：3 帧 × 16ms = 48ms / 100ms → t=0.48 → x≈448
+    q = px(rgba, w, 448, 830);
+    report("d2d.pathAnim.pos", sum3(q) > 400, "路径动画 t=0.48 位置有色");
+    q = px(rgba, w, 490, 830);
+    report("d2d.pathAnim.notThere", sum3(q) < 60, "终点处尚无标记");
+    // 状态机：参数 1=1.0 → idle→run，run 态画红矩形
+    q = px(rgba, w, 560, 840);
+    report("d2d.sm2d.stateColor", q[0] > 228 && q[1] < 145, "状态机切到 run 态画红");
+
     GN_GrabFrameFree(rgba);
 }
 
@@ -379,6 +399,35 @@ GN_CALL void AppDisplay2D(uint nTime) {
 
     // 行12：内盘径向（innerR=10 内纯黄，10..25 黄→紫）
     GNg::Draw2DRadialGradient(60, 830, 10, 25, 0xFFE0E030u, 0xFF8030E0u);
+
+    // P6：路径动画标记（直线样条 (400,830)→(500,830)，100ms，每帧 16ms）
+    if (!gPathReady) {
+        GNg::sVEC2 pp[2] = {GNg::sVEC2(400, 830), GNg::sVEC2(500, 830)};
+        gPathAnim.Init(pp, 2, 100.0f);
+        gPathReady = true;
+    }
+    gPathAnim.UpdateRun(16);
+    {
+        GNg::sVEC2 pos;
+        if (gPathAnim.PosGet(pos)) GNg::Draw2DCircle(pos.x, pos.y, 6, 0xFF30E0E0u);
+    }
+    // P6：状态机驱动绘制决策（idle 绿 / run 红；第 2 帧起参数置 1 触发切换）
+    if (!gSmReady) {
+        gSmIdle.SetTimeControl(0, 0, 1000, GNg::eAM_LOOP);
+        gSmRun.SetTimeControl(0, 0, 1000, GNg::eAM_LOOP);
+        gSmIdleId = gSm.AddState("idle", &gSmIdle, true);
+        gSmRunId = gSm.AddState("run", &gSmRun, true);
+        gSm.AddTransition(gSmIdleId, gSmRunId, 1, GN3d::eANIM_CMP_GT, 0.5f);
+        gSm.SetInitial(gSmIdleId);
+        gSm.Start();
+        gSmReady = true;
+    }
+    gSmParams.Set(1, 1.0f);
+    gSm.Update(16, gSmParams);
+    {
+        unsigned int c = (gSm.CurrentState() == gSmRunId) ? 0xFFE03030u : 0xFF30E030u;
+        GNg::ImageDraw(0, 540, 820, 40, 40, c, 0, 1);
+    }
 } // AppDisplay2D
 
 } // extern "C"

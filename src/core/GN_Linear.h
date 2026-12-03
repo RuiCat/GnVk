@@ -122,6 +122,28 @@ enum LINEAR_TYPE { //带有缓动的插值方式标志
     L_END = 4, //最大结尾 加速
     L_DOUBLE = 8 //双倍来回运动
 };
+
+// ── P6（2D_LIBRARY_PLAN）：标准缓动族（Robert Penner 公开公式）──
+// 与旧 LINEAR_TYPE 并存不替换：旧标志继续走 sAM_CTRL 既有路径（行为逐位不变），
+// 新代码用 eEASE_TYPE + EaseValue/LinearWithEase。t 钳制到 [0,1]，端点恒 0/1。
+enum eEASE_TYPE {
+    eEASE_LINEAR = 0,
+    eEASE_QUAD_IN, eEASE_QUAD_OUT, eEASE_QUAD_INOUT,
+    eEASE_CUBIC_IN, eEASE_CUBIC_OUT, eEASE_CUBIC_INOUT,
+    eEASE_QUART_IN, eEASE_QUART_OUT, eEASE_QUART_INOUT,
+    eEASE_QUINT_IN, eEASE_QUINT_OUT, eEASE_QUINT_INOUT,
+    eEASE_SINE_IN, eEASE_SINE_OUT, eEASE_SINE_INOUT,
+    eEASE_EXPO_IN, eEASE_EXPO_OUT, eEASE_EXPO_INOUT,
+    eEASE_CIRC_IN, eEASE_CIRC_OUT, eEASE_CIRC_INOUT,
+    eEASE_BACK_IN, eEASE_BACK_OUT, eEASE_BACK_INOUT,
+    eEASE_ELASTIC_IN, eEASE_ELASTIC_OUT, eEASE_ELASTIC_INOUT,
+    eEASE_BOUNCE_IN, eEASE_BOUNCE_OUT, eEASE_BOUNCE_INOUT,
+    eEASE_TYPE_NUM
+};
+//缓动进度(缓动类型, 归一化进度 0..1)返回缓动后的进度（back/elastic 会越界 [0,1]，端点除外）
+GN_API float EaseValue(eEASE_TYPE type, float t);
+//带缓动的线性插值(开始值, 目标值, 现在进度时间, 总时间, 缓动类型)返回插值后的值
+GN_API float LinearWithEase(float start, float end, unsigned int tmtime, unsigned int endtime, eEASE_TYPE type);
 //返回线性颜色插值并一起调和后的新颜色(开始颜色值, 目标颜色值, 现在进度时间, 整个变化过程的所需时间, 目标调和颜色)返回新颜色
 GN_API unsigned int LinearColorMultiplyRatio(unsigned int start, unsigned int end, unsigned int tmtime, unsigned int endtime, unsigned int ratio_color);
 

@@ -2,6 +2,18 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — 2D 库 P6 落地：缓动族 + 2D 路径动画 + 2D 状态机（单测 1050/0、draw2dCheck 69/69）
+
+- 缓动：eEASE_TYPE 31 值（Penner 公开公式）+ EaseValue/LinearWithEase（core/GN_Linear）；
+  旧 LINEAR_TYPE 5 标志并存不替换，sAM_CTRL 既有路径逐位不变；端点锚定、过冲如实保留。
+- 路径：SampleSpline2D（Catmull-Rom/闭合 + 贝塞尔链）+ cPATH_ANIM2D（时长/缓动/循环），
+  落 L2 graphics/GN_2Dpath（不新增 L1→L2 接缝）；位置由调用方应用到 cFRAME/cOBJ2D。
+- 状态机：cANIM_STATE_MACHINE2D 参照 3D 语义（参数/触发器转换、exitTime、优先级、级联上限 4、
+  归一化事件 loop 回绕、触发器帧末清空、dt<=0 照常评估），驱动 cFRAME_RC::PlayFrame；
+  复用 GN3d::sANIM_PARAMS/eANIM_COMPARE；2D 切换即时无 crossFade（边界登记）。
+- 验收：单测 1034→1050（+16）、draw2dCheck 66→69（+3：路径位置/终点/状态机切态画红）；
+  ABI 新增导出、旧符号零移除；回滚点 snap-20261203-150605。
+
 ## 2026-12-03 — 2D 库 P3 落地：渐变/填充四 API + 逐顶点色基元（draw2dCheck 66/66、单测 1034/0）
 
 - Draw2DRadialGradient（环带细分+逐顶点色近似，innerR 纯色盘）、Draw2DLinearGradient

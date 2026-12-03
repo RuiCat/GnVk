@@ -9,7 +9,7 @@
 离屏目标是 sRGB 格式（format=50）：传入颜色按线性解释、写入时 sRGB 编码
 （0xE0→241、0x30→120、0x80→188）。断言阈值按 sRGB 传递函数校准。
 
-## 站点表（66 = 22 golden + 21 图元 + 12 变换 + 11 渐变填充）
+## 站点表（69 = 22 golden + 21 图元 + 12 变换 + 11 渐变填充 + 3 动画）
 
 | 站点 | 锁的行为 |
 |---|---|
@@ -45,6 +45,8 @@
 | d2d.linear.hLeft / hMid / hRight | 水平三色标渐变：左红/色标 0.5 绿/右蓝 |
 | d2d.linear.vTop / vBottom | 垂直白→黑渐变（底阈值计 sRGB 抬升） |
 | d2d.tile.cells / period | REPEAT 平铺棋盘格交替 + 16px 周期接缝一致 |
+| d2d.pathAnim.pos / notThere | 路径动画 3 帧×16ms → t=0.48 位置有色、终点尚无标记 |
+| d2d.sm2d.stateColor | 状态机参数转换 idle→run 后绘制决策切红 |
 
 ## 已知约定
 

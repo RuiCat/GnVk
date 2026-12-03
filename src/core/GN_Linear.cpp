@@ -23,6 +23,7 @@ Copyright (c) 2018-2025 gncreate Technologies Inc.
  THE SOFTWARE.
  ****************************************************************************/
 
+#include <cmath> // P6 缓动函数
 #include "GN.h"
 #ifdef _GN_LINEAR_H_
 GN::sLIST<GT_sVALUE_CHANGE_BASE *> GT_sVALUE_CHANGE_BASE::valueProcList;
@@ -200,3 +201,58 @@ GN_API void GNg::GenSLinearTypeData(const float *line_list, uint8 *sl_type_list_
     }
 }
 #endif //_GN_LINEAR_H_
+// ── P6（2D_LIBRARY_PLAN）：标准缓动族实现（Robert Penner 公开公式）──
+namespace {
+float bounceOut(float t) {
+    if (t < 1.0f / 2.75f) return 7.5625f * t * t;
+    if (t < 2.0f / 2.75f) { t -= 1.5f / 2.75f; return 7.5625f * t * t + 0.75f; }
+    if (t < 2.5f / 2.75f) { t -= 2.25f / 2.75f; return 7.5625f * t * t + 0.9375f; }
+    t -= 2.625f / 2.75f; return 7.5625f * t * t + 0.984375f;
+}
+} // namespace
+
+GN_API float GNg::EaseValue(eEASE_TYPE type, float t) {
+    if (t <= 0.0f) return 0.0f;
+    if (t >= 1.0f) return 1.0f;
+    const float PI = 3.14159265358979f;
+    switch (type) {
+    case eEASE_LINEAR: return t;
+    case eEASE_QUAD_IN: return t * t;
+    case eEASE_QUAD_OUT: return t * (2 - t);
+    case eEASE_QUAD_INOUT: return t < 0.5f ? 2 * t * t : -1 + (4 - 2 * t) * t;
+    case eEASE_CUBIC_IN: return t * t * t;
+    case eEASE_CUBIC_OUT: { float u = t - 1; return u * u * u + 1; }
+    case eEASE_CUBIC_INOUT: return t < 0.5f ? 4 * t * t * t : 1 - powf(-2 * t + 2, 3) * 0.5f;
+    case eEASE_QUART_IN: return t * t * t * t;
+    case eEASE_QUART_OUT: { float u = t - 1; return 1 - u * u * u * u; }
+    case eEASE_QUART_INOUT: return t < 0.5f ? 8 * t * t * t * t : 1 - powf(-2 * t + 2, 4) * 0.5f;
+    case eEASE_QUINT_IN: return t * t * t * t * t;
+    case eEASE_QUINT_OUT: { float u = t - 1; return u * u * u * u * u + 1; }
+    case eEASE_QUINT_INOUT: return t < 0.5f ? 16 * t * t * t * t * t : 1 - powf(-2 * t + 2, 5) * 0.5f;
+    case eEASE_SINE_IN: return 1 - cosf(t * PI * 0.5f);
+    case eEASE_SINE_OUT: return sinf(t * PI * 0.5f);
+    case eEASE_SINE_INOUT: return -(cosf(PI * t) - 1) * 0.5f;
+    case eEASE_EXPO_IN: return powf(2, 10 * t - 10);
+    case eEASE_EXPO_OUT: return 1 - powf(2, -10 * t);
+    case eEASE_EXPO_INOUT: return t < 0.5f ? powf(2, 20 * t - 10) * 0.5f : (2 - powf(2, -20 * t + 10)) * 0.5f;
+    case eEASE_CIRC_IN: return 1 - sqrtf(1 - t * t);
+    case eEASE_CIRC_OUT: return sqrtf(1 - (t - 1) * (t - 1));
+    case eEASE_CIRC_INOUT: return t < 0.5f ? (1 - sqrtf(1 - 4 * t * t)) * 0.5f : (sqrtf(1 - powf(-2 * t + 2, 2)) + 1) * 0.5f;
+    case eEASE_BACK_IN: { const float c1 = 1.70158f, c3 = c1 + 1; return c3 * t * t * t - c1 * t * t; }
+    case eEASE_BACK_OUT: { const float c1 = 1.70158f, c3 = c1 + 1; float u = t - 1; return 1 + c3 * u * u * u + c1 * u * u; }
+    case eEASE_BACK_INOUT: { const float c2 = 1.70158f * 1.525f; return t < 0.5f ? (powf(2 * t, 2) * ((c2 + 1) * 2 * t - c2)) * 0.5f : (powf(2 * t - 2, 2) * ((c2 + 1) * (t * 2 - 2) + c2) + 2) * 0.5f; }
+    case eEASE_ELASTIC_IN: { const float c4 = 2 * PI / 3; return -powf(2, 10 * t - 10) * sinf((t * 10 - 10.75f) * c4); }
+    case eEASE_ELASTIC_OUT: { const float c4 = 2 * PI / 3; return powf(2, -10 * t) * sinf((t * 10 - 0.75f) * c4) + 1; }
+    case eEASE_ELASTIC_INOUT: { const float c5 = 2 * PI / 4.5f; return t < 0.5f ? -(powf(2, 20 * t - 10) * sinf((20 * t - 11.125f) * c5)) * 0.5f : (powf(2, -20 * t + 10) * sinf((20 * t - 11.125f) * c5)) * 0.5f + 1; }
+    case eEASE_BOUNCE_IN: return 1 - bounceOut(1 - t);
+    case eEASE_BOUNCE_OUT: return bounceOut(t);
+    case eEASE_BOUNCE_INOUT: return t < 0.5f ? (1 - bounceOut(1 - 2 * t)) * 0.5f : (1 + bounceOut(2 * t - 1)) * 0.5f;
+    default: return t; // 未知类型如实退化为线性（不静默画错值）
+    }
+}
+
+GN_API float GNg::LinearWithEase(float start, float end, unsigned int tmtime, unsigned int endtime, eEASE_TYPE type) {
+    if (endtime == 0) return end;
+    float t = (float)tmtime / (float)endtime;
+    return start + (end - start) * EaseValue(type, t);
+}
