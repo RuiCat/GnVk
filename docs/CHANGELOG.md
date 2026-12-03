@@ -2,6 +2,18 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — 2D 库 P3 落地：渐变/填充四 API + 逐顶点色基元（draw2dCheck 66/66、单测 1034/0）
+
+- Draw2DRadialGradient（环带细分+逐顶点色近似，innerR 纯色盘）、Draw2DLinearGradient
+  （sGRAD_STOP 多色标条带细分，水平/垂直，任意方向用 xf 复合）、Draw2DTile（UV 放大平铺）、
+  Draw2DFloodFillToMem（CPU 扫描线 4 连通、8/16/24/32bpp、逐通道容差、同色 no-op 防死循环）；
+  新基元 ImageDraw4PColor（任意 quad+逐顶点色，+xf 重载）——径向渐变与后续画布共用。
+- 实现 L2（GN_2Dgrad.cpp + GN_2D.cpp flood），零着色器改动零 GN_Vk。
+- 实测踩坑登记：ImageLoadFromMem 要 PNG 编码非裸 RGBA（平铺站点改 CreateEmptyToData+DataFill，
+  wrap 字段创建前设 REPEAT）；垂直渐变底阈值需计 sRGB 抬升（t=0.983 处采样）。
+- 验收：draw2dCheck 55→66（+11 渐变填充站点）、单测 1029→1034（+5 flood）；ABI +6 零移除；
+  回滚点 snap-20261203-144745。
+
 ## 2026-12-03 — 2D 库 P2 落地：传值变换 11 个 xf 重载（draw2dCheck 55/55、单测 1029/0）
 
 - Q5 传值落地：ImageDraw/ImageDraw4P×2 + 8 图元各增 `const sMAT33 *xf` 重载；

@@ -278,6 +278,52 @@ void ImageDraw4P(sIMAGE *img, float *vt, unsigned int color, unsigned short texI
     imageDraw4PVtImpl(img, vt, color, texID, blend, u1, v1, u2, v2, xf);
 }
 
+// P3（2D_LIBRARY_PLAN）：任意四顶点 + 逐顶点色（径向渐变环带用；浮点版单色与矩形版四角的合体）。
+static void imageDraw4PColorImpl(sIMAGE *img, float *vt, unsigned int c0, unsigned int c1,
+                 unsigned int c2, unsigned int c3, unsigned short blend,
+                 float u1, float v1, float u2, float v2, const sMAT33 *xf) {
+    if(!GN_Vk.initialized) return;
+    if(img && !img->vkImageView) return;
+    if(!GN_Vk.vbuf) { GN_Vk.vmax = 65536; GN_Vk.vbuf = new VkVertex[GN_Vk.vmax]; }
+    FlushBatchIfScissorDirty();
+    VkDescriptorSet ds = ResolveDrawDescriptorSet(img);
+    if(ds == VK_NULL_HANDLE) return;
+    BatchSwitch(ds);
+    vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &ds, 0, 0);
+    auto fc = [](unsigned int c) -> float { return ((c >> 24) & 0xff) / 255.0f; };
+    auto fr = [](unsigned int c) -> float { return ((c >> 16) & 0xff) / 255.0f; };
+    auto fg = [](unsigned int c) -> float { return ((c >> 8) & 0xff) / 255.0f; };
+    auto fb = [](unsigned int c) -> float { return (c & 0xff) / 255.0f; };
+    float px[4] = {vt[0], vt[2], vt[4], vt[6]}, py[4] = {vt[1], vt[3], vt[5], vt[7]};
+    if(xf) {
+        for(int i = 0; i < 4; ++i) {
+            float tx = px[i] * xf->m11 + py[i] * xf->m21 + xf->m31;
+            float ty = px[i] * xf->m12 + py[i] * xf->m22 + xf->m32;
+            px[i] = tx; py[i] = ty;
+        }
+    }
+    VkVertex vv[6] = {
+        {px[0], py[0], u1, v1, fr(c0), fg(c0), fb(c0), fc(c0)},
+        {px[1], py[1], u2, v1, fr(c1), fg(c1), fb(c1), fc(c1)},
+        {px[2], py[2], u2, v2, fr(c2), fg(c2), fb(c2), fc(c2)},
+        {px[0], py[0], u1, v1, fr(c0), fg(c0), fb(c0), fc(c0)},
+        {px[2], py[2], u2, v2, fr(c2), fg(c2), fb(c2), fc(c2)},
+        {px[3], py[3], u1, v2, fr(c3), fg(c3), fb(c3), fc(c3)}};
+    if(!GrowVBufIfNeeded(6)) return;
+    memcpy(GN_Vk.vbuf + GN_Vk.vcnt, vv, sizeof(vv));
+    GN_Vk.vcnt += 6;
+}
+void ImageDraw4PColor(sIMAGE *img, float *vt, unsigned int c0, unsigned int c1,
+                 unsigned int c2, unsigned int c3, unsigned short blend,
+                 float u1, float v1, float u2, float v2) {
+    imageDraw4PColorImpl(img, vt, c0, c1, c2, c3, blend, u1, v1, u2, v2, nullptr);
+}
+void ImageDraw4PColor(sIMAGE *img, float *vt, unsigned int c0, unsigned int c1,
+                 unsigned int c2, unsigned int c3, unsigned short blend,
+                 float u1, float v1, float u2, float v2, const sMAT33 *xf) {
+    imageDraw4PColorImpl(img, vt, c0, c1, c2, c3, blend, u1, v1, u2, v2, xf);
+}
+
 // Rotation drawing: apply 2D rotation around center point (cx,cy within 0..1)
 void ImageDrawRot(sIMAGE *img, int x, int y, int w, int h,
                   float angle, float cx, float cy,

@@ -102,5 +102,18 @@ void Draw2DRoundRect(float x, float y, float w, float h, float radius, unsigned 
 void Draw2DBezier(const sVEC2 &p0, const sVEC2 &p1, const sVEC2 &p2, const sVEC2 &p3, float width, unsigned int color, unsigned short blend, const sMAT33 *xf);
 void Draw2DBezierQuad(const sVEC2 &p0, const sVEC2 &p1, const sVEC2 &p2, float width, unsigned int color, unsigned short blend, const sMAT33 *xf);
 
+// ── P3 渐变/填充（2D_LIBRARY_PLAN）：实现在 graphics/GN_2Dgrad.cpp（L2 细分层）──
+struct sGRAD_STOP { float pos; unsigned int color; }; // 色标（pos 0..1 单调递增）
+// 任意四顶点 + 逐顶点色（径向渐变环带基元；vt[8] 四点，角序同 ImageDraw4P）
+void ImageDraw4PColor(sIMAGE *img, float *vt, unsigned int c0, unsigned int c1, unsigned int c2, unsigned int c3, unsigned short blend, float u1, float v1, float u2, float v2);
+void ImageDraw4PColor(sIMAGE *img, float *vt, unsigned int c0, unsigned int c1, unsigned int c2, unsigned int c3, unsigned short blend, float u1, float v1, float u2, float v2, const sMAT33 *xf);
+// 径向渐变：环带细分顶点色近似（零着色器改动）；innerR 内为纯色盘；rings 默认 8
+void Draw2DRadialGradient(float cx, float cy, float innerR, float outerR, unsigned int innerColor, unsigned int outerColor, unsigned short blend = 1, int segments = 0, int rings = 8);
+// 多色标线性渐变：色标间条带细分复用四角渐变；vertical=false 水平；任意方向用 xf 矩阵复合
+void Draw2DLinearGradient(float x, float y, float w, float h, const sGRAD_STOP *stops, int count, bool vertical = false, unsigned short blend = 1);
+// 图案平铺：UV [0,uTiles]×[0,vTiles]；要求图像 wrap=REPEAT（ImageLoadFromMem 可指定；
+// CLAMP _WRAP 时边缘拉伸而非平铺——如实登记，不静默改采样器）
+void Draw2DTile(sIMAGE *img, int x, int y, int w, int h, float uTiles, float vTiles, unsigned short blend = 1);
+
 }; // namespace GNg
 #endif // _GN_2DDRAW_H_

@@ -18,7 +18,7 @@
 namespace {
 
 int gWidth = 640;
-int gHeight = 720; // P2 变换行扩展（原 560）
+int gHeight = 880; // P3 渐变行扩展（原 720）
 int gFailures = 0;
 int gPass = 0;
 
@@ -29,6 +29,8 @@ void report(const char *name, bool ok, const char *detail) {
 
 GNg::sIMAGE gTex; // 8×8 纯红纹理（纹理采样站点）
 bool gTexReady = false;
+GNg::sIMAGE gChecker; // 8×8 棋盘 REPEAT wrap（平铺站点）
+bool gCheckerReady = false;
 
 const unsigned char *px(const unsigned char *rgba, int w, int x, int y) {
     return rgba + ((size_t)y * w + x) * 4u;
@@ -196,6 +198,38 @@ void onFrame(int index) {
     q = px(rgba, w, 560, 652);
     report("d2d.xf.bezier", sum3(q) > 400, "贝塞尔 T(0,-10) 后 t=0.5 点有色");
 
+    // ── P3 渐变/平铺（行11 y730..795）──
+    q = px(rgba, w, 60, 760);
+    report("d2d.radial.center", q[0] > 228 && q[2] < 140, "径向中心=内色红");
+    q = px(rgba, w, 83, 760);
+    report("d2d.radial.edge", q[2] > 200 && q[0] < 165, "径向外缘≈外色蓝");
+    q = px(rgba, w, 72, 760);
+    char rbuf2[96];
+    std::snprintf(rbuf2, sizeof(rbuf2), "中径(72,760)=(%d,%d,%d)", q[0], q[1], q[2]);
+    report("d2d.radial.mid", q[0] > 150 && q[0] < 228 && q[2] > 150 && q[2] < 228 && q[1] > 95 && q[1] < 145, rbuf2);
+    q = px(rgba, w, 145, 755);
+    report("d2d.linear.hLeft", q[0] > 200 && q[1] < 145, "水平渐变左=红");
+    q = px(rgba, w, 190, 755);
+    report("d2d.linear.hMid", q[1] > 200 && q[0] < 145 && q[2] < 145, "色标 0.5 处=绿");
+    q = px(rgba, w, 235, 755);
+    report("d2d.linear.hRight", q[2] > 200 && q[0] < 145, "水平渐变右=蓝");
+    q = px(rgba, w, 280, 738);
+    report("d2d.linear.vTop", sum3(q) > 600, "垂直渐变顶=白");
+    q = px(rgba, w, 280, 794);
+    report("d2d.linear.vBottom", sum3(q) < 150, "垂直渐变底≈黑（t=0.983，sRGB 抬升后仍暗）");
+    {
+        const unsigned char *ta = px(rgba, w, 333, 738);
+        const unsigned char *tb = px(rgba, w, 341, 738);
+        const unsigned char *tc = px(rgba, w, 349, 738);
+        char tbuf[128];
+        std::snprintf(tbuf, sizeof(tbuf), "格A=%d 格B=%d 周期点=%d", sum3(ta), sum3(tb), sum3(tc));
+        report("d2d.tile.cells", std::abs(sum3(ta) - sum3(tb)) > 300, tbuf);
+        report("d2d.tile.period", std::abs(sum3(ta) - sum3(tc)) < 30, "16px 周期重复（接缝一致）");
+    }
+    // ── 行12 y800..870：内盘径向 ──
+    q = px(rgba, w, 65, 830);
+    report("d2d.radial.innerDisk", q[0] > 228 && q[1] > 228 && q[2] < 140, "innerR 内纯色盘黄");
+
     GN_GrabFrameFree(rgba);
 }
 
@@ -315,6 +349,36 @@ GN_CALL void AppDisplay2D(uint nTime) {
         GNg::Draw2DBezier(GNg::sVEC2(520, 700), GNg::sVEC2(540, 650), GNg::sVEC2(580, 650),
                           GNg::sVEC2(600, 700), 6, 0xFF3080E0u, 1, &bm);
     }
+
+    // 行11：P3 径向/线性渐变 + 图案平铺
+    GNg::Draw2DRadialGradient(60, 760, 0, 25, 0xFFE03030u, 0xFF3030E0u);
+    {
+        GNg::sGRAD_STOP h3[3] = {{0.0f, 0xFFE03030u}, {0.5f, 0xFF30E030u}, {1.0f, 0xFF3030E0u}};
+        GNg::Draw2DLinearGradient(140, 735, 100, 40, h3, 3, false);
+        GNg::sGRAD_STOP v2[2] = {{0.0f, 0xFFFFFFFFu}, {1.0f, 0xFF000000u}};
+        GNg::Draw2DLinearGradient(260, 735, 40, 60, v2, 2, true);
+    }
+    if (!gCheckerReady) {
+        // 8×8 棋盘（4px 格）：TL/BR 白、TR/BL 黑；REPEAT wrap 供平铺
+        unsigned char cd[8 * 8 * 4];
+        for (int y = 0; y < 8; ++y) for (int x = 0; x < 8; ++x) {
+            bool white = ((x < 4) == (y < 4));
+            unsigned char v = white ? 0xE0 : 0x20;
+            int i = (y * 8 + x) * 4;
+            cd[i] = v; cd[i + 1] = v; cd[i + 2] = v; cd[i + 3] = 0xFF;
+        }
+        // ImageLoadFromMem 要 PNG 编码；裸 RGBA 走 CreateEmptyToData+DataFill，
+        // wrap 字段在创建前设 REPEAT（sampler 创建时读取）
+        gChecker.vkWrapU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        gChecker.vkWrapV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        gChecker.CreateEmptyToData(8, 8, 1, GNg::CR_RGBA, 1, false, false);
+        gChecker.DataFill(cd, GNg::CR_RGBA, 8, 8, 0, 0, nullptr, false);
+        gCheckerReady = true;
+    }
+    GNg::Draw2DTile(&gChecker, 330, 735, 80, 40, 5.0f, 2.5f); // 16px 周期
+
+    // 行12：内盘径向（innerR=10 内纯黄，10..25 黄→紫）
+    GNg::Draw2DRadialGradient(60, 830, 10, 25, 0xFFE0E030u, 0xFF8030E0u);
 } // AppDisplay2D
 
 } // extern "C"

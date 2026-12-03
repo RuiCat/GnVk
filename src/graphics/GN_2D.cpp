@@ -25,6 +25,7 @@ Copyright (c) 2018-2025 gncreate Technologies Inc.
 
 #include "GN.h"
 #include "GN_Def.h"
+#include <vector> // P3 flood fill 扫描线栈
 #ifdef _GN_2D_H_
 /***************************************************** 2D 视口类 ****************************************************************************/
 GN::sLIST<GNg::cVIEW2D *> GNg::cVIEW2D::zTotalList;
@@ -760,6 +761,67 @@ GN_API void GF_InitGraphics(const int *window, short view_w, short view_h, short
     GNg::ViewCur->BeginRender2D(); //架设主视口准备2D渲染
     GNg::BackScreen128.CreateEmptyToData(128, 128);
 }
+
+// ── P3（2D_LIBRARY_PLAN）：flood fill — CPU 扫描线种子填充（Draw2DLinesToMem 同族内存操作）──
+// 4 连通、色深 8/16/24/32（字节序与 plotPixel 一致）、逐通道容差；
+// 新色与种子色在容差内时 no-op（防扫描线死循环，如实登记）。不进 GPU 批。
+GN_API void GNg::Draw2DFloodFillToMem(unsigned char *mem, int mw, int mh, short color_bit,
+                                      int x, int y, unsigned int color, unsigned char tolerance) {
+    if(!mem || mw <= 0 || mh <= 0 || x < 0 || y < 0 || x >= mw || y >= mh) return;
+    if(color_bit != 8 && color_bit != 16 && color_bit != 24 && color_bit != 32) return;
+    const int bytes = color_bit / 8;
+    auto read = [&](int px, int py, unsigned char &r, unsigned char &g, unsigned char &b, unsigned char &a) {
+        const unsigned char *p = mem + ((size_t)py * mw + px) * bytes;
+        a = 255;
+        if(color_bit == 32) { b = p[0]; g = p[1]; r = p[2]; a = p[3]; }
+        else if(color_bit == 24) { b = p[0]; g = p[1]; r = p[2]; }
+        else if(color_bit == 16) {
+            unsigned short v = (unsigned short)(p[0] | (p[1] << 8));
+            r = (unsigned char)(((v >> 11) & 0x1F) << 3);
+            g = (unsigned char)(((v >> 5) & 0x3F) << 2);
+            b = (unsigned char)((v & 0x1F) << 3);
+        } else { r = g = b = p[0]; }
+    };
+    unsigned char sr, sg, sb, sa;
+    read(x, y, sr, sg, sb, sa);
+    unsigned char nr = (unsigned char)((color >> 16) & 0xff), ng = (unsigned char)((color >> 8) & 0xff),
+                  nb = (unsigned char)(color & 0xff), na = (unsigned char)((color >> 24) & 0xff);
+    auto diff = [](unsigned char a, unsigned char b) -> unsigned char { return a > b ? (unsigned char)(a - b) : (unsigned char)(b - a); };
+    if(diff(nr, sr) <= tolerance && diff(ng, sg) <= tolerance && diff(nb, sb) <= tolerance &&
+       (color_bit != 32 || diff(na, sa) <= tolerance)) return;
+    auto match = [&](int px, int py) {
+        unsigned char r, g, b, a;
+        read(px, py, r, g, b, a);
+        return diff(r, sr) <= tolerance && diff(g, sg) <= tolerance && diff(b, sb) <= tolerance &&
+               (color_bit != 32 || diff(a, sa) <= tolerance);
+    };
+    struct Span { int x0, x1, y; };
+    std::vector<Span> stack;
+    stack.push_back(Span{x, x, y});
+    while(!stack.empty()) {
+        Span s = stack.back(); stack.pop_back();
+        if(s.y < 0 || s.y >= mh || !match(s.x0, s.y)) continue;
+        int lx = s.x0;
+        while(lx > 0 && match(lx - 1, s.y)) --lx;
+        int rx = s.x0;
+        while(rx < mw - 1 && match(rx + 1, s.y)) ++rx;
+        for(int px = lx; px <= rx; ++px) plotPixel(mem, mw, mh, color_bit, px, s.y, color, nullptr);
+        for(int dy = -1; dy <= 1; dy += 2) {
+            int ny = s.y + dy;
+            if(ny < 0 || ny >= mh) continue;
+            int px = lx;
+            while(px <= rx) {
+                if(match(px, ny)) {
+                    int ex = px;
+                    while(ex < rx && match(ex + 1, ny)) ++ex;
+                    stack.push_back(Span{px, ex, ny});
+                    px = ex + 1;
+                } else ++px;
+            }
+        }
+    }
+}
+
 GN_API void GF_UnInitGraphics() {
     GNu::cTREE_VIEW::aDefaultUnfoldImg.Delete();
     GNg::cVIEW2D::screenImg.Delete();

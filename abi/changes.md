@@ -6,6 +6,7 @@
 
 | 日期 | 批次 | 变更 | 原因 | 消费者同步 |
 |---|---|---|---|---|
+| 2026-12-03 | 2D 库 P3（渐变/填充） | **新增导出 6**：`GNg::ImageDraw4PColor`×2（含 xf 重载）、`Draw2DRadialGradient/Draw2DLinearGradient/Draw2DTile/Draw2DFloodFillToMem`（T）；**移除 0**，其余零变化 | 径向=环带细分逐顶点色、线性=色标条带复用四角渐变、平铺=UV 放大+REPEAT、flood=CPU 扫描线；零着色器改动 | 仓内调用方零改动；draw2dCheck 66/66（golden 零回归）、单测 1034/0（+5 flood） |
 | 2026-12-03 | 2D 库 P2（传值变换） | **新增导出 11**：`GNg::ImageDraw/ImageDraw4P×2/Draw2DPoint/Circle/Ring/Arc/Polygon/RoundRect/Bezier/BezierQuad` 的 `const sMAT33 *xf` 重载（T）；**旧符号零移除**（实现改 static impl+转发，nullptr 路径逐位不变） | Q5 传值：复用既有 sMAT33（行向量口径），不新造 sMAT2D；顶点 CPU 批组装过矩阵，着色器零改动；线宽不随矩阵缩放（如实登记） | 仓内调用方零改动；draw2dCheck 55/55（golden 零回归）、单测 1029/0（+5 矩阵代数） |
 | 2026-12-03 | 2D 库 P1（图元补全） | **新增导出 8**：`GNg::Draw2DPoint/Draw2DCircle/Draw2DRing/Draw2DArc/Draw2DPolygon/Draw2DRoundRect/Draw2DBezier/Draw2DBezierQuad`（T）；**移除 0**，其余强/弱符号零变化（ImageDraw4P 等声明自 vkImageTypes.inc 上提 GN_2Ddraw.h 为 move-only） | 2D_LIBRARY_PLAN P1：CPU 细分→退化 quad 进既有批，零批处理/着色器改动；实现在 L2 graphics/GN_2Dprims.cpp | 仓内调用方零改动（纯新增）；draw2dCheck 43/43（22 golden 零回归） |
 | 2026-12-03 | B0a 扩展（UI 链外 18 头自含收清零） | **强/弱符号零变化**：`nm -D` 对基线逐符号 diff=0（4431 符号）。纯补 include/前向声明/拆伞头 hack，实现与定义位置未动 | 全仓头自包含 181/181（失败 18→0）；headers.sh --strict 进 lint-strict，headers-baseline.txt 清空；5 条既有接缝登记 layers 白名单 | 仓内调用方零改动；make ci 全绿（单测 1024/0、gpuCheck 172/0、uiCheck 15/0、smoke 14/0） |

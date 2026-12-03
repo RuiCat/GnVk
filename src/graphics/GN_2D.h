@@ -171,6 +171,10 @@ GN_API void Draw2DLine(sIMAGE *img, const sVEC2 *p1, const sVEC2 *p2, int line_w
 
 // 直接绘制线段到内存（P0.6 已实现：Bresenham + 方形笔刷 + 裁剪框）(目标内存地址:2维数组, 2维数组宽, 2维数组高, 2维数组每象素的颜色位数, 坐标X数组, 坐标Y数组, 点数, 线宽            线颜色,                 是否循环闭合线,  裁剪筐) 当有设置裁剪筐时象素的填充绘制被限制在筐内
 GN_API void Draw2DLinesToMem(unsigned char *p_memory, int mw, int mh, short color_bit, const int *px, const int *py, int count, int line_w = 1, unsigned int color = 0xffffffff, bool is_loop = true, const sRECT *scissor = 0);
+
+// P3：flood fill 种子填充（CPU 扫描线，4 连通，色深 8/16/24/32，逐通道容差；
+// 新色与种子色在容差内时 no-op 防死循环）。字节序与 Draw2DLinesToMem 一致。
+GN_API void Draw2DFloodFillToMem(unsigned char *p_memory, int mw, int mh, short color_bit, int x, int y, unsigned int color, unsigned char tolerance = 0);
 }; // namespace GNg
 namespace GNu {
 

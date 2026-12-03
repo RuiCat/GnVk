@@ -81,13 +81,18 @@
   复合顺序不可交换/圆→椭圆/贝塞尔变换）；**单测 1029/0**（+5 矩阵代数：恒等/rot90/
   Mult 顺序/绕心复合/非均匀缩放）；ABI 新增 11 重载符号、旧符号零移除。
 
-### Phase 3 · 渐变/填充扩展（G3）
+### Phase 3 · 渐变/填充扩展（G3）✅ 已落地（2026-12-03）
 
-- 径向渐变：优先 **CPU 顶点色近似**（环带细分，零着色器改动）；精度不够再议专用 shader。
-- 多色标线性渐变：色标间条带细分复用四角渐变。
-- 图案平铺：wrap 采样 + UV 平铺 API（现 TEXMOV 事件是动画侧，补静态平铺绘制）。
-- flood fill：CPU 扫描线（Draw2DLinesToMem 同族内存操作），不进 GPU 批。
-- 验收：径向中心/边缘色断言、色标中点色断言、平铺接缝断言、flood 边界断言。
+- 新 API：`Draw2DRadialGradient`（环带细分+逐顶点色，innerR 内纯色盘，rings 默认 8）、
+  `Draw2DLinearGradient`（sGRAD_STOP 多色标条带细分复用四角渐变，水平/垂直；任意方向用 xf 复合）、
+  `Draw2DTile`（UV 放大平铺）、`Draw2DFloodFillToMem`（CPU 扫描线 4 连通，8/16/24/32bpp，
+  逐通道容差，新色≈种子色时 no-op 防死循环）；基元 `ImageDraw4PColor`（任意 quad+逐顶点色，+xf 重载）。
+- 实现在 L2 graphics/GN_2Dgrad.cpp + GN_2D.cpp（flood），零着色器改动、零 GN_Vk 直引。
+- 口径如实登记：平铺要求 wrap=REPEAT（创建前设 vkWrapU/V 字段或 ImageLoadFromMem PNG 路径；
+  CLAMP 时边缘拉伸不静默改采样器）；ImageLoadFromMem 要 PNG 编码非裸 RGBA（站点实测踩坑登记）；
+  渐变色标非单调如实拒绝；径向为环带近似（8 环，中径实测 (193,120,193) 与解析值吻合）。
+- 验收：**draw2dCheck 66/66**（+11：径向中心/外缘/中径/内盘、水平三色标、垂直黑白、平铺格/周期）；
+  **单测 1034/0**（+5 flood：内部/边界/越界种子/容差/同色 no-op/16bpp）；ABI +6 零移除。
 
 ### Phase 4 · 剪裁扩展（G4，Q2=stencil）
 
