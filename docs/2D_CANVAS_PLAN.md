@@ -152,7 +152,67 @@
 | B 公开面收敛 | examples（36）+ UI（~90）迁画布；引擎内部（字体/动画筐/批处理）保留旧 API 作实现基座；旧绘制 API 降为内部口径（符号保留，文档/公共头清单不再推荐） | ≈130 点 + UI 控件状态穿透 + uiCheck 改造 | 新增 + 内部签名变更登记 | 中：UI 逐类视觉验收（部分需真机） |
 | C 物理删除 | 254 点全迁 + vkDraw2d 重写进画布 + 37 符号删除 + golden 重建 | 数倍于 B | **破坏**（37 符号移除 + 版本升级） | 高：热路径性能、全局状态冲突、验收基准重建 |
 
-### 5.4 结论与建议
+### 5.4 方案 B 的上下文依赖分析（2026-12-03，实测）
+
+**B 的迁移只改「绘制调用形态」，不改「上下文读取」**——这是复杂度的关键边界。实测依赖如下：
+
+#### a) 依赖图（迁移后）
+
+```
+examples (L6) ──> cCANVAS2D (L2，须进 public_headers.txt)
+UI 控件 (L5) ──> cCANVAS2D (L2)            向下，合法
+cSCENE2D (L2) ──OnDrawCanvas──> cCANVAS2D  同层（Q-C3 已裁决保留）
+cCANVAS2D (L2) ──> 旧 2D API 声明 (L2) ──链接──> vkDraw2d (L3)
+core 动画筐/字体 (L1) ──> 旧 API (L2)      既有白名单接缝，B 不动它
+```
+
+画布零 GN_Vk 直引；后端上下文（批/管线/scissor/RT）全部封装在旧 API 实现内，画布不新增后端耦合。
+
+#### b) 画布实例穿透：既有载体 sUI_LEVEL 父链（实测）
+
+- UI 每帧上下文已经在穿透：`cUI_SCENE::UpdatePlay`（GN_UI.cpp:691）栈上建 `sUI_LEVEL uilv0`
+  → `UpdateRun(updatetime, sUI_LEVEL *parent)` 逐层下传；19 类控件**全部已接收 parent 链**。
+- `sUI_LEVEL` 是 POD（`memset` 置零是契约，GN_UI.cpp:702 注释明示）——**加一个
+  `cCANVAS2D *canvas` 指针字段与 POD 契约兼容**（置零=nullptr=走旧路径），控件经
+  `parent->canvas` 取画布，**19 类控件绘制签名零改动**。
+- 代价：sUI_LEVEL 构造点不止场景入口——GN_UI.cpp:78（布局模板代码）、GN_UiListGui.cpp:176
+  等至少 3 处，每处都要复制 canvas 字段；**sUI_LEVEL 是公共类型，布局变更需 ABI 登记**
+  （外部消费者需重编译）。备选：canvas 挂 cUI_GROUP 成员经 `parent->node` 到达——
+  同样动一个公共类型布局，二选一实施时定。
+- nullptr 兼容：canvas 字段为空时控件走旧 API 原路径——**B 可逐控件增量迁移**，
+  不需要一次全迁，每步 uiCheck parity 可验。
+
+#### c) UI 读的全局上下文（B 不替换，保持原样）
+
+| 上下文 | 读取量（src/ui 实测） | B 中的归宿 |
+|---|---|---|
+| ViewCur（mouseMX/MY 33、orthoW/H 13、HitRange 7、ScissorRectSetup/Remove 8…） | 66 处 | 输入/视口/剪裁上下文，**不进画布**（输入直读已裁决 by-design） |
+| GN::Mouse | 60 处 | 同上，by-design |
+| GN::RunRec（aFont 默认字体 + 诊断） | 25 处 | 画布文本状态的**默认值来源**仍是 RunRec.aFont，画布只按值传 |
+| DrawRange（默认绘制范围全局） | 23 处 | 排版全局，不动 |
+| GT_AppDefault*（默认颜色/字体式样） | 7 处 | 全局默认值，不动（B0a 已移出伞头守卫） |
+
+#### d) 旧 API 自身的上下文（画布必须保持语义）
+
+实测 vkDraw2d 读：GN_Vk.initialized/vbuf/vcnt/vmax（批）、pipelineLayout/pipeline/
+lastBlendMode（管线缓存）、alphaDirection、s2DRes（批级 scissor）、descriptorPool/device。
+隐含前提：**调用必须在活跃 2D pass 内**（inRenderPass/activeRT）。画布 Begin 校验此前提；
+离屏画布切换 activeRT，End 必须还原（BeginRender 既有语义）。
+
+#### e) 剪裁状态归属（实施前需定的唯一新裁决点）
+
+scissor 栈当前是全局（GN_ScissorState + cVIEW2D 方法），UI 有 8 处直接调
+ScissorRectSetup/Remove。画布 ClipRect **默认封装同一全局栈**（语义不变、与 UI 直接调用可互操作），
+不做画布私有剪裁栈——否则两套剪裁状态互相打架。stencil 路径剪裁（库 P4）同理走全局附件状态。
+
+#### f) 对 §5.3 工作量估计的修正
+
+B 的 ≈130 点迁移实为「绘制调用形态替换」，上下文读取零改动；真正新增工作是
+**穿透机制（1 字段 + ≥3 构造点复制 + 场景入口注入）+ 逐控件 uiCheck parity**。
+公共类型布局变更 1 处（sUI_LEVEL 或 cUI_GROUP）需 ABI 登记；19 类控件签名零改动。
+风险从「中」下调为「中低」：增量迁移 + nullptr 兼容路径使每步可回滚。
+
+### 5.5 结论与建议
 
 - **C 与既有裁决冲突**（Q5 传值/无全局状态、B7 static 收敛、ABI 零差异口径），且字体热路径
   决定了引擎内部永远需要直接 quad 层——「全量替换」在物理上不成立。

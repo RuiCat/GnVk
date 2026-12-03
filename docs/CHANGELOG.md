@@ -2,6 +2,19 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — 方案 B 上下文依赖分析（2D_CANVAS_PLAN §5.4，实测）
+
+- 关键边界：B 只改绘制调用形态，**上下文读取零改动**——ViewCur 66 处/GN::Mouse 60 处/
+  RunRec 25 处/DrawRange 23 处/GT_AppDefault 7 处全部保持原样（输入直读 by-design 既有裁决）。
+- 画布实例穿透有既有载体：sUI_LEVEL 父链（POD memset 契约），加 canvas 指针字段兼容置零契约，
+  19 类控件经 parent->canvas 取画布、**绘制签名零改动**；nullptr=走旧路径 → 可逐控件增量迁移。
+  代价：≥3 处 sUI_LEVEL 构造点复制字段 + 公共类型布局变更 ABI 登记（备选挂 cUI_GROUP）。
+- 旧 API 上下文实测（批/管线缓存/alphaDirection/批级 scissor/活跃 2D pass 前提）画布必须保持语义；
+  离屏画布 End 还原 activeRT。
+- 唯一新裁决点：剪裁状态归属——默认画布 ClipRect 封装同一全局 scissor 栈（与 UI 8 处直接调用互操作），
+  不做私有栈。
+- 工作量修正：B 风险「中」→「中低」（增量迁移+兼容路径每步可回滚）。仅文档，src 零改动。
+
 ## 2026-12-03 — 画布 Q-C1–C3 裁决 + 全量替换旧 2D API 复杂性分析
 
 - 裁决：**GN 风格命名**（PathMoveTo/PathFill/CanvasSave 式）、**cap/join 全量**（3×3 九组合）、
