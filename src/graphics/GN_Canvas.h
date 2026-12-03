@@ -12,6 +12,7 @@
 #include "containers/baseTypes.h" // GN_API
 #include "GN_ImageTypes.h"        // sIMAGE（含 RenderTargetGet 活跃 RT 查询）
 #include "GN_2Dmath.h"            // sMAT33 / sRECT
+#include "GN_2Dtype.h"            // eBLEND_MODE（C1 CanvasSetBlend，additive）
 
 namespace GNg {
 
@@ -59,6 +60,37 @@ class GN_API cCANVAS2D {
     // always-on 漏 End 守卫累计触发次数（进程级；验收断言用）
     static unsigned int CanvasGuardViolations();
 
+    // ── C1 状态栈 + 纯色绘制（canvas-c0-c7 C1，K4；additive，c0 骨架零改动）──
+    // 压当前状态按值入栈（含 C21 预留字段）。溢出（depth==STATE_STACK_MAX）always-on
+    // 守卫：GN_LogErr + CanvasStateGuardViolations 计数 + return，不 OOB（C15/D2/D8）。
+    void CanvasSave();
+    // 弹栈逐位还原当前状态（嵌套 parity）；空栈 no-op+告警+计数。未活跃告警 no-op。
+    void CanvasRestore();
+    // 设当前矩阵（按值拷入状态，Q5；nullptr=单位阵，K1）。
+    void CanvasSetTransform(const sMAT33 *xf);
+    // 复合当前矩阵：MultM33T(当前,xf)=当前先 xf 后（GN_2Dmath.h:919）；nullptr=no-op。
+    void CanvasTransform(const sMAT33 *xf);
+    // 全局不透明度（钳制 0..1；绘制时折入颜色 alpha 字节，走既有 color 参数）。
+    void CanvasSetGlobalAlpha(float alpha);
+    // 混合模式（存储，绘制走既有 blendmode 参数；反馈环模式 xf 支持归 c4a/K2）。
+    void CanvasSetBlend(eBLEND_MODE blend);
+    // 描边宽度（屏幕像素，不随矩阵缩放；<=0 绘制 no-op）。
+    void CanvasSetLineWidth(float width);
+    // 端点样式（0=butt 1=round 2=square；C2 消费，C1 仅存储）。
+    void CanvasSetLineCap(unsigned char cap);
+    // 拐角样式（0=miter 1=round 2=bevel；C2 消费，C1 仅存储）。
+    void CanvasSetLineJoin(unsigned char join);
+    // 纯色矩形（0xAARRGGBB）：ImageDraw xf 重载（GN_2Ddraw.h:93），当前状态矩阵传值。
+    void CanvasFillRect(int x, int y, int w, int h, unsigned int color);
+    // 纯色矩形边框：四边走 Draw2DLine（居中、屏幕像素宽）；角部 joins 归 C2。
+    void CanvasStrokeRect(int x, int y, int w, int h, unsigned int color);
+    // 纯色直线：端点过当前状态矩阵（CPU 传值），宽屏幕像素；退化线段 no-op。
+    void CanvasDrawLine(float x1, float y1, float x2, float y2, unsigned int color);
+    // 当前状态只读视图（验收逐位比对用；引用有效期至下次状态变更）。
+    const sCANVAS_STATE &CanvasState() const;
+    // C1 状态守卫累计触发次数（溢出 Save + 空栈 Restore；进程级，验收断言用）。
+    static unsigned int CanvasStateGuardViolations();
+
   private:
     sIMAGE *aTarget; // 当前目标（nullptr=屏幕；非拥有，生命周期归调用方）
     bool aActive;    // 会话活跃标记
@@ -66,6 +98,7 @@ class GN_API cCANVAS2D {
     // 溢出守卫（always-on return）随 C1 落地，C0 只预留存储与深度。
     sCANVAS_STATE aStateStack[STATE_STACK_MAX];
     int aStateDepth;
+    sCANVAS_STATE aState; // C1 当前状态（Save 压栈 / Restore 弹回；K4/Q5 画布自有）
 };
 
 // RAII 画布守卫（参照 sFRAME_3D_SCOPE）：构造 CanvasBegin、析构 CanvasEnd。
