@@ -18,7 +18,7 @@
 namespace {
 
 int gWidth = 640;
-int gHeight = 560; // P1 图元行扩展（原 400）
+int gHeight = 720; // P2 变换行扩展（原 560）
 int gFailures = 0;
 int gPass = 0;
 
@@ -167,6 +167,35 @@ void onFrame(int index) {
     q = px(rgba, w, 200, 530);
     report("d2d.bezierQuad.off", sum3(q) < 60, "曲线下方背景");
 
+    // ── P2 传值变换（行9 y570..630）──
+    q = px(rgba, w, 100, 595);
+    report("d2d.xf.translateOn", sum3(q) > 400, "T(60,0) 后位置有色");
+    q = px(rgba, w, 40, 595);
+    report("d2d.xf.translateOff", sum3(q) < 60, "原位置背景");
+    q = px(rgba, w, 180, 595);
+    const unsigned char *q2 = px(rgba, w, 240, 595);
+    report("d2d.xf.identityParity", sum3(q) > 400 && std::abs((int)q[0]-q2[0])<6 && std::abs((int)q[1]-q2[1])<6 && std::abs((int)q[2]-q2[2])<6, "旧 API 与 xf=单位阵 同色");
+    q = px(rgba, w, 320, 600);
+    report("d2d.xf.rotateCenter", sum3(q) > 400, "绕心 45° 中心有色");
+    q = px(rgba, w, 302, 582);
+    report("d2d.xf.rotateCornerOut", sum3(q) < 60, "原角点位置背景");
+
+    // ── 行10 y640..710：缩放/复合顺序/椭圆/贝塞尔变换 ──
+    q = px(rgba, w, 90, 665);
+    report("d2d.xf.scaleOn", sum3(q) > 400, "S(2,1) 加宽区有色");
+    q = px(rgba, w, 30, 665);
+    report("d2d.xf.scaleOff", sum3(q) < 60, "缩放后原区背景");
+    q = px(rgba, w, 330, 660);
+    report("d2d.xf.composeST", sum3(q) > 400, "先缩放后平移 x∈[310,350]");
+    q = px(rgba, w, 360, 690);
+    report("d2d.xf.composeTS", sum3(q) > 400, "先平移后缩放 x∈[340,380]（顺序不可交换）");
+    q = px(rgba, w, 485, 600);
+    report("d2d.xf.ellipseX", sum3(q) > 400, "绕心 S(2,1) 圆→椭圆 x 半径 40");
+    q = px(rgba, w, 450, 625);
+    report("d2d.xf.ellipseY", sum3(q) < 60, "y 半径仍 20（25 处背景）");
+    q = px(rgba, w, 560, 652);
+    report("d2d.xf.bezier", sum3(q) > 400, "贝塞尔 T(0,-10) 后 t=0.5 点有色");
+
     GN_GrabFrameFree(rgba);
 }
 
@@ -251,7 +280,42 @@ GN_CALL void AppDisplay2D(uint nTime) {
     GNg::Draw2DRoundRect(30, 480, 100, 50, 12, 0xFFE08030u);
     GNg::Draw2DBezierQuad(GNg::sVEC2(160, 530), GNg::sVEC2(200, 480), GNg::sVEC2(240, 530),
                           6, 0xFF3080E0u);
-}
+
+    // 行9：P2 传值变换（sMAT33 行向量口径；MultM33T(A,B)=先A后B）
+    {
+        GNg::sMAT33 mv; GNg::M33GetMove(&mv, 60.0f, 0.0f);
+        GNg::ImageDraw(0, 20, 580, 40, 30, 0xFFE03030u, 0, 1, 0, 0, 0, 0, &mv);
+        GNg::ImageDraw(0, 160, 580, 40, 30, 0xFF30E030u, 0, 1); // 旧 API
+        GNg::sMAT33 id(true);
+        GNg::ImageDraw(0, 220, 580, 40, 30, 0xFF30E030u, 0, 1, 0, 0, 0, 0, &id); // xf=单位阵
+        // 绕 (320,600) 转 45°：M = T(-c)·R·T(c)
+        GNg::sMAT33 tn, tp, rot, m;
+        GNg::M33GetMove(&tn, -320.0f, -600.0f);
+        GNg::M33GetMove(&tp, 320.0f, 600.0f);
+        GNg::M33GetRot(&rot, 45.0f);
+        m = tn; GNg::MultM33T(&m, &rot); GNg::MultM33T(&m, &tp);
+        GNg::ImageDraw(0, 300, 580, 40, 40, 0xFFE0E030u, 0, 1, 0, 0, 0, 0, &m);
+    }
+    // 行10：缩放 / 复合顺序 / 椭圆 / 贝塞尔变换
+    {
+        GNg::sMAT33 sc; GNg::M33GetScale(&sc, 2.0f, 1.0f);
+        GNg::ImageDraw(0, 20, 650, 30, 30, 0xFF30E0E0u, 0, 1, 0, 0, 0, 0, &sc);
+        GNg::sMAT33 mv; GNg::M33GetMove(&mv, 30.0f, 0.0f);
+        GNg::sMAT33 st = sc; GNg::MultM33T(&st, &mv); // 先缩放后平移
+        GNg::ImageDraw(0, 140, 650, 20, 20, 0xFFE030E0u, 0, 1, 0, 0, 0, 0, &st);
+        GNg::sMAT33 ts = mv; GNg::MultM33T(&ts, &sc); // 先平移后缩放
+        GNg::ImageDraw(0, 140, 680, 20, 20, 0xFFE08030u, 0, 1, 0, 0, 0, 0, &ts);
+        // 绕 (450,600) S(2,1)：圆 → 椭圆
+        GNg::sMAT33 tn, tp, m;
+        GNg::M33GetMove(&tn, -450.0f, -600.0f);
+        GNg::M33GetMove(&tp, 450.0f, 600.0f);
+        m = tn; GNg::MultM33T(&m, &sc); GNg::MultM33T(&m, &tp);
+        GNg::Draw2DCircle(450, 600, 20, 0xFF60E030u, 1, 0, &m);
+        GNg::sMAT33 bm; GNg::M33GetMove(&bm, 0.0f, -10.0f);
+        GNg::Draw2DBezier(GNg::sVEC2(520, 700), GNg::sVEC2(540, 650), GNg::sVEC2(580, 650),
+                          GNg::sVEC2(600, 700), 6, 0xFF3080E0u, 1, &bm);
+    }
+} // AppDisplay2D
 
 } // extern "C"
 

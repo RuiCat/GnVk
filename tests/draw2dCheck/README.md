@@ -9,7 +9,7 @@
 离屏目标是 sRGB 格式（format=50）：传入颜色按线性解释、写入时 sRGB 编码
 （0xE0→241、0x30→120、0x80→188）。断言阈值按 sRGB 传递函数校准。
 
-## 站点表（43 = 22 golden + 21 图元）
+## 站点表（55 = 22 golden + 21 图元 + 12 变换）
 
 | 站点 | 锁的行为 |
 |---|---|
@@ -33,10 +33,18 @@
 | d2d.bezier.on / off | 三次贝塞尔 t=0.5 点（(p0+3p1+3p2+p3)/8）有色、曲线下背景 |
 | d2d.roundrect.center / cornerCut / edge | 圆角矩形中心/顶边有色、尖角位置被切 |
 | d2d.bezierQuad.on / off | 二次贝塞尔 t=0.5 点有色、曲线下背景 |
+| d2d.xf.translateOn / off | T(60,0) 传值平移后位置有色、原位置背景 |
+| d2d.xf.identityParity | 旧 API 与 xf=单位阵重载同色（nullptr 路径逐位一致） |
+| d2d.xf.rotateCenter / cornerOut | 绕心 45°（T(-c)·R·T(c) 复合）中心有色、原角点背景 |
+| d2d.xf.scaleOn / off | S(2,1) 加宽区有色、原区背景 |
+| d2d.xf.composeST / composeTS | 先缩放后平移 vs 先平移后缩放落点不同（顺序不可交换） |
+| d2d.xf.ellipseX / ellipseY | 绕心非均匀缩放圆→椭圆：x 半径 40、y 半径仍 20 |
+| d2d.xf.bezier | 贝塞尔控制点随矩阵变换（仿射不变性）t=0.5 点位移 |
 
 ## 已知约定
 
 - 字体先行 warmup（历史兼容，与 uiCheck 同口径）：首笔 OutText 初始化字体图集/默认纹理。
 - 混合模式 15 种只实现 6 种（其余 fallback NORMAL）——新实现一种必须来这里加 A/B 站点（库 P7）。
-- 图元画布 640×560（P1 扩展）；图元实现在 L2 graphics/GN_2Dprims.cpp（CPU 细分→退化 quad 进批，
+- 图元画布 640×720（P2 扩展）；变换用既有 sMAT33（行向量口径，M33Get*/MultM33T 构造复合），
+  线宽为屏幕像素不随矩阵缩放；图元实现在 L2 graphics/GN_2Dprims.cpp（CPU 细分→退化 quad 进批，
   零批处理/着色器改动）；耳切对数值退化输入有 guard 兜底（放弃剩余部分，不静默画错）。

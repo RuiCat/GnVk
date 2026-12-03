@@ -2,6 +2,18 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — 2D 库 P2 落地：传值变换 11 个 xf 重载（draw2dCheck 55/55、单测 1029/0）
+
+- Q5 传值落地：ImageDraw/ImageDraw4P×2 + 8 图元各增 `const sMAT33 *xf` 重载；
+  顶点 CPU 批组装时过矩阵，着色器零改动；无全局状态无 Push/Pop。
+- **复用既有 sMAT33**（实测发现引擎已有全套 M33Get*/MultM33T 数学），不新造 sMAT2D——
+  偏差如实登记计划；行向量口径（平移第三行）、角度=度、MultM33T(A,B)=先A后B。
+- 旧签名符号保留（static impl + nullptr 转发），golden 22 站点零回归实证逐位不变；
+  线宽为屏幕像素不随矩阵缩放（口径登记）。
+- 验收：draw2dCheck 43→55（+12：平移/单位阵 parity/绕心旋转/非均匀缩放/复合顺序不可交换/
+  圆→椭圆/贝塞尔仿射不变性）；单测 1024→1029（+5 矩阵代数）；ABI +11 重载零移除。
+  回滚点 snap-20261203-135600。
+
 ## 2026-12-03 — 2D 库 P1 落地：8 个图元 API（draw2dCheck 43/43，golden 零回归）
 
 - 新增 Draw2DPoint/Circle/Ring/Arc/Polygon/RoundRect/Bezier/BezierQuad（GN 风格命名，

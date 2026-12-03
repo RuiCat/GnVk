@@ -57,7 +57,9 @@ VkDescriptorSet ResolveDrawDescriptorSet(sIMAGE *img) {
 } // namespace
 
 // 2D 绘制
-void ImageDraw(sIMAGE *img, int x, int y, int w, int h, unsigned int color, unsigned short texID, unsigned short blendmode, float u1, float v1, float u2, float v2) {
+// P2（2D_LIBRARY_PLAN，Q5 传值）：xf 为可选仿射矩阵（sMAT33 行向量口径），
+// 顶点在批组装时过矩阵；nullptr 跳过变换，旧路径逐位不变。
+static void imageDrawImpl(sIMAGE *img, int x, int y, int w, int h, unsigned int color, unsigned short texID, unsigned short blendmode, float u1, float v1, float u2, float v2, const sMAT33 *xf) {
     if(!GN_Vk.initialized) return;
     // Allow null image for solid color drawing (used by text/line drawing)
     if(img && !img->vkImageView) return;
@@ -145,13 +147,30 @@ void ImageDraw(sIMAGE *img, int x, int y, int w, int h, unsigned int color, unsi
             case 4: c2 = zero; c3 = zero; break; // eNEAR_BOTTOM
             default: break;
         }
-        ImageDraw4P(nullptr, x, y, (int)dw, (int)dh, c0, c1, c2, c3, blendmode);
+        ImageDraw4P(nullptr, x, y, (int)dw, (int)dh, c0, c1, c2, c3, blendmode, xf);
         return;
     }
-    VkVertex vv[6] = {{(float)x, (float)y, u0, v0, r, g, b, a}, {x2, (float)y, ue, v0, r, g, b, a}, {x2, y2, ue, ve, r, g, b, a}, {(float)x, (float)y, u0, v0, r, g, b, a}, {x2, y2, ue, ve, r, g, b, a}, {(float)x, y2, u0, ve, r, g, b, a}};
+    float cx[4] = {(float)x, x2, x2, (float)x}, cy[4] = {(float)y, (float)y, y2, y2};
+    if(xf) {
+        for(int i = 0; i < 4; ++i) {
+            float tx = cx[i] * xf->m11 + cy[i] * xf->m21 + xf->m31;
+            float ty = cx[i] * xf->m12 + cy[i] * xf->m22 + xf->m32;
+            cx[i] = tx; cy[i] = ty;
+        }
+    }
+    VkVertex vv[6] = {{cx[0], cy[0], u0, v0, r, g, b, a}, {cx[1], cy[1], ue, v0, r, g, b, a}, {cx[2], cy[2], ue, ve, r, g, b, a}, {cx[0], cy[0], u0, v0, r, g, b, a}, {cx[2], cy[2], ue, ve, r, g, b, a}, {cx[3], cy[3], u0, ve, r, g, b, a}};
     if(!GrowVBufIfNeeded(6)) return;
     memcpy(GN_Vk.vbuf + GN_Vk.vcnt, vv, sizeof(vv));
     GN_Vk.vcnt += 6;
+}
+
+// 旧签名转发（符号不变，行为逐位不变）
+void ImageDraw(sIMAGE *img, int x, int y, int w, int h, unsigned int color, unsigned short texID, unsigned short blendmode, float u1, float v1, float u2, float v2) {
+    imageDrawImpl(img, x, y, w, h, color, texID, blendmode, u1, v1, u2, v2, nullptr);
+}
+// P2 新重载：显式传矩阵（Q5 传值，无全局状态）
+void ImageDraw(sIMAGE *img, int x, int y, int w, int h, unsigned int color, unsigned short texID, unsigned short blendmode, float u1, float v1, float u2, float v2, const sMAT33 *xf) {
+    imageDrawImpl(img, x, y, w, h, color, texID, blendmode, u1, v1, u2, v2, xf);
 }
 
 void LineFrame2dDraw(int x, int y, int w, int h, int lw, unsigned int color, unsigned short blend) {
@@ -165,10 +184,10 @@ void LineFrame2dDraw(int x, int y, int w, int h, int lw, unsigned int color, uns
 }
 
 // 4-vertex quad with per-vertex colors — supports gradient effects
-void ImageDraw4P(sIMAGE *img, int x, int y, int w, int h,
+static void imageDraw4PImpl(sIMAGE *img, int x, int y, int w, int h,
                  unsigned int c0, unsigned int c1,
                  unsigned int c2, unsigned int c3,
-                 unsigned short blend) {
+                 unsigned short blend, const sMAT33 *xf) {
     if(!GN_Vk.initialized) return;
     if(img && !img->vkImageView) return;
     if(!GN_Vk.vbuf) {
@@ -188,21 +207,39 @@ void ImageDraw4P(sIMAGE *img, int x, int y, int w, int h,
     auto fb = [](unsigned int c) -> float { return (c & 0xff) / 255.0f; };
     float u0 = 0.0f, v0 = 0.0f, ue = img ? img->uRange : 1.0f, ve = img ? img->vRange : 1.0f;
     float x2 = x + w, y2 = y + h;
+    float cx[4] = {(float)x, x2, x2, (float)x}, cy[4] = {(float)y, (float)y, y2, y2};
+    if(xf) {
+        for(int i = 0; i < 4; ++i) {
+            float tx = cx[i] * xf->m11 + cy[i] * xf->m21 + xf->m31;
+            float ty = cx[i] * xf->m12 + cy[i] * xf->m22 + xf->m32;
+            cx[i] = tx; cy[i] = ty;
+        }
+    }
     VkVertex vv[6] = {
-        {(float)x, (float)y, u0, v0, fr(c0), fg(c0), fb(c0), fc(c0)},
-        {(float)x2, (float)y, ue, v0, fr(c1), fg(c1), fb(c1), fc(c1)},
-        {(float)x2, (float)y2, ue, ve, fr(c2), fg(c2), fb(c2), fc(c2)},
-        {(float)x, (float)y, u0, v0, fr(c0), fg(c0), fb(c0), fc(c0)},
-        {(float)x2, (float)y2, ue, ve, fr(c2), fg(c2), fb(c2), fc(c2)},
-        {(float)x, (float)y2, u0, ve, fr(c3), fg(c3), fb(c3), fc(c3)}};
+        {cx[0], cy[0], u0, v0, fr(c0), fg(c0), fb(c0), fc(c0)},
+        {cx[1], cy[1], ue, v0, fr(c1), fg(c1), fb(c1), fc(c1)},
+        {cx[2], cy[2], ue, ve, fr(c2), fg(c2), fb(c2), fc(c2)},
+        {cx[0], cy[0], u0, v0, fr(c0), fg(c0), fb(c0), fc(c0)},
+        {cx[2], cy[2], ue, ve, fr(c2), fg(c2), fb(c2), fc(c2)},
+        {cx[3], cy[3], u0, ve, fr(c3), fg(c3), fb(c3), fc(c3)}};
     if(!GrowVBufIfNeeded(6)) return;
     memcpy(GN_Vk.vbuf + GN_Vk.vcnt, vv, sizeof(vv));
     GN_Vk.vcnt += 6;
 }
+void ImageDraw4P(sIMAGE *img, int x, int y, int w, int h,
+                 unsigned int c0, unsigned int c1, unsigned int c2, unsigned int c3,
+                 unsigned short blend) {
+    imageDraw4PImpl(img, x, y, w, h, c0, c1, c2, c3, blend, nullptr);
+}
+void ImageDraw4P(sIMAGE *img, int x, int y, int w, int h,
+                 unsigned int c0, unsigned int c1, unsigned int c2, unsigned int c3,
+                 unsigned short blend, const sMAT33 *xf) {
+    imageDraw4PImpl(img, x, y, w, h, c0, c1, c2, c3, blend, xf);
+}
 
 // Float-vertex overload: uses caller-provided vertex positions
-void ImageDraw4P(sIMAGE *img, float *vt, unsigned int color, unsigned short texID,
-                 unsigned short blend, float u1, float v1, float u2, float v2) {
+static void imageDraw4PVtImpl(sIMAGE *img, float *vt, unsigned int color, unsigned short texID,
+                 unsigned short blend, float u1, float v1, float u2, float v2, const sMAT33 *xf) {
     if(!GN_Vk.initialized) return;
     if(img && !img->vkImageView) return;
     if(!GN_Vk.vbuf) {
@@ -218,11 +255,27 @@ void ImageDraw4P(sIMAGE *img, float *vt, unsigned int color, unsigned short texI
     vkCmdBindDescriptorSets(GN_Vk.commandBuffers[GN_Vk.currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineLayout, 0, 1, &ds, 0, 0);
 
     float r = ((color >> 16) & 0xff) / 255.0f, g = ((color >> 8) & 0xff) / 255.0f, b = (color & 0xff) / 255.0f, a = ((color >> 24) & 0xff) / 255.0f;
+    float px[4] = {vt[0], vt[2], vt[4], vt[6]}, py[4] = {vt[1], vt[3], vt[5], vt[7]};
+    if(xf) {
+        for(int i = 0; i < 4; ++i) {
+            float tx = px[i] * xf->m11 + py[i] * xf->m21 + xf->m31;
+            float ty = px[i] * xf->m12 + py[i] * xf->m22 + xf->m32;
+            px[i] = tx; py[i] = ty;
+        }
+    }
     VkVertex vv[6] = {
-        {vt[0], vt[1], u1, v1, r, g, b, a}, {vt[2], vt[3], u2, v1, r, g, b, a}, {vt[4], vt[5], u2, v2, r, g, b, a}, {vt[0], vt[1], u1, v1, r, g, b, a}, {vt[4], vt[5], u2, v2, r, g, b, a}, {vt[6], vt[7], u1, v2, r, g, b, a}};
+        {px[0], py[0], u1, v1, r, g, b, a}, {px[1], py[1], u2, v1, r, g, b, a}, {px[2], py[2], u2, v2, r, g, b, a}, {px[0], py[0], u1, v1, r, g, b, a}, {px[2], py[2], u2, v2, r, g, b, a}, {px[3], py[3], u1, v2, r, g, b, a}};
     if(!GrowVBufIfNeeded(6)) return;
     memcpy(GN_Vk.vbuf + GN_Vk.vcnt, vv, sizeof(vv));
     GN_Vk.vcnt += 6;
+}
+void ImageDraw4P(sIMAGE *img, float *vt, unsigned int color, unsigned short texID,
+                 unsigned short blend, float u1, float v1, float u2, float v2) {
+    imageDraw4PVtImpl(img, vt, color, texID, blend, u1, v1, u2, v2, nullptr);
+}
+void ImageDraw4P(sIMAGE *img, float *vt, unsigned int color, unsigned short texID,
+                 unsigned short blend, float u1, float v1, float u2, float v2, const sMAT33 *xf) {
+    imageDraw4PVtImpl(img, vt, color, texID, blend, u1, v1, u2, v2, xf);
 }
 
 // Rotation drawing: apply 2D rotation around center point (cx,cy within 0..1)

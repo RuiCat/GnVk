@@ -86,5 +86,21 @@ void Draw2DRoundRect(float x, float y, float w, float h, float radius, unsigned 
 void Draw2DBezier(const sVEC2 &p0, const sVEC2 &p1, const sVEC2 &p2, const sVEC2 &p3, float width, unsigned int color, unsigned short blend = 1); // 三次，描边
 void Draw2DBezierQuad(const sVEC2 &p0, const sVEC2 &p1, const sVEC2 &p2, float width, unsigned int color, unsigned short blend = 1); // 二次，描边
 
+// ── P2 变换重载（Q5 传值）：xf 为 sMAT33 仿射矩阵（行向量口径，平移在第三行；
+// 构造用 M33GetMove/M33GetScale/M33GetRot，复合用 MultM33T(A,B)=A 先 B 后）。
+// 顶点在 CPU 批组装时过矩阵，着色器零改动；xf=nullptr 与旧签名逐位一致。
+// 线宽口径：描边宽度为屏幕像素，不随矩阵缩放（如实登记）。
+void ImageDraw(sIMAGE *img, int x, int y, int w, int h, unsigned int color, unsigned short texID, unsigned short blendmode, float u1, float v1, float u2, float v2, const sMAT33 *xf);
+void ImageDraw4P(sIMAGE *img, int x, int y, int w, int h, unsigned int c0, unsigned int c1, unsigned int c2, unsigned int c3, unsigned short blend, const sMAT33 *xf);
+void ImageDraw4P(sIMAGE *img, float *vt, unsigned int color, unsigned short texID, unsigned short blend, float u1, float v1, float u2, float v2, const sMAT33 *xf);
+void Draw2DPoint(float x, float y, float size, unsigned int color, unsigned short blend, const sMAT33 *xf);
+void Draw2DCircle(float cx, float cy, float radius, unsigned int color, unsigned short blend, int segments, const sMAT33 *xf);
+void Draw2DRing(float cx, float cy, float innerR, float outerR, unsigned int color, unsigned short blend, int segments, const sMAT33 *xf);
+void Draw2DArc(float cx, float cy, float radius, float startDeg, float endDeg, float width, unsigned int color, unsigned short blend, int segments, const sMAT33 *xf);
+void Draw2DPolygon(const sVEC2 *pts, int count, unsigned int color, unsigned short blend, const sMAT33 *xf);
+void Draw2DRoundRect(float x, float y, float w, float h, float radius, unsigned int color, unsigned short blend, const sMAT33 *xf);
+void Draw2DBezier(const sVEC2 &p0, const sVEC2 &p1, const sVEC2 &p2, const sVEC2 &p3, float width, unsigned int color, unsigned short blend, const sMAT33 *xf);
+void Draw2DBezierQuad(const sVEC2 &p0, const sVEC2 &p1, const sVEC2 &p2, float width, unsigned int color, unsigned short blend, const sMAT33 *xf);
+
 }; // namespace GNg
 #endif // _GN_2DDRAW_H_

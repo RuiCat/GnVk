@@ -67,15 +67,19 @@
 - 验收：**draw2dCheck 43/43**（22 golden 零回归 + 21 图元站点一次全过）；
   ABI 恰好新增 8 符号、零移除；无 MSAA 硬边口径如实登记。
 
-### Phase 2 · 变换（G2，Q5=传值）
+### Phase 2 · 变换（G2，Q5=传值）✅ 已落地（2026-12-03）
 
-- `sMAT2D`（2×3 仿射，纯值类型）+ 纯函数复合 `Mat2dMult/Translate/Rotate/Scale/Identity`；
-  **无全局状态、无 Push/Pop**——绘制 API 增可选 `const sMAT2D *xf` 参数（默认 nullptr=恒等），
-  顶点在 CPU 批组装时过传入矩阵（着色器零改动，保 parity）。
-- 旧签名不动：新参数走新增重载或默认参（内部 API 默认参变更需 ABI 登记口径核对）。
-- 与 sTRANSF2D/cVIEW2D 的关系：视口映射仍在最外层，传入矩阵作用于后台坐标；
-  cFRAME 动画不变（参数式）。
-- 验收：矩阵复合与手算逐像素一致、nullptr 与恒等矩阵 parity、旋转+缩放+平移叠加断言。
+- **实测偏差登记**：引擎已有 `sMAT33`（GN_2Dmath.h）+ 全套构造/复合函数
+  （M33GetMove/GetScale/GetRot、MultM33T/L、M33Mult*），**复用之，不新造 sMAT2D**——
+  避免重复类型。口径：行向量（p'=p·M，平移在第三行），角度=度，MultM33T(A,B)=A·B=先A后B。
+- **无全局状态、无 Push/Pop**：11 个 xf 重载（ImageDraw + ImageDraw4P×2 + 8 图元），
+  参数 `const sMAT33 *xf`；顶点在 CPU 批组装时过矩阵（着色器零改动）。
+- 旧签名符号保留：实现改 static impl + 旧签名转发 nullptr + 新重载传 xf，
+  nullptr 路径逐位不变（golden 22 站点零回归实证）。
+- 线宽口径如实登记：描边宽度为屏幕像素，不随矩阵缩放。
+- 验收：**draw2dCheck 55/55**（+12 xf 站点：平移/单位阵 parity/绕心旋转/非均匀缩放/
+  复合顺序不可交换/圆→椭圆/贝塞尔变换）；**单测 1029/0**（+5 矩阵代数：恒等/rot90/
+  Mult 顺序/绕心复合/非均匀缩放）；ABI 新增 11 重载符号、旧符号零移除。
 
 ### Phase 3 · 渐变/填充扩展（G3）
 
