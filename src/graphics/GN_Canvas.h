@@ -1,0 +1,83 @@
+#ifndef _GN_CANVAS_H_
+#define _GN_CANVAS_H_
+// GN_Canvas.h — 2D 立即模式画布骨架（canvas-c0-c7 C0，L2）。
+//
+// cCANVAS2D = 既有 2D 公共面（GN_2Ddraw.h）之上的画布会话：CanvasBegin 校验活跃 2D
+// pass 并可选切入离屏目标（sIMAGE::BeginRender）；CanvasEnd 离屏还原 activeRT/clip/
+// 管线缓存（sIMAGE::EndRender，P5）、屏幕 no-op；CanvasClear 以 NULL 混合整幅覆盖当前目标。
+// sCANVAS_SCOPE = RAII 守卫（构造 Begin 析构 End，参照 sFRAME_3D_SCOPE）。
+// sCANVAS_STATE = 状态栈值快照（K4/C21 预留 style/clip/font/lineWidth/cap/join，C1+ 消费）。
+// 边界：纯 CPU 编排 + 既有 2D API，零 GN_Vk 直引；路径/样式/状态栈逻辑归 C1+。
+// always-on 守卫（D2/D8）：漏 End / 嵌套 Begin 在 release 构建同样生效，不依赖 GN_DEBUG。
+#include "containers/baseTypes.h" // GN_API
+#include "GN_ImageTypes.h"        // sIMAGE（含 RenderTargetGet 活跃 RT 查询）
+#include "GN_2Dmath.h"            // sMAT33 / sRECT
+
+namespace GNg {
+
+// 状态栈值快照（K4）：C1 Save/Restore 按值压/弹栈（Q5 状态按值传底层）。
+// C0 只预留字段与默认值：style 为纯色占位（C3 接 sCANVAS_STYLE 值对象）；
+// font 为 void* 占位（C5 接 cTEXT_ART，避免依赖 GN_USING_UTILITY_LIB 头）。
+struct GN_API sCANVAS_STATE {
+    sMAT33 aTransform = sMAT33(true);        // 当前仿射矩阵（默认单位阵）
+    float aGlobalAlpha = 1.0f;               // 全局不透明度 0..1
+    unsigned short aBlend = 1;               // eBLEND_MODE（默认 NORMAL）
+    sRECT aClipRect = sRECT(0, 0, 0, 0);     // C4b 剪裁矩形预留
+    bool aHasClip = false;                   // C4b 是否启用剪裁
+    unsigned int aFillColor = 0xFFFFFFFFu;   // C3 填充样式预留（纯色占位）
+    unsigned int aStrokeColor = 0xFFFFFFFFu; // C3 描边样式预留（纯色占位）
+    void *aFont = nullptr;                   // C5 字体预留（cTEXT_ART*）
+    float aLineWidth = 1.0f;                 // C2 描边宽度（屏幕像素，不随矩阵缩放）
+    unsigned char aLineCap = 0;              // C2 端点样式预留（0=butt）
+    unsigned char aLineJoin = 0;             // C2 拐角样式预留（0=miter）
+};
+
+// 画布会话（C0 骨架）：同一时刻进程内至多一个活跃画布（嵌套 Begin 拒绝，C18）。
+class GN_API cCANVAS2D {
+  public:
+    // 状态栈深度上限（K4）：溢出 always-on 守卫拒绝、不 OOB（C1 Save 消费）
+    static constexpr int STATE_STACK_MAX = 32;
+
+    cCANVAS2D();
+    // always-on 漏 End 守卫（D2/D8）：析构仍 active → GN_LogErr + 计数 + 强制 End 还原。
+    // 不依赖 GN_DEBUG/NDEBUG；计数经 CanvasGuardViolations() 查询（验收断言用）。
+    ~cCANVAS2D();
+    cCANVAS2D(const cCANVAS2D &) = delete;
+    cCANVAS2D &operator=(const cCANVAS2D &) = delete;
+
+    //开始画布会话(目标图像；nullptr=屏幕当前 2D pass)。校验活跃 2D pass（ViewCur）；
+    //target 非空走 sIMAGE::BeginRender(0,false,true) 离屏 CLEAR。嵌套 Begin 拒绝
+    //（本画布已活跃 / 其它画布活跃 / 引擎已在 RT 趟，C18）：GN_LogErr + return false。
+    bool CanvasBegin(sIMAGE *target = nullptr);
+    //结束画布会话：离屏走 sIMAGE::EndRender 还原 activeRT/clip/管线缓存（P5）；
+    //屏幕 no-op。未活跃时幂等 no-op 返回 false。
+    bool CanvasEnd();
+    //以 NULL 混合整幅覆盖当前目标为 color(0xAARRGGBB，与 ImageDraw 同口径)；未活跃告警 no-op。
+    void CanvasClear(unsigned int color);
+    bool CanvasActive() const;    // 会话是否活跃
+    sIMAGE *CanvasTarget() const; // 当前目标（nullptr=屏幕；非拥有）
+    // always-on 漏 End 守卫累计触发次数（进程级；验收断言用）
+    static unsigned int CanvasGuardViolations();
+
+  private:
+    sIMAGE *aTarget; // 当前目标（nullptr=屏幕；非拥有，生命周期归调用方）
+    bool aActive;    // 会话活跃标记
+    // C1 状态栈预留（K4/C21）：Save/Restore 由 C1 在 GN_CanvasState.cpp 实现；
+    // 溢出守卫（always-on return）随 C1 落地，C0 只预留存储与深度。
+    sCANVAS_STATE aStateStack[STATE_STACK_MAX];
+    int aStateDepth;
+};
+
+// RAII 画布守卫（参照 sFRAME_3D_SCOPE）：构造 CanvasBegin、析构 CanvasEnd。
+// Begin 被拒绝（嵌套/无活跃 pass）时析构不 End（不误关外层会话）。
+struct GN_API sCANVAS_SCOPE {
+    cCANVAS2D &aCanvas;
+    bool aStarted;
+    sCANVAS_SCOPE(cCANVAS2D &canvas, sIMAGE *target = nullptr);
+    ~sCANVAS_SCOPE();
+    sCANVAS_SCOPE(const sCANVAS_SCOPE &) = delete;
+    sCANVAS_SCOPE &operator=(const sCANVAS_SCOPE &) = delete;
+};
+
+}; // namespace GNg
+#endif // _GN_CANVAS_H_

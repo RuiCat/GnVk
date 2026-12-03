@@ -16,6 +16,7 @@ GN_3Dscene.h
 GN_3Dskeleton.h
 GN_3Dtexture.h
 GN_AnimBlend.h
+GN_Canvas.h
 GN_Character.h
 GN_Entity.h
 GN_GameClock.h

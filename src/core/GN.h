@@ -170,6 +170,7 @@ extern GN_API unsigned int GT_SystemInited; //标记引擎系统各部分是否�
 #include "GN_2Dtype.h" //2D图形处理用到的一些其它数据结构 功能标志定义等
 #include "_Vulkan/GN_VkApi.h" //Vulkan 公共渲染 API（S2：不再透传 GN_VkContext 内部状态；引擎内部另 include GN_Vk.h）
 #include "GN_2D.h" //2D复合图形绘制 线绘制 屏幕截图 绘图屏幕比例控制 画中画子视图功能
+#include "GN_Canvas.h" //2D立即模式画布骨架（canvas-c0-c7 C0）：Begin/End/Clear + RAII守卫 + 状态结构预留
 #include "GN_Input.h" //集合各种键盘 鼠标 触摸屏等输入的数据 记录和回放输入操作 便捷计时器等 是引擎比较实用的一个模块
 #include "GN_InputMap.h" //动作映射：键位与游戏语义分离 + 每帧边沿检测（P0）
 #include "GN_Init.h" //控制引擎整体运行流程 自动更新 运行错误修复和一些方便的引擎系统初始化方法 包括处理加载ini文件 简化用户使用引擎程序框架

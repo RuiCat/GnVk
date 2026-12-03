@@ -46,7 +46,7 @@
 - UI 组件验收：`make uiCheck`（`tests/uiCheck/`）。无窗口离屏驱动 cSLIDER/cSELECT_CALL/
   cSCROLL_LIST/cUI_GROUP + 文本，注入合成鼠标状态，断言逻辑迁移 + 交互回调 + 像素回读（15 站点）。
 - 2D 绘制面 golden：`make draw2dCheck`（`tests/draw2dCheck/`）。不驱动 UI，直接画标准图案
-  （纯色/纹理/渐变/线段/边框/旋转/嵌套剪裁/6 混合/文本）→ 像素断言（99 站点，sRGB 编码口径；含图元 21 + 变换 12 + 渐变填充 11 + 动画 3 + 剪裁 10 + 图层 8 + 混合文本 3 + DitherBlur 2 + 可分离混合 6 + golden 全帧哈希 1 站点）。
+  （纯色/纹理/渐变/线段/边框/旋转/嵌套剪裁/6 混合/文本）→ 像素断言（107 站点，sRGB 编码口径；含图元 21 + 变换 12 + 渐变填充 11 + 动画 3 + 剪裁 10 + 图层 8 + 混合文本 3 + DitherBlur 2 + 可分离混合 6 + golden 全帧哈希 1 + 画布骨架 8 站点）。画布骨架 8 站点（canvas-c0-c7 C0：屏幕 2 + 离屏 3 + 守卫 2 + RAII 1）在独立帧 0/1 运行并独立 grab，golden 基线帧（帧 2）逐字节不变。
 - 示例冒烟：`make smoke`（`tests/smoke/runSamples.sh`）—— headlessCheck / uiCheck / cornellBox /
   mmdViewer / imoScene / gpuCheck 各跑 8 帧（`SMOKE_FRAMES=N` 可调）。缺模型资源的示例
   只画背景，判据是「跑完不崩」。
@@ -77,8 +77,8 @@
 | gpuCheck 文件 | 24 |
 | gpuCheck 实跑 | `pass=172 fail=0 skip=0` |
 | 单测实跑 | `1050 cases, 0 failed, 0 assertions failed` |
-| src 源文件 | 230 个 .cpp |
-| src 总行数 | 106123 |
+| src 源文件 | 231 个 .cpp |
+| src 总行数 | 106293 |
 | 编译产物着色器 | 63 个 .spv |
 
 <!-- AUTO-STATS:END -->
