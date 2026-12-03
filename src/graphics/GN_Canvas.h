@@ -190,6 +190,35 @@ class GN_API cCANVAS2D {
     // 线性/径向/图案走画布侧扫描带（1px 带 × 跨度四顶点色/UV）→ 既有批。空路径 no-op。
     void CanvasFillStyle(const cPATH2D &path, eCANVAS_FILL_RULE rule = eCANVAS_FILL_NONZERO);
 
+    // ── C4b 剪裁/合成（canvas-c0-c7 C4b，C16/C17/C19/C25；additive，c0-c3 行零改动）──
+    // 实现：GN_CanvasClip.cpp。剪裁状态按 §5.4e 走全局归属，不做画布私有剪裁栈：
+    // 矩形剪裁压「全局 scissor 嵌套栈」（ViewCur->ScissorRectSetup/Remove，与 UI 直接
+    // 调用可互操作）；路径剪裁压库 stencil 位平面（ClipPath2DPushEx，C4a 修复）。
+    // 新全局绘制态变更前封批（C25/DA-1202-02）由下层库负责：ScissorSetup→GN_VkSetScissor
+    // 在批级 scissor 变化处封批，ClipPath2DPushEx 掩码趟先 FlushVertexBatch；画布不新增
+    // 直接设状态的旁路。栈外全局态登记（C25）：alphaDirection 作用于画布纯色绘制
+    //（ImageDraw 纯色方向性 alpha 渐变，见帧8站点）；alphaColorKey 无读取方（仅写入状态，
+    // 画布行为不受影响）。两者均不入画布状态栈。
+    // 矩形剪裁（目标像素空间，不随 aTransform）：压入全局 scissor 栈并与当前层求交（嵌套）。
+    // 成功返回 true。w/h<=0、与当前顶层求交为空、栈深达 32（GN_2D.cpp 同口径）→
+    // GN_LogErr + CanvasClipGuardViolations 计数 + return false（空集无法用 scissor 表达；
+    // 全局库 RectOverlap 对空集产生负宽→uint32 巨幅，画布不复制该 OOB 口径，C15/A4-1）。
+    bool CanvasClipRect(int x, int y, int w, int h);
+    // 路径剪裁（nonzero/evenodd 孔洞）：PathFlatten → 当前矩阵变换到目标像素空间 →
+    // ClipPath2DPushEx 压位平面（≤8 层，与前层求交）。屏幕 pass 才有效：画布会话在离屏
+    // 目标 / 引擎 RT 趟无 stencil / 第 9 层 / 空路径 / 非法 rule → GN_LogErr +
+    // CanvasClipGuardViolations 计数 + return false（K1 错误语义：如实降级，不静默）。
+    // 成功时记录目标空间轮廓几何，供 RT 往返（EndRTRenderPass 的 ClipPath2DReset）后由
+    // Save/Restore 重推（C19）；画布在其会话内独占库 stencil 栈，外部 push/pop 不支持（登记）。
+    bool CanvasClipPath(const cPATH2D &path, eCANVAS_FILL_RULE rule = eCANVAS_FILL_NONZERO);
+    // 剪裁/合成守卫累计触发次数（非法矩形/空交/栈满/路径剪裁降级/重推失败/混合值钳制；
+    // 进程级，验收断言用）。
+    static unsigned int CanvasClipGuardViolations();
+    // 当前画布压入的路径剪裁层数（0..8；Save/Restore/C19 断言用）。
+    int CanvasClipLayerCount() const;
+    // 当前全局 scissor 栈深（ViewCur->ScissorRectGet 转发；未活跃/无视口返回 0）。
+    int CanvasScissorDepth() const;
+
   private:
     sIMAGE *aTarget; // 当前目标（nullptr=屏幕；非拥有，生命周期归调用方）
     bool aActive;    // 会话活跃标记
@@ -198,6 +227,32 @@ class GN_API cCANVAS2D {
     sCANVAS_STATE aStateStack[STATE_STACK_MAX];
     int aStateDepth;
     sCANVAS_STATE aState; // C1 当前状态（Save 压栈 / Restore 弹回；K4/Q5 画布自有）
+
+    // ── C4b 剪裁账本（additive；c0-c3 成员与布局前缀零改动）──
+    // 路径剪裁层几何（目标像素空间）用于跨 RT 重推：RT 往返清 stencil（ClipPath2DReset）
+    // 但画布记录仍在，Restore/下一次路径剪裁时按记录重放（C19）。
+    struct sCANVAS_CLIP_LAYER {
+        std::vector<sVEC2> aPts; // 轮廓顶点拼接（已过矩阵，目标像素空间）
+        std::vector<int> aEnds;  // 每条轮廓末点下标+1
+        int aRule = 0;           // eCANVAS_FILL_RULE（0=nonzero 1=evenodd）
+    };
+    static constexpr int CLIP_LAYER_MAX = 8; // 与库 stencil 位平面上限同口径
+    sCANVAS_CLIP_LAYER aClipLayers[CLIP_LAYER_MAX];
+    int aClipLayerCount = 0;                 // 画布已压入的路径剪裁层数
+    // 本画布压入的 scissor 层日志（存 push 前栈深）：Restore 只弹自己的层，
+    // 顶层不是本画布的层（UI 交错）时停止回收、不误弹（C19）。
+    int aScissorPushLog[STATE_STACK_MAX] = {};
+    int aScissorPushCount = 0;
+    // Save 快照（与 C1 状态栈同深同步）：全局 scissor 栈深 + 画布路径层数 + push 日志游标。
+    int aClipSnapScissor[STATE_STACK_MAX] = {};
+    int aClipSnapLayer[STATE_STACK_MAX] = {};
+    int aClipSnapPush[STATE_STACK_MAX] = {};
+    int aClipSnapDepth = 0;
+    void canvasClipOnSave();        // GN_CanvasState.cpp CanvasSave 末尾钩子（additive）
+    void canvasClipOnRestore();     // GN_CanvasState.cpp CanvasRestore 弹栈后钩子（additive）
+    void canvasClipSyncLedger();    // 会话重置（CanvasBegin 归零 aStateDepth）后的账本清理
+    void canvasClipEnsureStencil(); // stencil 被 RT 清空时按记录重推画布路径层
+    void canvasClipDropRecords();   // 只清画布记录、不弹全局层（避免误弹 UI 的 push）
 };
 
 // RAII 画布守卫（参照 sFRAME_3D_SCOPE）：构造 CanvasBegin、析构 CanvasEnd。
@@ -210,6 +265,11 @@ struct GN_API sCANVAS_SCOPE {
     sCANVAS_SCOPE(const sCANVAS_SCOPE &) = delete;
     sCANVAS_SCOPE &operator=(const sCANVAS_SCOPE &) = delete;
 };
+
+// C4b：CanvasSetBlend 的合法值域钳制（0..14 = eBLEND_NULL..eBLEND_DST_ALPHA_MASK）。
+// 越界（含把 int 强转 enum 的非法值）→ GN_LogErr + CanvasClipGuardViolations 计数 +
+// 返回 eBLEND_NORMAL；合法值原样返回。实现在 GN_CanvasClip.cpp（C25 合成态守卫）。
+GN_API eBLEND_MODE canvasBlendClamp(eBLEND_MODE blend);
 
 }; // namespace GNg
 #endif // _GN_CANVAS_H_

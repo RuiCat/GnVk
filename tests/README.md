@@ -46,7 +46,7 @@
 - UI 组件验收：`make uiCheck`（`tests/uiCheck/`）。无窗口离屏驱动 cSLIDER/cSELECT_CALL/
   cSCROLL_LIST/cUI_GROUP + 文本，注入合成鼠标状态，断言逻辑迁移 + 交互回调 + 像素回读（15 站点）。
 - 2D 绘制面 golden：`make draw2dCheck`（`tests/draw2dCheck/`）。不驱动 UI，直接画标准图案
-  （纯色/纹理/渐变/线段/边框/旋转/嵌套剪裁/6 混合/文本）→ 像素断言（289 站点，sRGB 编码口径；含图元 21 + 变换 12 + 渐变填充 11 + 动画 3 + 剪裁 10 + 图层 8 + 混合文本 3 + DitherBlur 2 + 可分离混合 6 + golden 全帧哈希 1 + 画布骨架 8 站点 + 状态栈纯色 34 站点 + 路径填充/描边 98 站点 + 渐变图案样式 30 站点）。画布骨架 8 站点（canvas-c0-c7 C0：屏幕 2 + 离屏 3 + 守卫 2 + RAII 1）在独立帧 0/1 运行并独立 grab，golden 基线帧（帧 2）逐字节不变。状态栈纯色 34 站点（canvas-c0-c7 C1：行为 6 + 像素 28）在帧 0 与新独立帧 3 运行（帧数 3→4），帧 1/2 渲染路径零改动，golden 基线帧（帧 2）逐字节不变。路径填充/描边 98 站点（canvas-c0-c7 C2：行为 6 + 填充像素 30 + 描边像素 62，含 cap×join 全 9 组合×6 探针 + 孔洞/nonzero/evenodd/岛断言 + 屏幕像素宽断言）在帧 0 与新独立帧 4/5 运行（帧数 4→6），帧 1/2/3 渲染路径零改动，golden 基线帧（帧 2）逐字节不变。渐变图案样式 30 站点（canvas-c0-c7 C3：行为 7 + 像素 23，含色标中点/径向中心与边缘/多色标环带/平铺接缝（周期 8 同色跨接缝）/no-repeat 单幅拉伸/变换下平铺/任意方向 45°/样式路径填充（线性/径向/图案）/样式描边边带/globalAlpha 折入）在帧 0 与新独立帧 6 运行（帧数 6→7），帧 1/2/3/4/5 渲染路径零改动，golden 基线帧（帧 2）逐字节不变。C4a 库扩展 19 站点（canvas-c0-c7 C4a：行为 9 + 像素 10，含反馈混合接画布矩阵 xf、反馈混合在 ClipPath 激活时走 stencil 测试变体、screen(9)/darken(6,8) 在 clip 与 RT 上下文不退 NORMAL、ClipPath2DPushEx 多轮廓 evenodd/孔洞与 nonzero 规范孔/同向嵌套=填充）在帧 0 与新独立帧 7 运行（帧数 7→8），帧 1..6 渲染路径零改动，golden 基线帧（帧 2）逐字节不变。
+  （纯色/纹理/渐变/线段/边框/旋转/嵌套剪裁/6 混合/文本）→ 像素断言（326 站点，sRGB 编码口径；含图元 21 + 变换 12 + 渐变填充 11 + 动画 3 + 剪裁 10 + 图层 8 + 混合文本 3 + DitherBlur 2 + 可分离混合 6 + golden 全帧哈希 1 + 画布骨架 8 站点 + 状态栈纯色 34 站点 + 路径填充/描边 98 站点 + 渐变图案样式 30 站点 + 剪裁/合成 37 站点）。画布骨架 8 站点（canvas-c0-c7 C0：屏幕 2 + 离屏 3 + 守卫 2 + RAII 1）在独立帧 0/1 运行并独立 grab，golden 基线帧（帧 2）逐字节不变。状态栈纯色 34 站点（canvas-c0-c7 C1：行为 6 + 像素 28）在帧 0 与新独立帧 3 运行（帧数 3→4），帧 1/2 渲染路径零改动，golden 基线帧（帧 2）逐字节不变。路径填充/描边 98 站点（canvas-c0-c7 C2：行为 6 + 填充像素 30 + 描边像素 62，含 cap×join 全 9 组合×6 探针 + 孔洞/nonzero/evenodd/岛断言 + 屏幕像素宽断言）在帧 0 与新独立帧 4/5 运行（帧数 4→6），帧 1/2/3 渲染路径零改动，golden 基线帧（帧 2）逐字节不变。渐变图案样式 30 站点（canvas-c0-c7 C3：行为 7 + 像素 23，含色标中点/径向中心与边缘/多色标环带/平铺接缝（周期 8 同色跨接缝）/no-repeat 单幅拉伸/变换下平铺/任意方向 45°/样式路径填充（线性/径向/图案）/样式描边边带/globalAlpha 折入）在帧 0 与新独立帧 6 运行（帧数 6→7），帧 1/2/3/4/5 渲染路径零改动，golden 基线帧（帧 2）逐字节不变。C4a 库扩展 19 站点（canvas-c0-c7 C4a：行为 9 + 像素 10，含反馈混合接画布矩阵 xf、反馈混合在 ClipPath 激活时走 stencil 测试变体、screen(9)/darken(6,8) 在 clip 与 RT 上下文不退 NORMAL、ClipPath2DPushEx 多轮廓 evenodd/孔洞与 nonzero 规范孔/同向嵌套=填充）在帧 0 与新独立帧 7 运行（帧数 7→8），帧 1..6 渲染路径零改动，golden 基线帧（帧 2）逐字节不变。C4b 剪裁/合成 37 站点（canvas-c0-c7 C4b：行为 22 + 像素 15，含 ClipRect 封装全局 scissor 栈嵌套求交/空集与退化拒绝、与 UI 交错不误弹、ClipPath nonzero/evenodd 孔洞、RT 往返清 stencil 后按存几何重推、跨 RT scissor 栈还原、blend×context 组合（clip×blend / RT×blend / xf×feedback / feedback+clip）、globalAlpha/blend 钳制、alphaDirection/alphaColorKey 栈外归属）在帧 0 与新独立帧 8 运行（帧数 8→9），帧 1..7 渲染路径零改动，golden 基线帧（帧 2）逐字节不变。
 - 示例冒烟：`make smoke`（`tests/smoke/runSamples.sh`）—— headlessCheck / uiCheck / cornellBox /
   mmdViewer / imoScene / gpuCheck 各跑 8 帧（`SMOKE_FRAMES=N` 可调）。缺模型资源的示例
   只画背景，判据是「跑完不崩」。
@@ -77,8 +77,8 @@
 | gpuCheck 文件 | 24 |
 | gpuCheck 实跑 | `pass=172 fail=0 skip=0` |
 | 单测实跑 | `1050 cases, 0 failed, 0 assertions failed` |
-| src 源文件 | 236 个 .cpp |
-| src 总行数 | 108300 |
+| src 源文件 | 237 个 .cpp |
+| src 总行数 | 108643 |
 | 编译产物着色器 | 63 个 .spv |
 
 <!-- AUTO-STATS:END -->

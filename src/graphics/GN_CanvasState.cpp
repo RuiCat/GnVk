@@ -46,6 +46,7 @@ void cCANVAS2D::CanvasSave() {
         return;
     }
     aStateStack[aStateDepth++] = aState; // 按值压栈（含 C21 预留字段）
+    canvasClipOnSave(); // C4b additive 钩子：记录 scissor 栈深/画布路径层数（C19）
 }
 
 void cCANVAS2D::CanvasRestore() {
@@ -59,6 +60,7 @@ void cCANVAS2D::CanvasRestore() {
         return;
     }
     aState = aStateStack[--aStateDepth]; // 弹栈逐位还原（嵌套 parity）
+    canvasClipOnRestore(); // C4b additive 钩子：回收画布 scissor/重推 RT 后 stencil（C19）
 }
 
 const sCANVAS_STATE &cCANVAS2D::CanvasState() const { return aState; }
@@ -86,6 +88,7 @@ void cCANVAS2D::CanvasSetGlobalAlpha(float alpha) {
 
 void cCANVAS2D::CanvasSetBlend(eBLEND_MODE blend) {
     if (!aActive) { GN_LogErr("cCANVAS2D::CanvasSetBlend: 画布未活跃"); return; }
+    blend = canvasBlendClamp(blend); // C4b additive：0..14 钳制，越界→NORMAL+守卫计数（C20/C25）
     aState.aBlend = (unsigned short)blend; // 绘制透传；反馈环模式 xf 归 c4a（K2）
 }
 

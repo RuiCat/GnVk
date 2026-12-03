@@ -68,5 +68,8 @@ void canvasStylePixelCheck();    // C3 帧6 独立 grab 断言（sites_c3.cpp）
 void canvasClipSites();          // C4a 帧0 行为站点（sites_c4a.cpp）
 void canvasC4aPixelSites();      // C4a 帧7 像素站点绘制（sites_c4a.cpp）
 void canvasC4aPixelCheck();      // C4a 帧7 独立 grab 断言（sites_c4a.cpp）
+void canvasC4bSites();           // C4b 帧0 剪裁/合成行为站点（sites_c4b.cpp）
+void canvasC4bPixelSites();      // C4b 帧8 像素站点绘制（sites_c4b.cpp）
+void canvasC4bPixelCheck();      // C4b 帧8 独立 grab 断言（sites_c4b.cpp）
 
 #endif // DRAW2D_CHECK_H
