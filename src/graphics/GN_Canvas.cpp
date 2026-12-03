@@ -15,6 +15,9 @@ cCANVAS2D *sActiveCanvas = nullptr;
 unsigned int sGuardViolations = 0;
 } // namespace
 
+// additive 查询（C18）：暴露文件内单活跃画布状态，供层入口（GN_CanvasLayer.cpp）跨文件检测另一画布屏幕会话嵌套。
+bool CanvasAnySessionActive() { return sActiveCanvas != nullptr; }
+
 cCANVAS2D::cCANVAS2D() : aTarget(nullptr), aActive(false), aStateDepth(0) {}
 
 cCANVAS2D::~cCANVAS2D() {

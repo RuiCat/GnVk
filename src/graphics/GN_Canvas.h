@@ -344,6 +344,9 @@ class GN_API cCANVAS2D {
     cLAYER2D *aLayer = nullptr;
 };
 
+// additive 查询（C18）：是否有任一画布会话活跃（屏幕/离屏），供层入口跨文件检测嵌套。
+GN_API bool CanvasAnySessionActive();
+
 // RAII 画布守卫（参照 sFRAME_3D_SCOPE）：构造 CanvasBegin、析构 CanvasEnd。
 // Begin 被拒绝（嵌套/无活跃 pass）时析构不 End（不误关外层会话）。
 struct GN_API sCANVAS_SCOPE {

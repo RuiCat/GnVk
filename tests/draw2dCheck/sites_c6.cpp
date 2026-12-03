@@ -96,6 +96,19 @@ void canvasLayerSites() {
         report("d2d.canvas.c6.beginGuards", !nullLayer && !zeroW && !zeroH && d == 3, buf);
         report("d2d.canvas.c6.layerInvalid", !bad.Ready(), "非法入口不创建层目标");
     }
+    // 1b) 跨画布屏幕会话嵌套拒绝（C18，修 c6 升级①：CanvasAnySessionActive 查询暴露 sActiveCanvas）
+    {
+        GNg::cCANVAS2D screenA;
+        GNg::cCANVAS2D layerB;
+        GNg::cLAYER2D lb;
+        const bool aBegan = screenA.CanvasBegin(nullptr);
+        const unsigned int g = GNg::cCANVAS2D::CanvasLayerGuardViolations();
+        const bool bRejected = !layerB.CanvasBeginLayer(&lb, 16, 16, 1);
+        const unsigned int d = GNg::cCANVAS2D::CanvasLayerGuardViolations() - g;
+        screenA.CanvasEnd();
+        std::snprintf(buf, sizeof(buf), "A屏幕=%d B层拒绝=%d guard+%u", (int)aBegan, (int)bRejected, d);
+        report("d2d.canvas.c6.screenSessionNested", aBegan && bRejected && d == 1, buf);
+    }
     // 2) 合法层会话：目标/层访问器、嵌套 Begin 拒绝、End 还原主 pass
     {
         GNg::cCANVAS2D canvas;

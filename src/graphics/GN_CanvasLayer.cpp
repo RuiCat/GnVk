@@ -85,6 +85,11 @@ bool cCANVAS2D::CanvasBeginLayer(cLAYER2D *layer, int w, int h, int msaa) {
         layerGuard("CanvasBeginLayer 引擎已在离屏 RT 趟（activeRT 非空），嵌套拒绝");
         return false;
     }
+    // 另一画布屏幕会话活跃（sActiveCanvas 经 additive 查询暴露）→ 嵌套拒绝（C18，修 c6 升级①）。
+    if (CanvasAnySessionActive()) {
+        layerGuard("CanvasBeginLayer 另一画布屏幕会话活跃，嵌套拒绝（C18）");
+        return false;
+    }
     const int samples = msaaClampSamples(msaa);
     if (!msaaAuxSizeAllowed(w, h, samples)) {
         layerGuard("CanvasBeginLayer 同帧 MSAA 辅助图尺寸变更拒绝（C27：先 CanvasLayerFrameReset）");
