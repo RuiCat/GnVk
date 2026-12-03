@@ -60,7 +60,7 @@ void canvasPixelSites() {
     GNg::cCANVAS2D off;
     off.CanvasBegin(&gCanvasRt);
     off.CanvasClear(0xFF000000u);
-    GNg::ImageDraw(nullptr, 8, 8, 32, 32, 0xFF30E030u, 0, 1);
+    off.CanvasFillRect(8, 8, 32, 32, 0xFF30E030u); // 回归 M-known-defects-60：离屏画布纯色须 nullptr 纹理源（原 aTarget 采样自身→黑）
     off.CanvasEnd();
     GNg::ImageDraw(&gCanvasRt, 300, 200, 48, 48, 0xFFFFFFFFu, 0, 1);
     // End 还原验证：离屏结束后再画屏幕矩形必须落在主帧（P5/G-F 口径）

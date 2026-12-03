@@ -112,7 +112,9 @@ void cCANVAS2D::CanvasSetLineJoin(unsigned char join) {
 void cCANVAS2D::CanvasFillRect(int x, int y, int w, int h, unsigned int color) {
     if (!aActive) { GN_LogErr("cCANVAS2D::CanvasFillRect: 画布未活跃"); return; }
     if (w <= 0 || h <= 0) return; // 退化矩形 no-op（底层同口径）
-    ImageDraw(aTarget, x, y, w, h, canvasApplyAlpha(color, aState.aGlobalAlpha),
+    // 纯色填充纹理源=nullptr（修 M-known-defects-60：原误传 aTarget，离屏会话采样目标自身→黑）；
+    // 绘制目的地由当前活跃 RT 决定（BeginRender），与 ImageDraw 首参=纹理源口径一致。
+    ImageDraw(nullptr, x, y, w, h, canvasApplyAlpha(color, aState.aGlobalAlpha),
               0, aState.aBlend, 0.0f, 0.0f, 0.0f, 0.0f, &aState.aTransform);
 }
 
@@ -128,8 +130,8 @@ void cCANVAS2D::CanvasDrawLine(float x1, float y1, float x2, float y2, unsigned 
     if (dx * dx + dy * dy < 1e-12f) return; // 退化线段守卫（底层 sVEC2 版无 len 守卫，防 NaN 批）
     int lineW = (int)(aState.aLineWidth + 0.5f);
     if (lineW < 1) lineW = 1;
-    Draw2DLine(aTarget, &p1, &p2, lineW, 0.5f,
-               canvasApplyAlpha(color, aState.aGlobalAlpha), 0, aState.aBlend);
+    Draw2DLine(nullptr, &p1, &p2, lineW, 0.5f,
+               canvasApplyAlpha(color, aState.aGlobalAlpha), 0, aState.aBlend); // 纹理源 nullptr（修 M-known-defects-60）
 }
 
 void cCANVAS2D::CanvasStrokeRect(int x, int y, int w, int h, unsigned int color) {
