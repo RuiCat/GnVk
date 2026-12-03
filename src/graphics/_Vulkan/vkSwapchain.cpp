@@ -298,4 +298,10 @@ bool GN_VkGetSwapchainSize(uint32_t *width, uint32_t *height) {
     return true;
 }
 
+// L2 公共帧尺寸查询（GN_2D.h 声明）：画布整幅 Clear 用，读 swapchainExtent（与 2D UBO 像素空间同口径）。
+void GN_Get2DFrameSize(int *width, int *height) {
+    if(width) *width = (int)GN_Vk.swapchainExtent.width;
+    if(height) *height = (int)GN_Vk.swapchainExtent.height;
+}
+
 } // namespace GNg

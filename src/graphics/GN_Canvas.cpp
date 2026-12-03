@@ -70,9 +70,12 @@ void cCANVAS2D::CanvasClear(unsigned int color) {
         ImageDraw(nullptr, 0, 0, aTarget->width, aTarget->height, color, 0, 0); // NULL 混合整幅覆盖
         return;
     }
-    if (!ViewCur) return;
-    // 屏幕：按当前视口后台取景范围整幅覆盖（后台坐标口径，与 ImageDraw 一致）
-    ImageDraw(nullptr, ViewCur->ortho_left, ViewCur->ortho_top, ViewCur->orthoW, ViewCur->orthoH, color, 0, 0);
+    // 屏幕：按实际帧（swapchain/headless）像素尺寸整幅覆盖（与 2D UBO 像素空间同口径）。
+    // 修 M-known-defects-59：原取 ViewCur ortho 视口映射，headless 下 ortho(800×600)≠帧(640×1400) 只清上半。
+    int fw = 0, fh = 0;
+    GN_Get2DFrameSize(&fw, &fh);
+    if (fw <= 0 || fh <= 0) return;
+    ImageDraw(nullptr, 0, 0, fw, fh, color, 0, 0);
 }
 
 bool cCANVAS2D::CanvasActive() const { return aActive; }

@@ -48,6 +48,7 @@ void canvasPixelSites() {
     // 屏幕画布：Begin(nullptr) → Clear 黑 → 画红矩形 → End（屏幕 End no-op）
     GNg::cCANVAS2D screen;
     screen.CanvasBegin(nullptr);
+    GNg::ImageDraw(nullptr, 80, 650, 40, 40, 0xFF30E0E0u, 0, 1); // y≥600 预置青块：验证整幅 Clear 覆盖（修 ortho≠帧尺寸）
     screen.CanvasClear(0xFF000000u);
     GNg::ImageDraw(nullptr, 40, 200, 60, 40, 0xFFE03030u, 0, 1);
     screen.CanvasEnd();
@@ -80,6 +81,8 @@ void canvasPixelCheck() {
     report("d2d.canvas.screen.draw", q[0] > 228 && q[1] > 105 && q[1] < 135, cbuf); // E0→241, 30→120
     q = px(rgba, w, 500, 600);
     report("d2d.canvas.screen.clear", sum3(q) < 60, "Clear 黑后矩形外为背景");
+    q = px(rgba, w, 90, 665);
+    report("d2d.canvas.screen.clearFullFrame", sum3(q) < 60, "整幅Clear覆盖y≥600（青块预置后清除，修ortho≠帧尺寸）");
     q = px(rgba, w, 324, 224);
     std::snprintf(cbuf, sizeof(cbuf), "(324,224)=(%d,%d,%d)", q[0], q[1], q[2]);
     report("d2d.canvas.offscreen.draw", q[1] > 228 && q[0] > 105 && q[0] < 135, cbuf);

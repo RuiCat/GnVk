@@ -145,6 +145,10 @@ GN_API void ImageDraw9Square(sIMAGE *img9, int x, int y, int w = 0, int h = 0, u
 //	避开指定的一组矩型区划绘制2D图象(要显示的图象对象, 显示坐标X,显示坐标Y,显示的宽, 显示的高,  图的底色,                 图ID,                  混合模式,             矩形区划数组,     矩型数)
 GN_API void ImageDrawMaskRect(sIMAGE *img, int x, int y, int w, int h, unsigned int color, unsigned short texID, unsigned short blendmode, const sRECT *rects, unsigned short rect_n = 1);
 
+// 当前 2D 帧（swapchain/headless）像素尺寸查询（L2 声明 L3 实现，仿 BeginRender；与 GN_GrabFrame/2D UBO 同口径）。
+// 供画布整幅 Clear 等需实际帧 extents 的 L2 消费方，避免误用 ViewCur ortho 视口映射（headless 下 ortho≠帧尺寸）。
+GN_API void GN_Get2DFrameSize(int *width, int *height);
+
 //	避开指定的一组矩型区划绘制2D图象(要显示的图象对象, 显示坐标X,显示坐标Y,显示的宽, 显示的高,  图的底色,                 图ID,                  混合模式,      左上角的U坐标, 左上角的V坐标,   右下角的U坐标,      右下角的V坐标,    矩形区划数组,     矩型数) !这里的UV参数均未匹配不同平台的 为保正各平台显示一样 应将所填参数都乘上图象的UV占用范围 U * img->uRange V * img->vRange
 GN_API void ImageDrawMaskRect(sIMAGE *img, int x, int y, int w, int h, unsigned int color, unsigned short texID, unsigned short blendmode, float left_top_u, float left_top_v, float right_bottom_u, float right_bottom_v, const sRECT *rects, unsigned short rect_n = 1);
 //	避开指定的一组矩型区划绘制2D图象的部分(要显示的图象对象, 显示坐标X,显示坐标Y,显示的宽, 显示的高, 图的底色,            图ID,                  混合模式,      左上角的U坐标, 左上角的V坐标,   右下角的U坐标,      右下角的V坐标,    矩形区划数组,     矩型数)
