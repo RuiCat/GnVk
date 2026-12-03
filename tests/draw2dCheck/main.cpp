@@ -21,7 +21,7 @@
 namespace {
 
 int gWidth = 640;
-int gHeight = 1320; // P7 混合/文本行扩展（原 1200）
+int gHeight = 1400; // P7 可分离混合行扩展（原 1320）
 int gFailures = 0;
 int gPass = 0;
 
@@ -331,6 +331,22 @@ void onFrame(int index) {
         report("d2d.ditherBlur.dither", mx - mn > 30, bbuf); // Bayer 抖动产生方差
     }
 
+    // ── P7 可分离混合（行18 y1290..1330，base 0x40 / overlay 0xC0，线性 0.251/0.753）──
+    // W3C 解析期望（sRGB 编码后）：soft≈166 hard≈207 dodge≈255 screen≈232 burn≈16 excl≈206
+    {
+        int sx[6] = {40, 100, 160, 220, 280, 340};
+        int exp[6] = {166, 207, 255, 232, 16, 206};
+        const char *nm[6] = {"soft", "hard", "dodge", "screen", "burn", "excl"};
+        char nbuf[64];
+        for (int i = 0; i < 6; ++i) {
+            q = px(rgba, w, sx[i], 1310);
+            std::snprintf(nbuf, sizeof(nbuf), "d2d.sep.%s", nm[i]);
+            char vbuf[80];
+            std::snprintf(vbuf, sizeof(vbuf), "%s=(%d,%d,%d) exp≈%d", nm[i], q[0], q[1], q[2], exp[i]);
+            report(nbuf, std::abs((int)q[0] - exp[i]) < 30, vbuf);
+        }
+    }
+
     GN_GrabFrameFree(rgba);
 }
 
@@ -604,6 +620,16 @@ GN_CALL void AppDisplay2D(uint nTime) {
     }
     GNg::ImageDrawDitherBlur(&gEdge, 300, 1220, 32, 32, 0xFFFFFFFFu, 0, 1, 4, 0.0f);
     GNg::ImageDrawDitherBlur(nullptr, 360, 1220, 32, 32, 0xFF808080u, 0, 1, 0, 1.0f);
+
+    // 行18：6 种可分离混合（反馈环）base 0x40 + overlay 0xC0
+    {
+        int sx[6] = {20, 80, 140, 200, 260, 320};
+        unsigned short modes[6] = {3, 12, 13, 4, 7, 10}; // soft hard dodge screen burn excl
+        for (int i = 0; i < 6; ++i) {
+            GNg::ImageDraw(0, sx[i], 1290, 40, 40, 0xFF404040u, 0, 1);
+            GNg::ImageDraw(0, sx[i], 1290, 40, 40, 0xFFC0C0C0u, 0, modes[i]);
+        }
+    }
 } // AppDisplay2D
 
 } // extern "C"

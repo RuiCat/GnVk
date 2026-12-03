@@ -153,7 +153,7 @@
   **draw2dCheck 69/69**（+3：路径动画 t=0.48 位置、终点无标记、状态机切态画红）；
   ABI 新增见 changes.md、旧符号零移除。
 
-### Phase 7 · 混合模式与名不副实 API（G8/G9）🚧 部分落地（2026-12-03）
+### Phase 7 · 混合模式与名不副实 API（G8/G9）✅ 完整落地（2026-12-03）
 
 **架构事实（实测）**：可分离 Photoshop 混合分两类——
 - **固定功能可表达**：screen=1-(1-s)(1-d)（因子 ONE/ONE_MINUS_SRC_COLOR）、darken=min（blendOp MIN）、
@@ -169,16 +169,21 @@
 - 验收：draw2dCheck 90/90（+3：screen=(225,225,225)/darken=(165,165,165) 与解析值吻合、
   TextDraw 63 亮像素）；golden 87 零回归。
 
-**待裁决/待做（着色器架构层，登记设计）**：
-- 6 种可分离混合（SOFT_LIGHT 3 / BLACK_MASK_BRIGHT 4 / PHANTOM 7 / REVERSE_HALF 10 /
-  BRIGHT_MAX 12 / BRIGHT_MODU 13）：需 2D pass 加 input attachment + 自依赖（BY_REGION）+
-  GENERAL 布局，gn2d.frag 读 dst 做 W3C 公式。**风险**：反馈环在 lavapipe 的排序保证
-  （需 VK_EXT_rasterization_order_attachment_access 或逐像素有序），且改 2D pass 架构
-  威胁 87 golden 站点——需先裁决是否接受架构改动 + 真机/lavapipe 反馈环验证。
-  引擎特有语义（黑影带幻象/调和发光等）到标准模式的映射本身也需用户确认（不猜）。
-- ImageDrawDitherBlur（Q4）：模糊是**源纹理**多tap采样（不需 dst 反馈，与混合不同），
-  抖动=Bayer 矩阵加色；需 gn2d.frag 加 blur/dither 参数（push constant 或 spec constant）
-  + 管线变体。设计明确，待与混合反馈层一并裁决着色器改动口径后落地。
+**着色器反馈层（用户裁决接受架构，已落地验证）**：
+- 6 种可分离混合（3/4/7/10/12/13）：主 2D pass 颜色附件改 GENERAL + 同图 input attachment
+  + 自依赖 BY_REGION；gn2d_blend.frag 用 subpassLoad 读 dst 做 W3C 公式（spec constant 选模式）；
+  专用 blendDescriptorLayout（binding2 input attachment）+ blendDS（每 draw 更新当前帧视图）
+  + 6 spec 管线；立即绘制（layout 含 input binding 不兼容主批 flush）。
+- **映射（W3C 标准公式，引擎语义→标准模式如实登记）**：SOFT_LIGHT3→soft-light、
+  BRIGHT_MAX12→hard-light、BRIGHT_MODU13→color-dodge、BLACK_MASK_BRIGHT4→screen、
+  PHANTOM7→color-burn（近似）、REVERSE_HALF10→exclusion。
+- **实测真因登记**：反馈环崩溃根因是离屏/swapchain 图缺 VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT
+  （非 lavapipe 限制）——补 usage 后 lavapipe 反馈环完全可用，golden 零回归。
+- ImageDrawDitherBlur（Q4）：专用 gn2d_ditherblur.frag（源纹理 3×3 高斯 + Bayer 4×4 抖动，
+  push constant texel/blur/dither）+ 独立管线立即绘制。
+- 验收：**draw2dCheck 98/98**（6 可分离混合命中 W3C 解析值 soft165/hard208/dodge255/
+  screen233/burn15/excl206 + screen/darken 固定功能 + DitherBlur + TextDraw）；golden 92 零回归；
+  单测 1050/0；ABI 零变化。**库规划 P0–P7 全部落地。**
 
 ## 3. 裁决记录（2026-12-03 用户拍板，全部已决）
 

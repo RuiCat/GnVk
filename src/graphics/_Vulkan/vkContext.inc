@@ -163,6 +163,12 @@ struct GN_VkContext {
         VkPipeline pipelineDarken = VK_NULL_HANDLE;  // P7：eBLEND_SHADOW(6)/DEEPEN(8) 黑影/叠加深=darken（MIN）
         VkPipeline pipelineDitherBlur = VK_NULL_HANDLE; // P7：抖动模糊专用（源纹理多tap+Bayer）
         VkPipelineLayout blurPipelineLayout = VK_NULL_HANDLE; // 带 push constant（texel/blur/dither）
+        // P7 可分离混合反馈环：专用 layout（binding2 input attachment）+ DS + 6 spec 管线
+        VkDescriptorSetLayout blendDescriptorLayout = VK_NULL_HANDLE;
+        VkPipelineLayout blendPipelineLayout = VK_NULL_HANDLE;
+        VkDescriptorPool blendPool = VK_NULL_HANDLE;
+        VkDescriptorSet blendDS = VK_NULL_HANDLE;
+        VkPipeline pipelineBlend[6] = {}; // 索引映射 mode 3/4/7/10/12/13 → 0..5
         // P4 stencil 路径剪裁（位平面 ≤8 层；pop 只改 draw 测试掩码，无需重写 stencil）
         unsigned int vtxOfs2D = 0; // P4：flush 游标（顶点缓冲内累积偏移，帧首归零；防多次 flush 覆写）
         unsigned char clip2dLevel = 0;

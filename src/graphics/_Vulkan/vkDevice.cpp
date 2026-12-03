@@ -192,6 +192,11 @@ void GN_VkShutdown() {
     delete[] GN_Vk.commandBuffers;
     destroyOverlayFramebuffers();
     destroyClipStencilImage(); // P4：FB 已毁，stencil 图像可安全释放
+    // P7：混合反馈环资源（管线归缓存统一 Release）
+    if(GN_Vk.blendPool) { vkDestroyDescriptorPool(GN_Vk.device, GN_Vk.blendPool, 0); GN_Vk.blendPool = VK_NULL_HANDLE; }
+    if(GN_Vk.blendPipelineLayout) { vkDestroyPipelineLayout(GN_Vk.device, GN_Vk.blendPipelineLayout, 0); GN_Vk.blendPipelineLayout = VK_NULL_HANDLE; }
+    if(GN_Vk.blendDescriptorLayout) { vkDestroyDescriptorSetLayout(GN_Vk.device, GN_Vk.blendDescriptorLayout, 0); GN_Vk.blendDescriptorLayout = VK_NULL_HANDLE; }
+    if(GN_Vk.blurPipelineLayout) { vkDestroyPipelineLayout(GN_Vk.device, GN_Vk.blurPipelineLayout, 0); GN_Vk.blurPipelineLayout = VK_NULL_HANDLE; }
     if(GN_Vk.renderPass2DOverlay != VK_NULL_HANDLE) {
         vkDestroyRenderPass(GN_Vk.device, GN_Vk.renderPass2DOverlay, 0);
         GN_Vk.renderPass2DOverlay = VK_NULL_HANDLE;

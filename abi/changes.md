@@ -6,6 +6,7 @@
 
 | 日期 | 批次 | 变更 | 原因 | 消费者同步 |
 |---|---|---|---|---|
+| 2026-12-03 | 2D 库 P7 完整（可分离混合反馈环 + DitherBlur） | **强/弱符号零变化**（nm -D diff=0）：blend/blur 管线为上下文内部字段，TextDraw 符号本已存在；离屏/swapchain 图 usage 增 INPUT_ATTACHMENT_BIT（内部） | 6 可分离混合反馈环（GENERAL+input attachment+自依赖，W3C 公式 spec constant）；DitherBlur 源纹理高斯+Bayer；映射如实登记 | 仓内调用方零改动；draw2dCheck 98/98（golden 92 零回归）、单测 1050/0；库 P0–P7 全落地 |
 | 2026-12-03 | 2D 库 P7 固定功能层（screen/darken + TextDraw） | **强/弱符号零变化**（nm -D diff=0）：TextDraw 符号本已存在（stub→实现，签名不动）；pipelineScreen/pipelineDarken 为上下文内部字段；sPIPELINE_DESC 扩 aBlendOp/aBlendOpAlpha（内部类型，缓存键同步） | REVERSE(9)=screen、SHADOW(6)/DEEPEN(8)=darken（固定功能可表达的标准混合，数学精确/语义明确不猜）；6 种可分离混合需片元读 dst 归着色器反馈层（登记待裁决） | 仓内调用方零改动；draw2dCheck 90/90（golden 87 零回归） |
 | 2026-12-03 | 2D 库 P5（图层合成 + BeginRender 三参） | **新增导出**：`GNg::cLAYER2D/cLAYER2D_STACK` 方法族（T/W）；`sIMAGE::BeginRender` 签名不变（默认参 isnew false→true 保旧 CLEAR 行为，调用方侧）；**移除 0** | RT pass/管线 (samples,is3d,load) 变体缓存 + MSAA resolve + D32 深度；EndRTRenderPass 改 overlay LOAD 返回（修既有 RT 往返清屏隐患）；MSAA+LOAD 退化 CLEAR、is3d 3D 入口留后续（登记） | 仓内 BeginRender 调用方零改动；draw2dCheck 87/87（golden 79 零回归）、单测 1050/0 |
 | 2026-12-03 | 2D 库 P4（stencil 路径剪裁） | **新增导出 10**：`GNg::ClipPath2DPush/PushCircle/PushRoundRect/Pop/Reset/Active`（T×6）+ vector 弱模板实例化×4；**移除 1**：`GNg::BatchSwitchScissor`（T）改 GN_VK_INTERNAL 隐藏——内部封批函数可见性收敛（与 BatchSwitch/BatchSwitchPipeline 同口径），仓内无外部调用方；sPIPELINE_DESC 扩 stencil 字段（内部类型，缓存键同步） | 主 pass+overlay 加 S8 附件；第五张批表+flush 游标；位平面嵌套 ≤8 层；RT 独立管线组 | 仓内调用方零改动；draw2dCheck 79/79（golden 69 零回归）、单测 1050/0 |

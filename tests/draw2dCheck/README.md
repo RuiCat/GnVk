@@ -9,7 +9,7 @@
 离屏目标是 sRGB 格式（format=50）：传入颜色按线性解释、写入时 sRGB 编码
 （0xE0→241、0x30→120、0x80→188）。断言阈值按 sRGB 传递函数校准。
 
-## 站点表（90 = 22 golden + 21 图元 + 12 变换 + 11 渐变填充 + 3 动画 + 10 剪裁 + 8 图层 + 3 混合文本）
+## 站点表（98 = 22 golden + 21 图元 + 12 变换 + 11 渐变填充 + 3 动画 + 10 剪裁 + 8 图层 + 3 混合文本 + 2 DitherBlur + 6 可分离混合）
 
 | 站点 | 锁的行为 |
 |---|---|
@@ -59,12 +59,14 @@
 | d2d.layer.invisible / noPollute | 隐藏层不参与合成 / 离屏层内容不泄漏主帧 |
 | d2d.blend.screen / darken | screen=1-(1-s)(1-d) / darken=min(s,d)（固定功能标准混合，解析值比对） |
 | d2d.textDraw | TextDraw 默认字体回退出像素 |
+| d2d.ditherBlur.blur / dither | 源纹理高斯模糊边缘中间值 / Bayer 抖动方差 |
+| d2d.sep.soft/hard/dodge/screen/burn/excl | 6 种可分离混合反馈环，命中 W3C 解析值 |
 
 ## 已知约定
 
 - 字体先行 warmup（历史兼容，与 uiCheck 同口径）：首笔 OutText 初始化字体图集/默认纹理。
 - 混合模式 15 种只实现 6 种（其余 fallback NORMAL）——新实现一种必须来这里加 A/B 站点（库 P7）。
-- 图元画布 640×1320（P7 扩展）；可分离 Photoshop 混合（柔光/强光等）需片元读 dst，归着色器反馈层（登记）；静态层对象每帧归一化可见性/层序（跨帧残留教训）；stencil 剪裁位平面 ≤8 层，Pop/Reset 先封 pending 批（反剪裁教训）；平铺用裸 RGBA 走 CreateEmptyToData+DataFill（ImageLoadFromMem 要 PNG），
+- 图元画布 640×1400（P7 扩展）；可分离混合走反馈环（GENERAL+input attachment+自依赖，图需 INPUT_ATTACHMENT usage）；静态层对象每帧归一化可见性/层序（跨帧残留教训）；stencil 剪裁位平面 ≤8 层，Pop/Reset 先封 pending 批（反剪裁教训）；平铺用裸 RGBA 走 CreateEmptyToData+DataFill（ImageLoadFromMem 要 PNG），
   wrap 字段创建前设 REPEAT；变换用既有 sMAT33（行向量口径，M33Get*/MultM33T 构造复合），
   线宽为屏幕像素不随矩阵缩放；图元实现在 L2 graphics/GN_2Dprims.cpp（CPU 细分→退化 quad 进批，
   零批处理/着色器改动）；耳切对数值退化输入有 guard 兜底（放弃剩余部分，不静默画错）。

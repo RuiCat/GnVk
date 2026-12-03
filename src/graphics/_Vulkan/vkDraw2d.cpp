@@ -56,6 +56,57 @@ VkDescriptorSet ResolveDrawDescriptorSet(sIMAGE *img) {
 
 } // namespace
 
+// P7：可分离混合反馈环——mode→管线索引；立即绘制（专用 layout/DS，读 dst input attachment）。
+static int blendModeIdx(unsigned short m) {
+    switch(m) { case 3:return 0; case 4:return 1; case 7:return 2; case 10:return 3; case 12:return 4; case 13:return 5; default:return -1; }
+}
+static void drawBlendImmediate(sIMAGE *img, int x, int y, int w, int h, unsigned int color, int mi) {
+    if(GN_Vk.rtInProgress || !GN_Vk.pipelineBlend[mi] || !GN_Vk.blendDS) {
+        ImageDraw(img, x, y, w, h, color, 0, 1); // RT 无反馈环/管线未建：回退 NORMAL（登记）
+        return;
+    }
+    FlushVertexBatch();
+    VkDescriptorBufferInfo dbi = {GN_Vk.uniformBuffer, 0, sizeof(VkUBO)};
+    VkSampler sm = img ? img->vkSampler : GN_Vk.defaultSampler;
+    VkImageView vw = img ? img->vkImageView : GN_Vk.defaultImageView;
+    VkDescriptorImageInfo dii = {sm, vw, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkDescriptorImageInfo inp = {VK_NULL_HANDLE, GN_Vk.swapchainViews[GN_Vk.currentFrame], VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet wds[3]{};
+    wds[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    wds[0].dstSet = GN_Vk.blendDS; wds[0].dstBinding = 0;
+    wds[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; wds[0].descriptorCount = 1; wds[0].pBufferInfo = &dbi;
+    wds[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    wds[1].dstSet = GN_Vk.blendDS; wds[1].dstBinding = 1;
+    wds[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wds[1].descriptorCount = 1; wds[1].pImageInfo = &dii;
+    wds[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    wds[2].dstSet = GN_Vk.blendDS; wds[2].dstBinding = 2;
+    wds[2].descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT; wds[2].descriptorCount = 1; wds[2].pImageInfo = &inp;
+    vkUpdateDescriptorSets(GN_Vk.device, 3, wds, 0, 0);
+    float dw = w ? w : (img ? (float)img->width : 1.0f), dh = h ? h : (img ? (float)img->height : 1.0f);
+    float ue = img ? img->uRange : 1.0f, ve = img ? img->vRange : 1.0f;
+    float r = ((color >> 16) & 0xff) / 255.0f, g = ((color >> 8) & 0xff) / 255.0f,
+          b = (color & 0xff) / 255.0f, a = ((color >> 24) & 0xff) / 255.0f;
+    float x2 = x + dw, y2 = y + dh;
+    VkVertex vv[6] = {{(float)x,(float)y,0,0,r,g,b,a},{x2,(float)y,ue,0,r,g,b,a},
+                      {x2,y2,ue,ve,r,g,b,a},{(float)x,(float)y,0,0,r,g,b,a},
+                      {x2,y2,ue,ve,r,g,b,a},{(float)x,y2,0,ve,r,g,b,a}};
+    if(GN_Vk.vtxOfs2D + 6 > GN_Vk.vmax) { if(!GrowVBufIfNeeded(6)) return; }
+    void *d;
+    vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory, (VkDeviceSize)GN_Vk.vtxOfs2D * sizeof(VkVertex), 6 * sizeof(VkVertex), 0, &d);
+    memcpy(d, vv, sizeof(vv));
+    vkUnmapMemory(GN_Vk.device, GN_Vk.vertexMemory);
+    VkCommandBuffer cb = GN_Vk.commandBuffers[GN_Vk.currentFrame];
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineBlend[mi]);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.blendPipelineLayout, 0, 1, &GN_Vk.blendDS, 0, 0);
+    vkCmdSetScissor(cb, 0, 1, &GN_Vk.scissorRect);
+    VkDeviceSize offs[] = {(VkDeviceSize)GN_Vk.vtxOfs2D * sizeof(VkVertex)};
+    vkCmdBindVertexBuffers(cb, 0, 1, &GN_Vk.vertexBuffer, offs);
+    vkCmdDraw(cb, 6, 1, 0, 0);
+    GN_Vk.vtxOfs2D += 6;
+    GN_Vk.lastPipeline = GN_Vk.pipelineBlend[mi];
+    GN_Vk.lastDS = VK_NULL_HANDLE;
+}
+
 // 2D 绘制
 // P2（2D_LIBRARY_PLAN，Q5 传值）：xf 为可选仿射矩阵（sMAT33 行向量口径），
 // 顶点在批组装时过矩阵；nullptr 跳过变换，旧路径逐位不变。
@@ -63,6 +114,11 @@ static void imageDrawImpl(sIMAGE *img, int x, int y, int w, int h, unsigned int 
     if(!GN_Vk.initialized) return;
     // Allow null image for solid color drawing (used by text/line drawing)
     if(img && !img->vkImageView) return;
+    // P7：可分离混合走反馈环立即绘制（读 dst）
+    {
+        int bmi = blendModeIdx(blendmode);
+        if(bmi >= 0 && GN_Vk.pipelineBlend[bmi]) { drawBlendImmediate(img, x, y, w, h, color, bmi); return; }
+    }
     if(!GN_Vk.vbuf) {
         GN_Vk.vmax = 65536;
         GN_Vk.vbuf = new VkVertex[GN_Vk.vmax];

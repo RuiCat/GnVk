@@ -2,6 +2,19 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — 2D 库 P7 完整收官：6 可分离混合反馈环（draw2dCheck 98/98，库 P0–P7 全落地）
+
+- 用户裁决接受反馈环架构。主 2D pass 颜色附件 GENERAL + 同图 input attachment + 自依赖
+  BY_REGION；gn2d_blend.frag subpassLoad 读 dst 做 W3C 可分离公式（spec constant 选模式）；
+  专用 blend layout/DS（binding2 input attachment，每 draw 更新当前帧视图）+ 6 spec 管线，立即绘制。
+- 映射（W3C 标准，如实登记）：3→soft-light、12→hard-light、13→color-dodge、4→screen、
+  7→color-burn（近似）、10→exclusion。
+- 实测真因：反馈环崩溃根因是离屏/swapchain 图缺 INPUT_ATTACHMENT_BIT usage（非 lavapipe 限制），
+  补后 lavapipe 反馈环完全可用、golden 零回归。
+- 验收：draw2dCheck 92→98（6 混合命中 W3C 解析值 soft165/hard208/dodge255/screen233/burn15/excl206）、
+  golden 92 零回归、单测 1050/0、ABI 零变化。**2D_LIBRARY_PLAN P0–P7 全部落地。**
+- 回滚点 snap-20261203-194850。
+
 ## 2026-12-03 — 2D 库 P7 DitherBlur 实现（Q4 完成，draw2dCheck 92/92）
 
 - ImageDrawDitherBlur 落地：专用 gn2d_ditherblur.frag（源纹理 3×3 高斯多 tap，blur 半径缩放偏移；

@@ -61,7 +61,7 @@ bool createOffscreenSwapchain(uint32_t w, uint32_t h, uint32_t count) {
         ci.samples = VK_SAMPLE_COUNT_1_BIT;
         ci.tiling = VK_IMAGE_TILING_OPTIMAL;
         // 颜色附件（渲染目标）+ 回读源；不参与采样，避免与 sIMAGE 的采样路径混淆。
-        ci.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        ci.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT; // P7 反馈环混合需 input attachment
         ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         VkResult res = vkCreateImage(GN_Vk.device, &ci, 0, &GN_Vk.swapchainImages[i]);

@@ -233,7 +233,7 @@ void GN_VkInit(GLFWwindow *window, int w, int h) {
     sci.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     sci.imageExtent = GN_Vk.swapchainExtent;
     sci.imageArrayLayers = 1;
-    sci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    sci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT; // P7 反馈环
     sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     sci.preTransform = caps.currentTransform;
     sci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
@@ -257,7 +257,10 @@ void GN_VkInit(GLFWwindow *window, int w, int h) {
     ad.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     ad.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     ad.finalLayout = GN_Vk.swapFinalLayout; // 窗口=PRESENT_SRC；无窗口=TRANSFER_SRC
-    VkAttachmentReference ar = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    // P7 反馈环：颜色附件 GENERAL 布局 + 同图 input attachment + 自依赖 BY_REGION，
+    // 供可分离混合片元读 dst。普通绘制不读 input，像素行为不变（golden 验证）。
+    VkAttachmentReference ar = {0, VK_IMAGE_LAYOUT_GENERAL};
+    VkAttachmentReference arInput = {0, VK_IMAGE_LAYOUT_GENERAL};
     // P4（2D_LIBRARY_PLAN）：stencil 附件（S8，每帧 CLEAR）——2D 路径剪裁位平面。
     VkAttachmentDescription adStencil = {};
     adStencil.format = VK_FORMAT_S8_UINT;
@@ -274,12 +277,23 @@ void GN_VkInit(GLFWwindow *window, int w, int h) {
     sp.colorAttachmentCount = 1;
     sp.pColorAttachments = &ar;
     sp.pDepthStencilAttachment = &arStencil;
+    sp.inputAttachmentCount = 1;
+    sp.pInputAttachments = &arInput;
+    VkSubpassDependency selfDep{};
+    selfDep.srcSubpass = 0; selfDep.dstSubpass = 0;
+    selfDep.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    selfDep.dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    selfDep.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    selfDep.dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+    selfDep.dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
     VkAttachmentDescription ads[2] = {ad, adStencil};
     VkRenderPassCreateInfo rpi{}; rpi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
     rpi.attachmentCount = 2;
     rpi.pAttachments = ads;
     rpi.subpassCount = 1;
     rpi.pSubpasses = &sp;
+    rpi.dependencyCount = 1;
+    rpi.pDependencies = &selfDep;
     VkCheck(vkCreateRenderPass(GN_Vk.device, &rpi, 0, &GN_Vk.renderPass), "vkCreateRenderPass");
     if(!createClipStencilImage()) fprintf(stderr, "[GN_Vk] WARN: clip stencil 图像创建失败，路径剪裁不可用\n");
 
@@ -430,6 +444,50 @@ void GN_VkInit(GLFWwindow *window, int w, int h) {
             GN_Vk.pipelineDitherBlur = GN_Vk.aPipelineCache.GetOrCreate(bd);
         }
         if(!GN_Vk.pipelineDitherBlur) fprintf(stderr, "[GN_Vk] WARN: 抖动模糊管线创建失败\n");
+    }
+
+    // P7：可分离混合反馈环管线（读 dst input attachment，spec constant 选 W3C 公式）
+    {
+        VkDescriptorSetLayoutBinding bb[3]{};
+        bb[0].binding = 0; bb[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        bb[0].descriptorCount = 1; bb[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+        bb[1].binding = 1; bb[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bb[1].descriptorCount = 1; bb[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        bb[2].binding = 2; bb[2].descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+        bb[2].descriptorCount = 1; bb[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        VkDescriptorSetLayoutCreateInfo blci{}; blci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        blci.bindingCount = 3; blci.pBindings = bb;
+        vkCreateDescriptorSetLayout(GN_Vk.device, &blci, 0, &GN_Vk.blendDescriptorLayout);
+        VkPipelineLayoutCreateInfo bplci{}; bplci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        bplci.setLayoutCount = 1; bplci.pSetLayouts = &GN_Vk.blendDescriptorLayout;
+        vkCreatePipelineLayout(GN_Vk.device, &bplci, 0, &GN_Vk.blendPipelineLayout);
+        VkDescriptorPoolSize bps[3]{};
+        bps[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; bps[0].descriptorCount = 1;
+        bps[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; bps[1].descriptorCount = 1;
+        bps[2].type = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT; bps[2].descriptorCount = 1;
+        VkDescriptorPoolCreateInfo bpci{}; bpci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        bpci.maxSets = 1; bpci.poolSizeCount = 3; bpci.pPoolSizes = bps;
+        vkCreateDescriptorPool(GN_Vk.device, &bpci, 0, &GN_Vk.blendPool);
+        VkDescriptorSetAllocateInfo bdsai{}; bdsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        bdsai.descriptorPool = GN_Vk.blendPool; bdsai.descriptorSetCount = 1;
+        bdsai.pSetLayouts = &GN_Vk.blendDescriptorLayout;
+        vkAllocateDescriptorSets(GN_Vk.device, &bdsai, &GN_Vk.blendDS);
+        auto bfrag = LoadSPIRVFile("assets/shaders/gn2d_blend.frag.spv");
+        const int modes[6] = {3, 4, 7, 10, 12, 13};
+        if(!bfrag.empty() && GN_Vk.blendPipelineLayout) {
+            for(int i = 0; i < 6; ++i) {
+                GN3d::sPIPELINE_DESC bd = desc2D;
+                bd.aFragSpv = bfrag.data(); bd.aFragSize = bfrag.size() * sizeof(uint32_t);
+                bd.aLayout = GN_Vk.blendPipelineLayout;
+                bd.aRenderPass = GN_Vk.renderPass;
+                bd.aDepthStencil = true; bd.aStencilTest = false;
+                bd.aCustomBlend = false; bd.aBlend = GN3d::eBLEND_NONE; // 着色器做混合，固定功能关
+                bd.aBlendOp = VK_BLEND_OP_ADD; bd.aBlendOpAlpha = VK_BLEND_OP_ADD;
+                bd.aSpecCount = 1; bd.aSpec[0].aId = 0; bd.aSpec[0].aValue = (uint32_t)modes[i];
+                GN_Vk.pipelineBlend[i] = GN_Vk.aPipelineCache.GetOrCreate(bd);
+            }
+        }
+        if(!GN_Vk.pipelineBlend[0]) fprintf(stderr, "[GN_Vk] WARN: 可分离混合管线创建失败\n");
     }
 
     if(!create2DClipPipelines()) fprintf(stderr, "[GN_Vk] WARN: 2D 剪裁管线组创建失败，路径剪裁不可用\n");
