@@ -209,7 +209,7 @@ if(GN_BUILD_TESTS)
     gn_add_exe(uiCheck SRCS tests/uiCheck/main.cpp)
 
     # 2D 绘制面 golden 验收（2D_LIBRARY_PLAN P0：不驱动 UI，直接画标准图案断言像素）
-    gn_add_exe(draw2dCheck SRCS tests/draw2dCheck/main.cpp tests/draw2dCheck/sites_golden.cpp tests/draw2dCheck/sites_c0.cpp tests/draw2dCheck/sites_c1.cpp tests/draw2dCheck/sites_c2.cpp tests/draw2dCheck/sites_c3.cpp tests/draw2dCheck/sites_c4a.cpp tests/draw2dCheck/sites_c4b.cpp tests/draw2dCheck/sites_c5.cpp tests/draw2dCheck/sites_c6.cpp)
+    gn_add_exe(draw2dCheck SRCS tests/draw2dCheck/main.cpp tests/draw2dCheck/sites_golden.cpp tests/draw2dCheck/sites_c0.cpp tests/draw2dCheck/sites_c1.cpp tests/draw2dCheck/sites_c2.cpp tests/draw2dCheck/sites_c3.cpp tests/draw2dCheck/sites_c4a.cpp tests/draw2dCheck/sites_c4b.cpp tests/draw2dCheck/sites_c5.cpp tests/draw2dCheck/sites_c6.cpp tests/draw2dCheck/sites_c7.cpp)
 
     # B9-5 解析器模糊测试（纯 CPU 解析器；ASan 构建见 make fuzz）
     gn_add_exe(fuzzParsers SRCS tests/fuzz/fuzzParsers.cpp INCS src/mmd)
@@ -221,7 +221,7 @@ if(GN_BUILD_EXAMPLES)
     # 普通示例：examples/<dir>/*.cpp → <name>
     foreach(name physicsBoxes characterDemo physicsVideo clothDemo fireLighting
                  editorGizmo gizmoInput undoDemo characterPush mmdViewer imoScene deskLamp lightLab glassBulb glassCup
-                 skyShowcase uiShowcase)
+                 skyShowcase uiShowcase canvasShowcase)
         file(GLOB GN_SRC_${name} CONFIGURE_DEPENDS examples/${name}/*.cpp)
         gn_add_exe(${name} SRCS ${GN_SRC_${name}})
     endforeach()

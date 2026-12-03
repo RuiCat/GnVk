@@ -77,5 +77,8 @@ void canvasImageTextPixelCheck();// C5 帧9 独立 grab 断言（sites_c5.cpp）
 void canvasLayerSites();         // C6 帧0 离屏↔cLAYER2D 行为站点（sites_c6.cpp）
 void canvasLayerPixelSites();    // C6 帧10 像素站点绘制（sites_c6.cpp）
 void canvasLayerPixelCheck();    // C6 帧10 独立 grab 断言（sites_c6.cpp）
+void canvasSceneSites();         // C7 帧0 场景画布扩展钩子行为站点（sites_c7.cpp）
+void canvasScenePixelSites();    // C7 帧11 像素站点绘制（sites_c7.cpp）
+void canvasScenePixelCheck();    // C7 帧11 独立 grab 断言（sites_c7.cpp）
 
 #endif // DRAW2D_CHECK_H

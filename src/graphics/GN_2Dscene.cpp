@@ -25,6 +25,8 @@ Copyright (c) 2018-2025 gncreate Technologies Inc.
 
 #include"GN.h"
 #include "GN_Def.h"
+#include "GN_Canvas.h" // C7：CanvasSceneUpdatePlay 的 CanvasActive() 校验（additive）
+#include "GN_File.h"   // C7：GN_LogErr（未活跃画布的退化语义，additive）
 #ifdef _GN_2DSCENE_H_
 /*************************************************** 2D场景对象 ****************************************************************/
 GN_API const char *GNg::ObjTypeNames[] = { "群组", "静态图像", "镜头光环", "正规动画图筐", "动画图筐", "图筐发射器", "复合发射器", "字筐发射器" };
@@ -35,6 +37,19 @@ P<GNg::iOBJ2D_EXT> GT_DefObj2dExtCreate(unsigned int _type){
 P<GNg::iOBJ2D_EXT> (*GNg::iOBJ2D_EXT::aOnCreate)(unsigned int _type) = GT_DefObj2dExtCreate;
 
 GN::sLIST<int*> GT_2DObjectPlugins;
+
+// ── C7 场景画布扩展钩子（canvas-c0-c7 C7，K3/U4；additive）──────────────────────────────
+// 当前驱动画布：只在 GNg::CanvasSceneUpdatePlay 调用期间非空（嵌套保存/恢复）；未驱动时
+// 下列钩子整体 no-op，旧对象渲染路径逐位不变。
+static GNg::cCANVAS2D *sCanvasSceneDraw = 0;
+
+//触发对象上绑定的画布扩展（未绑定/扩展类型不符=no-op；dynamic_cast 兜底伪造 type 值）。
+static void canvasSceneHookOnUpdate(GNg::cOBJ2D &obj){
+	if(!sCanvasSceneDraw)return;
+	if(obj.aUsExt->type != GNg::eOBJ2D_EXT_CANVAS_DRAW)return;
+	GNg::cOBJ2D_CANVAS_DRAW *ext = dynamic_cast<GNg::cOBJ2D_CANVAS_DRAW *>(obj.aUsExt.operator->());
+	if(ext)ext->OnDrawCanvas(*sCanvasSceneDraw);
+}
 
 GN_API void GN_Plugin2DObjectAdd(int *module, GT_PFUNC_VOID create_func){
 	GT_2DObjectPlugins.push_back(module);
@@ -436,6 +451,7 @@ void GNg::cOBJ2D::GetWorldBox(GNg::sRECT2 *box_out){
 	ExpandWorldBox(box_out);
 }
 unsigned int GNg::cOBJ2D::UpdatePlay(unsigned int updatetime){
+	canvasSceneHookOnUpdate(*this); // C7：画布扩展钩子（未绑定/未驱动=no-op，旧对象逐位不变）
 	switch(aOBJtype){
 	case eOBJ_IMAGE:
 		if(((sIMAGE_OBJ*)aObj)->HitView(ViewCur))((sIMAGE_OBJ*)aObj)->Show();
@@ -466,6 +482,17 @@ unsigned int GNg::cOBJ2D::UpdatePlay(unsigned int updatetime){
 		}
 	}
 	return 0;
+}
+unsigned int GNg::CanvasSceneUpdatePlay(cOBJ2D &scene, cCANVAS2D &canvas, unsigned int updatetime){
+	if(!canvas.CanvasActive()){
+		GN_LogErr("CanvasSceneUpdatePlay: 画布未活跃（先 CanvasBegin），画布扩展钩子不触发");
+		return scene.UpdatePlay(updatetime);
+	}
+	cCANVAS2D *prev = sCanvasSceneDraw;
+	sCanvasSceneDraw = &canvas;
+	unsigned int ret = scene.UpdatePlay(updatetime);
+	sCanvasSceneDraw = prev;
+	return ret;
 }
 unsigned int GNg::cSCENE2D::UpdatePlay(unsigned int updatetime){
 	zCurProcScene = this;

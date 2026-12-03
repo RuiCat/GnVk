@@ -62,6 +62,49 @@ class GN_API iOBJ2D_EXT //★★★★★ 2D对象扩展功能基类  可继承�
     //当要从文件数据段里读入数据时的处理(数据段地址 首个字节为版本号之后4个字节为type)返回已读取字节数 !用户扩展的版本号应由1开始
     virtual unsigned int OnLoad(const uint8 *data) { return 1; }
 };
+
+// ── C7 场景画布扩展钩子（canvas-c0-c7 C7，K3/U4；additive）──────────────────────────────
+// 保留式 2D 对象可绑定「画布绘制扩展」：场景绘制遍历（cOBJ2D::UpdatePlay）走到该对象时，
+// 用调用方传入的活跃画布（CanvasSceneUpdatePlay）回调 OnDrawCanvas(cCANVAS2D&)，把自定义
+// 内容画进画布（立即模式）。未绑定/扩展类型不符/未经 CanvasSceneUpdatePlay 驱动 = no-op，
+// 旧对象渲染路径逐位不变。
+// ABI/C13：本段只在 GNg 命名空间新增一个派生类 + 一个自由函数，不在 iOBJ2D_EXT 上加虚函数，
+// 也不改 cOBJ2D 的成员/虚表（sizeof(cOBJ2D)=24、sizeof(iOBJ2D_EXT)=24 与添加前实测一致）。
+class cCANVAS2D; // 前置声明：钩子只持引用，GN_2Dscene.h 不引入画布实现依赖
+
+// 扩展类型标识（iOBJ2D_EXT::type；与 eOBJ_TYPE 无关）。本引擎保留 1 给画布绘制扩展。
+enum eOBJ2D_EXT_TYPE {
+    eOBJ2D_EXT_CANVAS_DRAW = 1 // 画布绘制扩展（cOBJ2D_CANVAS_DRAW 及其派生类）
+};
+
+// 画布绘制扩展（用户继承本类并覆盖 OnDrawCanvas 即可在场景遍历中用画布画自定义内容）。
+class GN_API cOBJ2D_CANVAS_DRAW : public iOBJ2D_EXT
+{
+  public:
+    cOBJ2D_CANVAS_DRAW() { type = eOBJ2D_EXT_CANVAS_DRAW; }
+    ~cOBJ2D_CANVAS_DRAW() override {}
+
+    //当场景绘制遍历到绑定本扩展的对象时调用（画布=调用方传入的活跃画布）。默认空实现。
+    virtual void OnDrawCanvas(GNg::cCANVAS2D &canvas) { (void)canvas; }
+
+    //当要复制或创建对象数据副本时返回同类型新扩展（cOBJ2D::CopyData 消费）。
+    //注：P 未启用 GT_CUSTODY_PTR 时无「接管裸指针」构造，沿用引擎 OnCloneOut 口径
+    //（P<类型>(1) 分配元素，再共享到 P<iOBJ2D_EXT>）。
+    P<iOBJ2D_EXT> OnCloneOut() override {
+        P<cOBJ2D_CANVAS_DRAW> new_clone(1);
+        return new_clone;
+    }
+};
+//派生类不新增数据成员（只覆盖虚函数）：P<iOBJ2D_EXT> 接管新副本时与基类同尺寸。
+static_assert(sizeof(cOBJ2D_CANVAS_DRAW) == sizeof(iOBJ2D_EXT),
+              "cOBJ2D_CANVAS_DRAW must not add data members");
+
+//用画布驱动一次场景绘制（additive 自由函数，非虚、不改 cOBJ2D 布局）：把 canvas 设为当前
+// 场景画布后调用 scene.UpdatePlay(updatetime)，遍历中绑定了画布扩展的对象回调 OnDrawCanvas。
+// 返回 UpdatePlay 的播放时间。嵌套调用保存/恢复当前画布；canvas 未活跃（未 CanvasBegin）=
+// GN_LogErr + 不触发钩子（旧对象行为不变，C20 退化语义）。
+GN_API unsigned int CanvasSceneUpdatePlay(cOBJ2D &scene, cCANVAS2D &canvas, unsigned int updatetime);
+
 class GN_API cOBJ2D //★★★2D对象
 {
   public:
