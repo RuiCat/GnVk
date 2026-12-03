@@ -63,6 +63,20 @@ struct GN_API sCANVAS_STYLE {
     bool operator!=(const sCANVAS_STYLE &o) const { return !(*this == o); }
 };
 
+// 文本锚点对齐（C5，进状态栈）：水平×垂直 9 组合，0=左上（默认，与 OutText 直接调用一致）。
+// CanvasSetTextAlign 只改画布状态，绘制时由 GN_CanvasText.cpp 量出文本包围盒后回退锚点。
+enum eCANVAS_TEXT_ALIGN {
+    eCANVAS_TEXT_LEFT_TOP = 0,     // 左对齐 / 顶部对齐（默认）
+    eCANVAS_TEXT_CENTER_TOP = 1,   // 水平居中 / 顶部
+    eCANVAS_TEXT_RIGHT_TOP = 2,    // 右对齐 / 顶部
+    eCANVAS_TEXT_LEFT_MIDDLE = 3,  // 左 / 垂直居中
+    eCANVAS_TEXT_CENTER_MIDDLE = 4,// 居中
+    eCANVAS_TEXT_RIGHT_MIDDLE = 5, // 右 / 垂直居中
+    eCANVAS_TEXT_LEFT_BOTTOM = 6,  // 左 / 底部
+    eCANVAS_TEXT_CENTER_BOTTOM = 7,// 水平居中 / 底部
+    eCANVAS_TEXT_RIGHT_BOTTOM = 8  // 右 / 底部
+};
+
 // 状态栈值快照（K4）：C1 Save/Restore 按值压/弹栈（Q5 状态按值传底层）。
 // C0 只预留字段与默认值：style 为纯色占位（C3 接 sCANVAS_STYLE 值对象）；
 // font 为 void* 占位（C5 接 cTEXT_ART，避免依赖 GN_USING_UTILITY_LIB 头）。
@@ -82,6 +96,8 @@ struct GN_API sCANVAS_STATE {
     // SetStrokeStyle 按值写入；4 参 CanvasFillRect/CanvasStrokeRect 与 CanvasFillStyle 消费。
     sCANVAS_STYLE aFillStyle;   // 填充样式（默认纯色白）
     sCANVAS_STYLE aStrokeStyle; // 描边样式（默认纯色白）
+    // C5 文本对齐（append 保持 c0-c4b 既有字段布局前缀不变；0=左上=OutText 直接调用口径）。
+    unsigned char aTextAlign = 0; // eCANVAS_TEXT_ALIGN
 };
 
 // C2 共用：globalAlpha 折入颜色 alpha 字节（0xAARRGGBB，与 C1 canvasApplyAlpha 同口径；
@@ -91,6 +107,14 @@ inline unsigned int canvasFoldAlpha(unsigned int color, float alpha) {
     unsigned int a = (unsigned int)(srcA * alpha + 0.5f);
     if (a > 255u) a = 255u;
     return (color & 0x00FFFFFFu) | (a << 24);
+}
+
+// C5 共用：当前矩阵是否精确单位阵（单位阵走库既有 9 宫格直通路径，非单位阵走画布
+// slice+xf 扩展路径；图像/文本实现共用，inline 零新增导出）。
+inline bool canvasTransformIsIdentity(const sMAT33 &m) {
+    return m.m11 == 1.0f && m.m12 == 0.0f && m.m13 == 0.0f &&
+           m.m21 == 0.0f && m.m22 == 1.0f && m.m23 == 0.0f &&
+           m.m31 == 0.0f && m.m32 == 0.0f && m.m33 == 1.0f;
 }
 
 // 画布会话（C0 骨架）：同一时刻进程内至多一个活跃画布（嵌套 Begin 拒绝，C18）。
@@ -218,6 +242,44 @@ class GN_API cCANVAS2D {
     int CanvasClipLayerCount() const;
     // 当前全局 scissor 栈深（ViewCur->ScissorRectGet 转发；未活跃/无视口返回 0）。
     int CanvasScissorDepth() const;
+
+    // ── C5 图像/文本（canvas-c0-c7 C5，K1；additive，c0-c4b 行零改动）──
+    // 实现：GN_CanvasImage.cpp（图像）/ GN_CanvasText.cpp（文本），单功能分文件。
+    // 图像：复用库 ImageDraw xf 重载（GN_2Ddraw.h:93）与 ImageDraw9Square（GN_2D.h:143）；
+    // 纹理源=源图（非画布目标，M-known-defects-60 教训）；globalAlpha 折入 color alpha 字节、
+    // blend 走既有 blendmode 参数、矩阵按值传（Q5）。矩形均为像素口径（sRECT left/top/
+    // right/bottom）；srcRect=nullptr 表示整幅源图。
+    void CanvasDrawImage(sIMAGE *img, const sRECT *srcRect, const sRECT *dstRect,
+                         unsigned int color = 0xFFFFFFFFu);
+    // 9 宫格图像：目标矩形像素口径。单位矩阵直通库 ImageDraw9Square（逐位一致）；
+    // 非单位矩阵按库同序 slice 逐片 ImageDraw xf（库 9Square 无 xf 重载，如实登记扩展路径）；
+    // repeat 语义同库（bit0=中间平铺，>=2=漏空中间）。非 9 宫格图按库口径回退单幅绘制。
+    // 目标小于 2 倍图宽/高时 9 宫格布局非法：GN_LogErr + 守卫计数 + no-op（C20）。
+    void CanvasDrawImage9Square(sIMAGE *img, const sRECT *dstRect,
+                                unsigned char repeat = 0, unsigned int color = 0xFFFFFFFFu);
+    // 图像守卫累计触发次数（空图/空目标/退化目标/源矩形空集/9 宫格尺寸不足；进程级）。
+    static unsigned int CanvasImageGuardViolations();
+
+    // 设置文本字体对象（非拥有；nullptr=引擎默认 GN::RunRec.aFont）。字号由字体对象自身
+    //（位图字库格大小 / FreeType 像素高）决定，指针随状态栈 Save/Restore 还原；未 Init 的
+    // 字体对象拒绝（GN_LogErr + CanvasTextGuardViolations 计数，保持原字体）。
+    void CanvasSetFont(void *font);
+    // 文本锚点对齐（进状态栈，默认 0=左上）：锚点=FillText/StrokeText 的 (x,y) 相对文本
+    // 包围盒的位置；越界值拒绝（GN_LogErr + 守卫计数，保持原对齐）。
+    void CanvasSetTextAlign(eCANVAS_TEXT_ALIGN align);
+    // 填充文本：复用 cTEXT_ART::OutText（GN_Font.h:133）既有字库 quad 热路径，不替换字体引擎。
+    // 颜色=当前填充色 aFillColor（C3 代表色；渐变/图案文本不支持，如实登记）、alpha 折入
+    // globalAlpha、blend=当前混合。默认对齐/单位阵时与
+    // OutText(text,0,x,y,0,0,fold(color,alpha),blend) 同参同像素（验收 parity）。
+    // 变换口径：OutText 无 xf 重载 → 锚点 CPU 过矩阵（位置），字形本身不旋转/缩放；
+    // 逐字形完整变换为可选增强（已登记，不静默）。空串 no-op；空指针=守卫拒绝。
+    void CanvasFillText(const char *text, int x, int y);
+    // 描边文本：字库 quad 多偏移叠画（8 向 1px 膨胀字形近似，非真实轮廓/非可变粗细），
+    // 颜色=当前描边色 aStrokeColor、alpha/blend 同 FillText；不叠中心填充（与 FillText
+    // 组合即得填充+轮廓）。变换口径同 FillText（锚点过矩阵）。空串 no-op；空指针=守卫拒绝。
+    void CanvasStrokeText(const char *text, int x, int y);
+    // 文本守卫累计触发次数（空文本指针/未 Init 字体/非法对齐值；进程级，验收断言用）。
+    static unsigned int CanvasTextGuardViolations();
 
   private:
     sIMAGE *aTarget; // 当前目标（nullptr=屏幕；非拥有，生命周期归调用方）
