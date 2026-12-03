@@ -2,6 +2,18 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — 2D 画布实现规划（2D_CANVAS_PLAN，仅文档未动代码）
+
+- 定位：cCANVAS2D 即时模式绘制面（Canvas2D 式），与裸 GNg 2D API、保留式 cSCENE2D 共存不替代；
+  落 L2 graphics/GN_Canvas.{h,cpp}，纯 CPU 路径细分/状态管理，零 GN_Vk 直引。
+- 核心设计：屏幕/离屏双目标（离屏走 BeginRender，即 cLAYER2D 同一 RT 机制）；
+  对象内状态栈 Save/Restore（与 Q5 传值不冲突——引擎无全局状态，画布按值下传）；
+  cPATH2D 路径（nonzero/evenodd、cap/join）；纯色/线性/径向/图案四样式；
+  ClipRect（scissor）+ ClipPath（stencil）；globalAlpha + 15 混合；文本走既有字库路径。
+- 阶段 C0–C7，硬依赖映射到库规划 P0–P7；收尾 canvas-showcase.mp4。
+- 待裁决 Q-C1–C3：命名风格（HTML5 式/GN 式）、cap/join 完整度、场景图画布钩子做否。
+- 已登记 docs/README 索引；src/ 零改动；doc-check 通过。
+
 ## 2026-12-03 — 2D_LIBRARY_PLAN 裁决落定：Q1–Q5 全部拍板，规划转可执行
 
 - 用户裁决：**Q1 标准公式**（9 种混合按 W3C/Photoshop 公开标准数学实现，映射与近似如实标注）、

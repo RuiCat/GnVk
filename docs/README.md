@@ -72,6 +72,7 @@
 | [GI_RT_TYNDALL_PLAN.md](GI_RT_TYNDALL_PLAN.md) | 🚧 规划 | 光追 GI + 丁达尔；**无对应着色器，未实现** |
 | [ENGINE_BUSINESS_SPLIT_PLAN.md](ENGINE_BUSINESS_SPLIT_PLAN.md) | ✅ 现行 | 引擎/业务边界口径：examples/ 目录 + GN_VkApi.h 公共面 + L6 门禁（public_headers.txt）；S4 拆库可选未启动 |
 | [VK_LAYER_SPLIT.md](VK_LAYER_SPLIT.md) | ✅ 现行 | vk 三层架构与门禁：V0 base / V1 modules（15 模块）/ V2 根；分层编译（每层 Makefile→.a→whole-archive）+ vk_layers.sh；69 上下文字段迁出，B4-a/c 维持 V2 |
+| [2D_CANVAS_PLAN.md](2D_CANVAS_PLAN.md) | 🚧 规划 | 2D 画布 cCANVAS2D：即时模式绘制面（路径/填充描边/状态栈/剪裁合成/文本图像/离屏层），L2 后端无关，消费 2D_LIBRARY_PLAN 能力；C0–C7 + Q-C1–C3 待裁决 |
 | [2D_LIBRARY_PLAN.md](2D_LIBRARY_PLAN.md) | 🚧 规划 | 2D 绘图/动画库补全：G1–G10 缺口（图元/变换栈/渐变填充/非矩形剪裁/图层合成/缓动与路径动画/混合模式裁决）+ draw2dCheck 验收基建；Q1–Q5 待裁决 |
 | [UI_REFACTOR_PLAN.md](UI_REFACTOR_PLAN.md) | ✅ 现行 | UI 修复与分层口径：阶段 A 缺陷修复（DA-1202 批）+ 阶段 B 四层目录/注册表分离/三层 .a 分层编译（B1–B5 全落地）+ ui_layers.sh 门禁；B0a（上游头自含）与阶段 C（主题/输入快照/排版动态化）待裁决 |
 
