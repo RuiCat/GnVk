@@ -74,5 +74,8 @@ void canvasC4bPixelCheck();      // C4b 帧8 独立 grab 断言（sites_c4b.cpp�
 void canvasImageTextSites();     // C5 帧0 图像/文本行为站点（sites_c5.cpp）
 void canvasImageTextPixelSites();// C5 帧9 像素站点绘制（sites_c5.cpp）
 void canvasImageTextPixelCheck();// C5 帧9 独立 grab 断言（sites_c5.cpp）
+void canvasLayerSites();         // C6 帧0 离屏↔cLAYER2D 行为站点（sites_c6.cpp）
+void canvasLayerPixelSites();    // C6 帧10 像素站点绘制（sites_c6.cpp）
+void canvasLayerPixelCheck();    // C6 帧10 独立 grab 断言（sites_c6.cpp）
 
 #endif // DRAW2D_CHECK_H

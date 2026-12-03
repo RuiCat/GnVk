@@ -18,6 +18,8 @@
 
 namespace GNg {
 
+class cLAYER2D; // C6：层对象前置声明（完整定义在 GN_2Dlayer.h；层会话入口只持指针）
+
 // ── C3 渐变/图案样式（canvas-c0-c7 C3，K1；additive，c0/c1/c2 行零改动）──
 // 样式类型（15-interface-draft sCANVAS_STYLE）：纯色 / 线性多色标 / 径向多色标 / 图案平铺。
 // 消费库 P3：Draw2DLinearGradient（多色标线性条带）、ImageDraw4PColor（任意四顶点+逐顶点色，
@@ -281,6 +283,26 @@ class GN_API cCANVAS2D {
     // 文本守卫累计触发次数（空文本指针/未 Init 字体/非法对齐值；进程级，验收断言用）。
     static unsigned int CanvasTextGuardViolations();
 
+    // ── C6 离屏画布 ↔ cLAYER2D（canvas-c0-c7 C6，C19/C27/C28；additive，c0-c5 行零改动）──
+    // 实现：GN_CanvasLayer.cpp。离屏画布即 cLAYER2D 的绘制面——同一套 RT 机制两消费方：
+    // 层 Begin 建/复用目标并 CLEAR（GN_2Dlayer.cpp:18 恒 CLEAR），画布会话画入层 RT，
+    // 层 Draw/DrawComposite 合成回主帧；层内容跨帧保留=不重开 Begin（静态层路径）。
+    // 累积路径选择（C28）：每帧全量重绘；不实现 isnew=false LOAD 增量（cLAYER2D 无该入口，
+    // 改库不在本批写域）；MSAA+LOAD 在库层本就退化为 CLEAR（vkRenderTarget.cpp:51/60，登记）。
+    // 层会话无 stencil 附件：CanvasClipPath 沿用 c4b 规则如实降级（GN_LogErr+计数+false）；
+    // 跨 RT Save/Restore 的 stencil 重推与 scissor 不对称由 c4b 账本复用（C19）。
+    // MSAA 辅助图为全局单实例（vkRenderTarget.cpp:99-104 按尺寸销毁重建）：同帧多尺寸会在
+    // 已录制 pass 引用期间销毁句柄（C27）→ 本入口以帧内尺寸闩锁拒绝变更（见 CanvasLayerFrameReset）。
+    bool CanvasBeginLayer(cLAYER2D *layer, int w, int h, int msaa = 1);
+    // 当前会话的层目标（仅 CanvasBeginLayer 会话；屏幕/裸 sIMAGE 会话返回 nullptr）。
+    cLAYER2D *CanvasLayer() const;
+    // 层会话 MSAA 辅助图尺寸闩锁的采样数（0=未锁；验收断言用）。
+    static int CanvasLayerMsaaLockedSamples();
+    // 帧边界归一化：解锁 MSAA 辅助图尺寸闩锁（调用方每帧开始调用一次；C27/C28）。
+    static void CanvasLayerFrameReset();
+    // 层守卫累计触发次数（空层指针/非法尺寸/嵌套/引擎 RT 趟/层 Begin 失败/MSAA 尺寸冲突）。
+    static unsigned int CanvasLayerGuardViolations();
+
   private:
     sIMAGE *aTarget; // 当前目标（nullptr=屏幕；非拥有，生命周期归调用方）
     bool aActive;    // 会话活跃标记
@@ -315,6 +337,11 @@ class GN_API cCANVAS2D {
     void canvasClipSyncLedger();    // 会话重置（CanvasBegin 归零 aStateDepth）后的账本清理
     void canvasClipEnsureStencil(); // stencil 被 RT 清空时按记录重推画布路径层
     void canvasClipDropRecords();   // 只清画布记录、不弹全局层（避免误弹 UI 的 push）
+
+    // ── C6 离屏层会话（additive；c0-c5 成员与布局前缀零改动）──
+    // 层目标指针（非拥有；CanvasBeginLayer 写入）。CanvasEnd 由 c0 实现（不可改）不清本
+    // 指针，故 CanvasLayer() 用 aTarget == &aLayer->aTarget 校验会话有效性，残留指针无害。
+    cLAYER2D *aLayer = nullptr;
 };
 
 // RAII 画布守卫（参照 sFRAME_3D_SCOPE）：构造 CanvasBegin、析构 CanvasEnd。
