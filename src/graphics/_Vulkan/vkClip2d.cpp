@@ -86,8 +86,10 @@ const BlendCfg kBlends[6] = {
 VkPipeline Select2DPipeline(unsigned short blendmode) {
     int idx = blendIdx(blendmode);
     if(GN_Vk.rtInProgress) {
+        // P5：当前 RT 变体管线组优先（samples/is3d/load 匹配），回退旧 rtPipeline
+        if(GN_Vk.rtCurVariant >= 0 && GN_Vk.rtVariants[GN_Vk.rtCurVariant].pipe[idx])
+            return GN_Vk.rtVariants[GN_Vk.rtCurVariant].pipe[idx];
         if(GN_Vk.rtPipeline[idx]) return GN_Vk.rtPipeline[idx];
-        // RT 组未建（理论不可达：rtInProgress 前必建）——如实回退主组
     }
     if(GN_Vk.clip2dLevel > 0 && GN_Vk.ovClipPipeline[idx]) return GN_Vk.ovClipPipeline[idx];
     switch(idx) {
@@ -103,7 +105,7 @@ VkPipeline Select2DPipeline(unsigned short blendmode) {
 // 统一 2D 管线组构建：stencilState=提供深度/模板状态（pass 有 stencil 附件时必须 true）；
 // clipTest=stencil 测试组（EQUAL/KEEP 动态 ref/mask）；maskWrite 非空时额外建掩码写入管线。
 bool create2DPipelineSet(VkRenderPass rp, VkPipeline out[6], bool stencilState, bool clipTest,
-                         VkPipeline *maskWrite) {
+                         VkPipeline *maskWrite, int samples) {
     if(rp == VK_NULL_HANDLE || GN_Vk.pipelineLayout == VK_NULL_HANDLE) return false;
     auto vertSpv = LoadSPIRVFile("assets/shaders/gn2d.vert.spv");
     auto fragSpv = LoadSPIRVFile("assets/shaders/gn2d.frag.spv");
@@ -130,7 +132,7 @@ bool create2DPipelineSet(VkRenderPass rp, VkPipeline out[6], bool stencilState, 
     d.aCullBack = true;
     d.aFrontFace = VK_FRONT_FACE_CLOCKWISE;
     d.aTopology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    d.aSamples = VK_SAMPLE_COUNT_1_BIT;
+    d.aSamples = (VkSampleCountFlagBits)(samples > 1 ? samples : 1);
     d.aColorAttachmentCount = 1;
     d.aDynamicViewport = false;
     d.aViewport = VkViewport{0.0f, 0.0f, (float)GN_Vk.swapchainExtent.width,

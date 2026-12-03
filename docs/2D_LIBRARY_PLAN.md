@@ -115,15 +115,24 @@
 - 验收：**draw2dCheck 79/79**（+10：圆/圆角/三角形内外、pop 恢复、嵌套求交、pop 恢复外层、
   掩码不污染颜色）；**golden 69 站点零回归**；单测 1050/0；ABI +10（6 公开 + 4 弱模板）/ -1（BatchSwitchScissor 收为 GN_VK_INTERNAL 隐藏，内部封批函数可见性收敛，如实登记）。
 
-### Phase 5 · 图层合成（G5，Q3=实现）
+### Phase 5 · 图层合成（G5，Q3=实现）✅ 已落地（2026-12-03）
 
-- 先落地 BeginRender 三参（Q3）：msaa 采样数（RT 图像/帧缓冲按采样数重建）、
-  is3d 通道选择（2D/3D render pass 分流）、isnew 清空语义（loadOp CLEAR/LOAD）；
-  旧调用默认参行为逐位不变（golden parity）。
-- 基于 RT：`cLAYER2D`（离屏目标 + 不透明度 + 混合模式 + 可见性 + 层序），
-  合成趟把层按序叠回主帧（复用 2D overlay 批，层纹理当普通 image 画）。
-- 验收：msaa 边缘覆盖率断言、isnew 清空/保留断言、两层不同不透明度叠加、层序交换、
-  离屏层不污染主帧。
+- **BeginRender 三参落地**：RT pass/管线按 (samples,is3d,load) 变体缓存（≤8）；
+  msaa∈{1,2,4} 用独立多重采样图 + resolve 到目标；isnew=true→CLEAR / false→LOAD
+  （**默认参 false→true 保旧行为恒 CLEAR 逐位一致**，显式 false 现在真正保留）；
+  is3d 加 D32 深度附件（2D 管线深度测试关）。
+- **边界如实登记**：①MSAA+LOAD 组合退化 CLEAR（多重采样瞬态缓冲无法继承旧内容）；
+  ②is3d 只落 depth 附件与 pass 分流基础设施，3D 网格绘制入口接 RT 留后续（需 3D 管线
+  对 RT pass 兼容）；③RT 辅助图（MSAA/depth）按尺寸缓存，BeginFrame fence 后重建安全。
+- **实测修掉既有隐患**：EndRTRenderPass 旧用主 pass（loadOp=CLEAR）返回——每次 RT 往返
+  把之前画的全清掉（多 RT 帧必炸）；改用 overlay pass（颜色 LOAD 保留 + stencil CLEAR），
+  并同步复位 clip 状态/管线缓存。
+- `cLAYER2D`（离屏目标+opacity+blend+可见性+位置，Begin/End/Draw）+ `cLAYER2D_STACK`
+  （Add/Remove/MoveOrder/DrawComposite），L2 graphics/GN_2Dlayer，零 GN_Vk。
+- 验收：**draw2dCheck 87/87**（+8：isnew LOAD/CLEAR、msaa 边缘覆盖 vs 1x 硬边、层混合/
+  层序交换/隐藏层/不污染主帧）；golden 79 零回归；单测 1050/0；ABI 新增见 changes.md。
+- **测试教训登记**：静态层对象跨帧残留（可见性/层序）会污染下一帧——多帧验收里静态
+  状态必须每帧归一化（与状态机触发器帧末清空同道理）。
 
 ### Phase 6 · 动画库补全（G6/G7）✅ 已落地（2026-12-03）
 

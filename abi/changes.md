@@ -6,6 +6,7 @@
 
 | 日期 | 批次 | 变更 | 原因 | 消费者同步 |
 |---|---|---|---|---|
+| 2026-12-03 | 2D 库 P5（图层合成 + BeginRender 三参） | **新增导出**：`GNg::cLAYER2D/cLAYER2D_STACK` 方法族（T/W）；`sIMAGE::BeginRender` 签名不变（默认参 isnew false→true 保旧 CLEAR 行为，调用方侧）；**移除 0** | RT pass/管线 (samples,is3d,load) 变体缓存 + MSAA resolve + D32 深度；EndRTRenderPass 改 overlay LOAD 返回（修既有 RT 往返清屏隐患）；MSAA+LOAD 退化 CLEAR、is3d 3D 入口留后续（登记） | 仓内 BeginRender 调用方零改动；draw2dCheck 87/87（golden 79 零回归）、单测 1050/0 |
 | 2026-12-03 | 2D 库 P4（stencil 路径剪裁） | **新增导出 10**：`GNg::ClipPath2DPush/PushCircle/PushRoundRect/Pop/Reset/Active`（T×6）+ vector 弱模板实例化×4；**移除 1**：`GNg::BatchSwitchScissor`（T）改 GN_VK_INTERNAL 隐藏——内部封批函数可见性收敛（与 BatchSwitch/BatchSwitchPipeline 同口径），仓内无外部调用方；sPIPELINE_DESC 扩 stencil 字段（内部类型，缓存键同步） | 主 pass+overlay 加 S8 附件；第五张批表+flush 游标；位平面嵌套 ≤8 层；RT 独立管线组 | 仓内调用方零改动；draw2dCheck 79/79（golden 69 零回归）、单测 1050/0 |
 | 2026-12-03 | 2D 库 P6（动画库） | **新增导出**：`GNg::EaseValue/LinearWithEase`、`GNg::SampleSpline2D`、`GNg::cPATH_ANIM2D` 与 `GNg::cANIM_STATE_MACHINE2D` 方法族（T/W）；**移除 0**，旧 LINEAR_TYPE/sAM_CTRL 路径符号零变化 | 缓动 31 值 Penner 公式并存旧标志；2D 样条/路径动画器落 L2；状态机复用 GN3d 参数表驱动 cFRAME_RC，即时无 crossFade（如实登记） | 仓内调用方零改动；单测 1050/0（+16）、draw2dCheck 69/69（+3） |
 | 2026-12-03 | 2D 库 P3（渐变/填充） | **新增导出 6**：`GNg::ImageDraw4PColor`×2（含 xf 重载）、`Draw2DRadialGradient/Draw2DLinearGradient/Draw2DTile/Draw2DFloodFillToMem`（T）；**移除 0**，其余零变化 | 径向=环带细分逐顶点色、线性=色标条带复用四角渐变、平铺=UV 放大+REPEAT、flood=CPU 扫描线；零着色器改动 | 仓内调用方零改动；draw2dCheck 66/66（golden 零回归）、单测 1034/0（+5 flood） |

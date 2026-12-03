@@ -9,7 +9,7 @@
 离屏目标是 sRGB 格式（format=50）：传入颜色按线性解释、写入时 sRGB 编码
 （0xE0→241、0x30→120、0x80→188）。断言阈值按 sRGB 传递函数校准。
 
-## 站点表（79 = 22 golden + 21 图元 + 12 变换 + 11 渐变填充 + 3 动画 + 10 剪裁）
+## 站点表（87 = 22 golden + 21 图元 + 12 变换 + 11 渐变填充 + 3 动画 + 10 剪裁 + 8 图层）
 
 | 站点 | 锁的行为 |
 |---|---|
@@ -53,12 +53,16 @@
 | d2d.clip.polyIn / polyOut | 三角形剪裁内外 |
 | d2d.clip.nestIn / nestOutA | 两圆位平面嵌套求交：交集有色、A-only 被 B 层裁掉 |
 | d2d.clip.popOuter | pop 恢复外层后 A-only 区有色 |
+| d2d.rt.loadPreserve / clearNew | isnew=false LOAD 保留旧内容 / true CLEAR 透明 |
+| d2d.rt.msaaEdge / msaaHard | 4x MSAA 边缘半覆盖 vs 1x 硬边（0 或满） |
+| d2d.layer.mix / order | 两层不同不透明度混合 / 层序交换后不透明层在上 |
+| d2d.layer.invisible / noPollute | 隐藏层不参与合成 / 离屏层内容不泄漏主帧 |
 
 ## 已知约定
 
 - 字体先行 warmup（历史兼容，与 uiCheck 同口径）：首笔 OutText 初始化字体图集/默认纹理。
 - 混合模式 15 种只实现 6 种（其余 fallback NORMAL）——新实现一种必须来这里加 A/B 站点（库 P7）。
-- 图元画布 640×1040（P4 扩展）；stencil 剪裁位平面 ≤8 层，Pop/Reset 先封 pending 批（反剪裁教训）；平铺用裸 RGBA 走 CreateEmptyToData+DataFill（ImageLoadFromMem 要 PNG），
+- 图元画布 640×1200（P5 扩展）；静态层对象每帧归一化可见性/层序（跨帧残留教训）；stencil 剪裁位平面 ≤8 层，Pop/Reset 先封 pending 批（反剪裁教训）；平铺用裸 RGBA 走 CreateEmptyToData+DataFill（ImageLoadFromMem 要 PNG），
   wrap 字段创建前设 REPEAT；变换用既有 sMAT33（行向量口径，M33Get*/MultM33T 构造复合），
   线宽为屏幕像素不随矩阵缩放；图元实现在 L2 graphics/GN_2Dprims.cpp（CPU 细分→退化 quad 进批，
   零批处理/着色器改动）；耳切对数值退化输入有 guard 兜底（放弃剩余部分，不静默画错）。

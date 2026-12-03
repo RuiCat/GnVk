@@ -2,6 +2,17 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — 2D 库 P5 落地：图层合成 + BeginRender 三参（draw2dCheck 87/87）
+
+- BeginRender(msaa,is3d,isnew) 三参落地（Q3）：RT pass/管线按 (samples,is3d,load) 变体缓存；
+  msaa 2/4 多重采样图+resolve；isnew CLEAR/LOAD（默认参 false→true 保旧行为逐位一致）；
+  is3d D32 深度附件。边界登记：MSAA+LOAD 退化 CLEAR；is3d 3D 绘制入口接 RT 留后续。
+- 修既有隐患：EndRTRenderPass 旧用主 pass CLEAR 返回（每次 RT 往返清屏）→ 改 overlay
+  LOAD 返回 + clip/管线状态复位。
+- cLAYER2D（离屏目标+opacity+blend+可见性+位置）+ cLAYER2D_STACK（层序/合成），L2 零 GN_Vk。
+- 验收：draw2dCheck 79→87（+8：isnew/msaa 边缘/层混合/层序/隐藏/不污染）、golden 79 零回归、
+  单测 1050/0；测试教训：静态层对象跨帧残留须每帧归一化。回滚点 snap-20261203-180950。
+
 ## 2026-12-03 — 2D 库 P4 落地：stencil 路径剪裁（draw2dCheck 79/79，golden 零回归）
 
 - 主 pass+overlay 加 S8 stencil 附件（CLEAR）；管线契约扩 stencil 八字段进缓存键；

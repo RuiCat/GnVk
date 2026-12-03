@@ -57,7 +57,9 @@ struct sIMAGE {
                            unsigned char lv = 1, bool mip = false, bool immed = false);
     static bool RenderTargetSupport();
     static void *RenderTargetGet(sIMAGE *img = 0);
-    void BeginRender(int msaa = 0, bool is3d = false, bool isnew = false);
+    // P5：msaa=采样数(1/2/4)；is3d=深度附件；isnew=true 清空(CLEAR)/false 保留(LOAD)。
+    // 默认 isnew=true 与旧实现恒 CLEAR 逐位一致（旧默认 false 是名不副实，Q3 裁决实现）。
+    void BeginRender(int msaa = 0, bool is3d = false, bool isnew = true);
     void EndRender();
     void CopyOut(sIMAGE *dst);
     P<sIMAGE> CopyOut(int x, int y, int w, int h, bool alphaOnly = false, bool flipY = false);

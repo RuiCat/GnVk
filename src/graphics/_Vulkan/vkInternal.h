@@ -122,7 +122,7 @@ GN_VK_INTERNAL bool createClipStencilImage();
 GN_VK_INTERNAL void destroyClipStencilImage();
 GN_VK_INTERNAL bool create2DClipPipelines();
 GN_VK_INTERNAL bool create2DRtPipelines();
-GN_VK_INTERNAL bool create2DPipelineSet(VkRenderPass rp, VkPipeline out[6], bool stencilState, bool clipTest, VkPipeline *maskWrite);
+GN_VK_INTERNAL bool create2DPipelineSet(VkRenderPass rp, VkPipeline out[6], bool stencilState, bool clipTest, VkPipeline *maskWrite, int samples = 1);
 GN_VK_INTERNAL VkPipeline Select2DPipeline(unsigned short blendmode);
 GN_VK_INTERNAL void releaseRetired2DBuffers();
 

@@ -12,6 +12,7 @@
 #include <GN.h>
 #include "GN_2Dpath.h"
 #include "GN_AnimStateMachine2D.h"
+#include "GN_2Dlayer.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -20,7 +21,7 @@
 namespace {
 
 int gWidth = 640;
-int gHeight = 1040; // P4 剪裁行扩展（原 880）
+int gHeight = 1200; // P5 图层行扩展（原 1040）
 int gFailures = 0;
 int gPass = 0;
 
@@ -273,6 +274,28 @@ void onFrame(int index) {
     q = px(rgba, w, 465, 1015);
     report("d2d.clip.popOuter", q[0] > 200 && q[2] > 200 && q[1] < 145, "pop 恢复 A 层后 A-only 区有色（洋红）");
 
+    // ── P5 RT 三参 / 图层（行15 y1060..1125，行16 y1120..1180）──
+    q = px(rgba, w, 36, 1076);
+    report("d2d.rt.loadPreserve", q[0] > 228 && q[1] < 145, "isnew=false LOAD 保留旧内容（红）");
+    q = px(rgba, w, 96, 1076);
+    report("d2d.rt.clearNew", sum3(q) < 60, "isnew=true CLEAR 后透明（背景）");
+    q = px(rgba, w, 192, 1091);
+    char mbuf[96];
+    std::snprintf(mbuf, sizeof(mbuf), "msaa 边缘=(%d,%d,%d)", q[0], q[1], q[2]);
+    report("d2d.rt.msaaEdge", sum3(q) > 100 && sum3(q) < 430, mbuf);
+    q = px(rgba, w, 292, 1091);
+    report("d2d.rt.msaaHard", sum3(q) < 60 || sum3(q) > 430, "1x 同位置硬边（0 或满）");
+    q = px(rgba, w, 420, 1080);
+    char lbuf[96];
+    std::snprintf(lbuf, sizeof(lbuf), "层混合=(%d,%d,%d)", q[0], q[1], q[2]);
+    report("d2d.layer.mix", q[0] > 155 && q[0] < 230 && q[1] > 155 && q[1] < 230 && q[2] < 150, lbuf);
+    q = px(rgba, w, 520, 1080);
+    report("d2d.layer.order", q[0] > 228 && q[1] < 145, "层序交换后不透明红在上");
+    q = px(rgba, w, 580, 1140);
+    report("d2d.layer.invisible", q[0] > 228 && q[1] < 145, "隐藏层不参与合成");
+    q = px(rgba, w, 450, 1150);
+    report("d2d.layer.noPollute", sum3(q) < 60, "离屏层内容不泄漏到主帧");
+
     GN_GrabFrameFree(rgba);
 }
 
@@ -473,6 +496,57 @@ GN_CALL void AppDisplay2D(uint nTime) {
     GNg::ClipPath2DPop(); // 剩 A 层
     GNg::ImageDraw(0, 440, 1000, 60, 30, 0xFFE030E0u, 0, 1); // A-only 区 (465,1015) 应可见
     GNg::ClipPath2DPop();
+
+    // 行15：P5 BeginRender 三参（isnew LOAD/CLEAR + msaa resolve）
+    {
+        static GNg::sIMAGE rtA, rtM4, rtM1;
+        if (!rtA.vkImage) rtA.CreateEmptyToData(32, 32, 1, GNg::CR_RGBA, 1, false, false);
+        rtA.BeginRender(0, false, true);
+        GNg::ImageDraw(0, 0, 0, 32, 32, 0xFFE03030u, 0, 1);
+        rtA.EndRender();
+        rtA.BeginRender(0, false, false); // LOAD：应保留红
+        rtA.EndRender();
+        GNg::ImageDraw(&rtA, 20, 1060, 32, 32, 0xFFFFFFFFu, 0, 1);
+        rtA.BeginRender(0, false, true); // CLEAR：透明
+        rtA.EndRender();
+        GNg::ImageDraw(&rtA, 80, 1060, 32, 32, 0xFFFFFFFFu, 0, 1);
+        // msaa：三角形 (0,0),(64,0),(0,64)，边缘 x+y=64 恰过像素中心 (32.5,31.5)
+        if (!rtM4.vkImage) rtM4.CreateEmptyToData(64, 64, 1, GNg::CR_RGBA, 1, false, false);
+        if (!rtM1.vkImage) rtM1.CreateEmptyToData(64, 64, 1, GNg::CR_RGBA, 1, false, false);
+        float vt[8] = {0, 0, 64, 0, 0, 64, 0, 64};
+        rtM4.BeginRender(4, false, true);
+        GNg::ImageDraw4P(0, vt, 0xFF30E030u, 0, 1, 0, 0, 1, 1);
+        rtM4.EndRender();
+        GNg::ImageDraw(&rtM4, 160, 1060, 64, 64, 0xFFFFFFFFu, 0, 1);
+        rtM1.BeginRender(1, false, true);
+        GNg::ImageDraw4P(0, vt, 0xFF30E030u, 0, 1, 0, 0, 1, 1);
+        rtM1.EndRender();
+        GNg::ImageDraw(&rtM1, 260, 1060, 64, 64, 0xFFFFFFFFu, 0, 1);
+    }
+    // 行15/16：图层合成（mix → 层序交换 → 隐藏层）
+    {
+        static GNg::cLAYER2D lay1, lay2;
+        static GNg::cLAYER2D_STACK stack;
+        static bool layReady = false;
+        if (!layReady) {
+            lay1.Begin(40, 40); GNg::ImageDraw(0, 0, 0, 40, 40, 0xFFE03030u, 0, 1); lay1.End();
+            lay2.Begin(40, 40); GNg::ImageDraw(0, 0, 0, 40, 40, 0xFF30E030u, 0, 1); lay2.End();
+            lay2.aOpacity = 0.5f;
+            stack.Add(&lay1); stack.Add(&lay2);
+            layReady = true;
+        }
+        // 每帧归一化层序与可见性（静态对象跨帧残留会污染下一帧）
+        if (stack.At(0) != &lay1) stack.MoveOrder(0, 1);
+        lay2.aVisible = true;
+        lay1.aX = 400; lay1.aY = 1060; lay2.aX = 400; lay2.aY = 1060;
+        stack.DrawComposite(); // mix：[红,绿0.5] → 混合
+        stack.MoveOrder(1, 0); // → [绿0.5,红]
+        lay1.aX = 500; lay2.aX = 500;
+        stack.DrawComposite(); // 不透明红在上
+        lay2.aVisible = false;
+        lay1.aX = 560; lay1.aY = 1120; lay2.aX = 560; lay2.aY = 1120;
+        stack.DrawComposite(); // 隐藏层不参与
+    }
 } // AppDisplay2D
 
 } // extern "C"

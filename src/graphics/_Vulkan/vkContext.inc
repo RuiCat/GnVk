@@ -12,6 +12,12 @@
 
 // DA-1130-05/06：2D 动态批表 + 顶点缓冲扩容退休表。动态容器（std::vector）不能放匿名
 // aggregate（带析构的成员非法），故独立命名 struct，作为 GN_VkContext 顶层命名成员 s2DDyn。
+// P5：RT 变体（匿名 aggregate 不允许嵌套类型定义，提至命名空间级，同 s2DDynRes 模式）。
+struct sRT_VARIANT {
+    VkRenderPass pass = VK_NULL_HANDLE;
+    VkPipeline pipe[6] = {};
+    int samples = 1; bool is3d = false; bool load = false;
+};
 // P4（2D_LIBRARY_PLAN）：第五张批表——每批自己的 stencil 命令状态（与四表同步封批）。
 struct sBATCH_STENCIL {
     uint32_t aRef, aCmpMask, aWriteMask;
@@ -254,6 +260,16 @@ struct GN_VkContext {
         VkFramebuffer rtFramebuffer = VK_NULL_HANDLE;
         sIMAGE *activeRT = nullptr; // 当前渲染目标
         bool rtInProgress = false; // RT pass 进行中
+        // P5（2D_LIBRARY_PLAN）：BeginRender 三参落地——RT pass/管线按 (samples,is3d,load) 变体缓存
+        sRT_VARIANT rtVariants[8];
+        int rtVariantCount = 0;
+        int rtCurVariant = -1; // 当前 RT 变体索引（Select2DPipeline 用）
+        int rtReqMsaa = 0; bool rtReqIs3d = false; bool rtReqIsNew = true; // BeginRender 请求参数
+        // MSAA 颜色图（resolve 源）与 is3d 深度图：按尺寸缓存，BeginFrame fence 后重建安全
+        VkImage rtMsaaImage = VK_NULL_HANDLE; VkDeviceMemory rtMsaaMemory = VK_NULL_HANDLE; VkImageView rtMsaaView = VK_NULL_HANDLE;
+        int rtMsaaW = 0, rtMsaaH = 0, rtMsaaSamples = 0;
+        VkImage rtDepthImage = VK_NULL_HANDLE; VkDeviceMemory rtDepthMemory = VK_NULL_HANDLE; VkImageView rtDepthView = VK_NULL_HANDLE;
+        int rtDepthW = 0, rtDepthH = 0;
     };
 
     // ── sPostRes：后处理：HDR 离屏目标 + 合成管线（色调映射/Bloom/Gamma）
