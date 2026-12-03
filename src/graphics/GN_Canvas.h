@@ -13,6 +13,7 @@
 #include "GN_ImageTypes.h"        // sIMAGE（含 RenderTargetGet 活跃 RT 查询）
 #include "GN_2Dmath.h"            // sMAT33 / sRECT
 #include "GN_2Dtype.h"            // eBLEND_MODE（C1 CanvasSetBlend，additive）
+#include "GN_CanvasPath.h"         // cPATH2D / eCANVAS_FILL_RULE（C2 路径填充/描边，additive）
 
 namespace GNg {
 
@@ -32,6 +33,15 @@ struct GN_API sCANVAS_STATE {
     unsigned char aLineCap = 0;              // C2 端点样式预留（0=butt）
     unsigned char aLineJoin = 0;             // C2 拐角样式预留（0=miter）
 };
+
+// C2 共用：globalAlpha 折入颜色 alpha 字节（0xAARRGGBB，与 C1 canvasApplyAlpha 同口径；
+// inline 共享零新增强导出。C1 既有匿名空间副本零改动，后续批可收敛）。
+inline unsigned int canvasFoldAlpha(unsigned int color, float alpha) {
+    const unsigned int srcA = (color >> 24) & 0xFFu;
+    unsigned int a = (unsigned int)(srcA * alpha + 0.5f);
+    if (a > 255u) a = 255u;
+    return (color & 0x00FFFFFFu) | (a << 24);
+}
 
 // 画布会话（C0 骨架）：同一时刻进程内至多一个活跃画布（嵌套 Begin 拒绝，C18）。
 class GN_API cCANVAS2D {
@@ -90,6 +100,22 @@ class GN_API cCANVAS2D {
     const sCANVAS_STATE &CanvasState() const;
     // C1 状态守卫累计触发次数（溢出 Save + 空栈 Restore；进程级，验收断言用）。
     static unsigned int CanvasStateGuardViolations();
+
+    // ── C2 路径填充/描边（canvas-c0-c7 C2，K1；additive，c0/c1 行零改动）──
+    // 实现：GN_CanvasPath.h/GN_CanvasPath.cpp（cPATH2D 保留路径）、GN_CanvasFill.cpp
+    //（带孔耳切填充，U3）、GN_CanvasStroke.cpp（垂直 quad 描边展开，9 组合 cap/join）。
+    // 填充色（0xAARRGGBB；消费 C0 预留 aFillColor，C3 接 sCANVAS_STYLE 值对象）。
+    void CanvasSetFillColor(unsigned int color);
+    // 描边色（0xAARRGGBB；消费 C0 预留 aStrokeColor，C3 接 sCANVAS_STYLE）。
+    void CanvasSetStrokeColor(unsigned int color);
+    // 路径填充：nonzero/evenodd 按包含树分组（孔洞/岛）；无孔轮廓消费库 P1 Draw2DPolygon，
+    // 有孔走 bridge edges 耳切（mapbox 公开算法移植）→ 既有批；矩阵/alpha/blend 按值传（Q5）。
+    // 未活跃告警 no-op；空路径 no-op。部分重叠 evenodd XOR 边界见 GN_CanvasFill.cpp 头注。
+    void CanvasFill(const cPATH2D &path, eCANVAS_FILL_RULE rule = eCANVAS_FILL_NONZERO);
+    // 路径描边：线宽屏幕像素不随矩阵缩放；cap 0=butt 1=round 2=square ×
+    // join 0=miter 1=round 2=bevel 全 9 组合；端点 CPU 过矩阵（Draw2DLine 无 xf 重载）。
+    // 未活跃告警 no-op；lineWidth<=0 no-op。
+    void CanvasStroke(const cPATH2D &path);
 
   private:
     sIMAGE *aTarget; // 当前目标（nullptr=屏幕；非拥有，生命周期归调用方）
