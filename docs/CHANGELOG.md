@@ -2,6 +2,17 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — 2D_LIBRARY_PLAN 裁决落定：Q1–Q5 全部拍板，规划转可执行
+
+- 用户裁决：**Q1 标准公式**（9 种混合按 W3C/Photoshop 公开标准数学实现，映射与近似如实标注）、
+  **Q2 stencil**（2D overlay pass 增 stencil 附件 + 管线契约扩 stencil 状态，任意路径精确剪裁）、
+  **Q3 实现**（BeginRender 的 msaa/is3d/isnew 三参落地）、**Q4 实现**（TextDraw 接 cTEXT_ART、
+  DitherBlur 用 Bayer 有序抖动 + 可分离模糊）、**Q5 传值**（sMAT2D 纯值类型 + 纯函数复合，
+  绘制 API 可选矩阵参数，无全局栈）。
+- 规划同步改写：Phase 2 去 Push/Pop 改传值、Phase 4 改 stencil 路线（含嵌套位平面/与 scissor 复合）、
+  Phase 5 先落 RT 三参、Phase 7 改标准公式实现批；状态转「规划已裁决，可执行」。
+- 仅文档改动，src/ 零改动；doc-check 通过。
+
 ## 2026-12-03 — 2D 绘图/动画库补全规划（2D_LIBRARY_PLAN，仅文档未动代码）
 
 - 实测审计 2D 绘制面/动画基座：已有 quad 一族/文本/嵌套矩形剪裁/alpha 掩码/TRS/四角渐变/

@@ -1,6 +1,6 @@
 # 2D 绘图/动画库补全规划
 
-> **状态**：🚧 规划（2026-12-03）— 本文是 2D 绘图面与 2D 动画库的补全路线图。
+> **状态**：🚧 规划已裁决（2026-12-03）— Q1–Q5 全部拍板（标准公式/stencil/实现/实现/传值，见 §3），可执行。
 > 先规划后动代码；每阶段配 `tests/draw2dCheck` 像素断言站点，收尾出可下载 mp4 showcase。
 > 与 [UI_REFACTOR_PLAN](UI_REFACTOR_PLAN.md) 的边界：UI 控件/排版/主题（阶段 C）归那边；
 > 本文只管 **GNg 2D 绘制面 + 2D 动画基座**（L2 声明 / L3 实现 / core 动画筐）。
@@ -58,13 +58,15 @@
   Draw2DPolygon/Draw2DBezier/Draw2DRoundRect`，声明进 `GN_2Ddraw.h`（L2），实现进 vkDraw2d 族（L3）。
 - 验收：每图元 ≥2 像素站点（形状覆盖 + 边缘抗锯齿口径如实登记：无 MSAA 时硬边）。
 
-### Phase 2 · 变换栈（G2，Q5 裁决后）
+### Phase 2 · 变换（G2，Q5=传值）
 
-- `sMAT2D`（2×3 仿射）+ `TransformPush/Pop/Mult/Translate/Rotate/Scale/Identity`；
-  顶点在 CPU 批组装时过当前矩阵（着色器零改动，保 parity）。
-- 与 sTRANSF2D/cVIEW2D 的关系：视口映射仍在最外层，变换栈作用于后台坐标；
-  cFRAME 动画不变（参数式），栈是绘制侧补充。
-- 验收：嵌套 Push/Pop  parity、旋转+缩放复合与手算矩阵逐像素一致。
+- `sMAT2D`（2×3 仿射，纯值类型）+ 纯函数复合 `Mat2dMult/Translate/Rotate/Scale/Identity`；
+  **无全局状态、无 Push/Pop**——绘制 API 增可选 `const sMAT2D *xf` 参数（默认 nullptr=恒等），
+  顶点在 CPU 批组装时过传入矩阵（着色器零改动，保 parity）。
+- 旧签名不动：新参数走新增重载或默认参（内部 API 默认参变更需 ABI 登记口径核对）。
+- 与 sTRANSF2D/cVIEW2D 的关系：视口映射仍在最外层，传入矩阵作用于后台坐标；
+  cFRAME 动画不变（参数式）。
+- 验收：矩阵复合与手算逐像素一致、nullptr 与恒等矩阵 parity、旋转+缩放+平移叠加断言。
 
 ### Phase 3 · 渐变/填充扩展（G3）
 
@@ -74,19 +76,27 @@
 - flood fill：CPU 扫描线（Draw2DLinesToMem 同族内存操作），不进 GPU 批。
 - 验收：径向中心/边缘色断言、色标中点色断言、平铺接缝断言、flood 边界断言。
 
-### Phase 4 · 剪裁扩展（G4，Q2 裁决后）
+### Phase 4 · 剪裁扩展（G4，Q2=stencil）
 
-- 圆角剪裁：scissor + 四角 alpha 掩码（复用 DST_ALPHA_MASK 路径，零管线改动）。
-- 任意路径掩码：alpha 掩码纹理通道（CPU 光栅化路径到掩码图）；
-  stencil 路线需改管线创建契约，代价高，**默认不做**除非裁决。
-- 验收：圆角外像素=背景、路径掩码内外断言（uiCheck 的 clip 站点同款手法）。
+- 2D overlay render pass 增 **stencil 附件**（VK_FORMAT_D24_UNORM_S8_UINT 或独立 S8），
+  帧缓冲/管线契约同步：`GN_Pipeline.h` 扩 stencil 测试/写入状态，2D 管线族增 stencil 变体。
+- 掩码流程：路径（多边形/圆/贝塞尔，Phase 1 图元复用）CPU 细分 → stencil 写入趟
+  （colorWriteMask=0）→ 后续绘制带 stencil 测试（EQUAL/NOTEQUAL 实现包含/排除）。
+- 嵌套剪裁：stencil 位平面分层（最多 8 层）或与现有矩形 scissor 栈复合（矩形仍走 scissor，
+  非矩形走 stencil，两者求交）。
+- 圆角剪裁：圆角矩形路径写 stencil（不再用 alpha 掩码近似）。
+- 验收：圆角外像素=背景、任意路径内外断言、嵌套层数上限断言、stencil 趟不污染颜色断言；
+  **既有 golden 站点必须全过**（无 stencil 时逐位不变）。
 
-### Phase 5 · 图层合成（G5，依赖 Q3）
+### Phase 5 · 图层合成（G5，Q3=实现）
 
-- 基于既有 sIMAGE RT：`cLAYER2D`（离屏目标 + 不透明度 + 混合模式 + 可见性 + 层序），
+- 先落地 BeginRender 三参（Q3）：msaa 采样数（RT 图像/帧缓冲按采样数重建）、
+  is3d 通道选择（2D/3D render pass 分流）、isnew 清空语义（loadOp CLEAR/LOAD）；
+  旧调用默认参行为逐位不变（golden parity）。
+- 基于 RT：`cLAYER2D`（离屏目标 + 不透明度 + 混合模式 + 可见性 + 层序），
   合成趟把层按序叠回主帧（复用 2D overlay 批，层纹理当普通 image 画）。
-- 先处理 BeginRender 名不副实（Q3）：实现 msaa/2D-3D 切换或诚实改名，二选一。
-- 验收：两层不同不透明度叠加的像素断言、层序交换断言、离屏层不污染主帧断言。
+- 验收：msaa 边缘覆盖率断言、isnew 清空/保留断言、两层不同不透明度叠加、层序交换、
+  离屏层不污染主帧。
 
 ### Phase 6 · 动画库补全（G6/G7）
 
@@ -98,22 +108,26 @@
   驱动 cFRAME 播放模式切换（idle/run/jump 式 2D 角色动画）。
 - 验收：缓动端点/中点值断言（纯 CPU 单测）、路径动画位置断言、状态机转换单测 + 像素站点。
 
-### Phase 7 · 混合模式裁决批（G8/G9/G10，依赖 Q1/Q4）
+### Phase 7 · 混合模式与名不副实 API（G8/G9，Q1=标准公式 / Q4=实现）
 
-- 9 种引擎特有混合：拿到原始公式才实现（**猜公式比不实现更糟**，沿用既有裁决）；
-  未裁决前先落 A5 的 GN_DEBUG 首次命中告警（消除静默降级）。
-- TextDraw/ImageDrawDitherBlur：删或实现（Q4）；BeginRender 参数（Q3）在 Phase 5 前裁决。
-- 验收：每实现一种混合配 A/B 像素站点；删除的 API 全仓零调用核验 + ABI 登记。
+- 9 种混合按公开标准公式实现（W3C Compositing / Photoshop 标准数学）：
+  SOFT_LIGHT→柔光、BRIGHT_MAX→强光、DEEPEN→变暗/颜色加深系、REVERSE/REVERSE_HALF→
+  差值/排除系、SHADOW/PHANTOM/BLACK_MASK_BRIGHT/BRIGHT_MODU→选最接近标准公式并
+  **在着色器注释与台账如实标注映射与近似**；每模式独立管线变体（现 6 管线扩到 15）。
+- TextDraw：接 cTEXT_ART 路径实现（签名不动）；ImageDrawDitherBlur：有序抖动（Bayer 矩阵）
+  + 可分离模糊（公开标准公式），blur/dither 参数真实生效。
+- 验收：每混合模式 A/B 像素站点（与参考公式 CPU 计算逐像素比对）、抖动/模糊参数 A/B 站点、
+  TextDraw 输出与 OutText parity。
 
-## 3. 待裁决（默认不做，动代码前必须拍板）
+## 3. 裁决记录（2026-12-03 用户拍板，全部已决）
 
-| 编号 | 问题 | 选项 |
-|---|---|---|
-| Q1 | 9 种混合模式的公式来源 | 用户提供原始公式 / 按公开标准近似并如实命名 / 保持 fallback+告警 |
-| Q2 | 任意掩码路线 | alpha 掩码纹理（默认，零管线改动）/ stencil（改管线契约） |
-| Q3 | BeginRender 被忽略的 msaa/is3d/isnew | 实现 / 诚实改名（破坏性内部重命名需登记） |
-| Q4 | TextDraw / ImageDrawDitherBlur | 删（零调用核验）/ 实现（抖动模糊需公式） |
-| Q5 | 变换栈 API 形态 | 全局当前矩阵（glPushMatrix 式，默认）/ 每调用显式传矩阵 |
+| 编号 | 问题 | **裁决** | 对设计的影响 |
+|---|---|---|---|
+| Q1 | 9 种混合模式的公式来源 | **标准公式** | 按公开标准（W3C Compositing / Photoshop 标准混合数学）实现；每个枚举映射到对应标准公式，映射关系与公式出处写进着色器注释与台账；无标准对应物的引擎特有语义（如 PHANTOM）选最接近的标准公式并如实标注近似 |
+| Q2 | 任意掩码路线 | **stencil** | 2D overlay pass 增 stencil 附件，管线契约（GN_Pipeline.h）扩 stencil 状态；掩码写入/测试分趟；代价高于 alpha 掩码但支持任意路径精确剪裁 |
+| Q3 | BeginRender 被忽略的 msaa/is3d/isnew | **实现** | 三参落地：msaa 采样数、2D/3D 通道选择、isnew 清空语义；RT 帧缓冲按参数重建 |
+| Q4 | TextDraw / ImageDrawDitherBlur | **实现** | TextDraw 接 cTEXT_ART 路径；DitherBlur 实现抖动+模糊（有序抖动矩阵 + 可分离高斯/盒式模糊，公式公开标准） |
+| Q5 | 变换栈 API 形态 | **传值** | 不做全局矩阵栈；sMAT2D 为纯值类型 + 纯函数复合（Mult/Translate/Rotate/Scale），绘制 API 增可选 `const sMAT2D *xf` 参数（默认 nullptr=恒等），调用方显式传矩阵 |
 
 ## 4. 横切约束
 
@@ -130,5 +144,5 @@
 - [UI_REFACTOR_PLAN](UI_REFACTOR_PLAN.md)：UI 控件层消费方；其阶段 C（主题/输入快照/排版 256 限）不在本文。
 - [REMAINING_GAPS](REMAINING_GAPS.md)：G8/G9/G10 与既有 F1/F2 台账同源，实现后销账。
 - [VK_LAYER_SPLIT](VK_LAYER_SPLIT.md)：若 Phase 3/4 需要新着色器，按 V1 模块模式落 modules/。
-- 建议顺序：Phase 0 → 1 → 2 → 3 → 6 → 4 → 5 → 7（图元/变换/渐变/动画先行，
-  剪裁/图层依赖裁决项靠后，混合模式批最后）。
+- 建议顺序：Phase 0 → 1 → 2 → 3 → 6 → 4 → 5 → 7（图元/变换/渐变/动画先行；
+  裁决已全决，stencil 剪裁与 RT 参数实现按序进入，混合模式批最后）。
