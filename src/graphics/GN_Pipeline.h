@@ -121,6 +121,9 @@ struct sPIPELINE_DESC {
 
     // aCustomBlend = true 时用下面四个因子（精确复刻既有混合状态），否则按 aBlend 预设。
     bool aCustomBlend;
+    // P7：混合算子（默认 ADD；screen 用 ADD+因子，darken/lighten 用 MIN/MAX）
+    VkBlendOp aBlendOp;
+    VkBlendOp aBlendOpAlpha;
     VkBlendFactor aBlendSrcColor;
     VkBlendFactor aBlendDstColor;
     VkBlendFactor aBlendSrcAlpha;

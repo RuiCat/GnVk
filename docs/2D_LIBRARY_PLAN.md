@@ -153,16 +153,32 @@
   **draw2dCheck 69/69**（+3：路径动画 t=0.48 位置、终点无标记、状态机切态画红）；
   ABI 新增见 changes.md、旧符号零移除。
 
-### Phase 7 · 混合模式与名不副实 API（G8/G9，Q1=标准公式 / Q4=实现）
+### Phase 7 · 混合模式与名不副实 API（G8/G9）🚧 部分落地（2026-12-03）
 
-- 9 种混合按公开标准公式实现（W3C Compositing / Photoshop 标准数学）：
-  SOFT_LIGHT→柔光、BRIGHT_MAX→强光、DEEPEN→变暗/颜色加深系、REVERSE/REVERSE_HALF→
-  差值/排除系、SHADOW/PHANTOM/BLACK_MASK_BRIGHT/BRIGHT_MODU→选最接近标准公式并
-  **在着色器注释与台账如实标注映射与近似**；每模式独立管线变体（现 6 管线扩到 15）。
-- TextDraw：接 cTEXT_ART 路径实现（签名不动）；ImageDrawDitherBlur：有序抖动（Bayer 矩阵）
-  + 可分离模糊（公开标准公式），blur/dither 参数真实生效。
-- 验收：每混合模式 A/B 像素站点（与参考公式 CPU 计算逐像素比对）、抖动/模糊参数 A/B 站点、
-  TextDraw 输出与 OutText parity。
+**架构事实（实测）**：可分离 Photoshop 混合分两类——
+- **固定功能可表达**：screen=1-(1-s)(1-d)（因子 ONE/ONE_MINUS_SRC_COLOR）、darken=min（blendOp MIN）、
+  lighten=max（MAX）、multiply/add（已有）。无需读 dst。
+- **必须片元读 dst**：soft-light/hard-light/color-dodge/color-burn/difference/exclusion——
+  固定功能因子/算子无法表达，需 **input attachment 反馈环**（render pass 自依赖 + GENERAL 布局）。
+
+**本轮落地（固定功能层 + TextDraw）**：
+- sPIPELINE_DESC 扩 aBlendOp/aBlendOpAlpha（进缓存键）；新增 pipelineScreen/pipelineDarken。
+- 映射（数学精确/语义明确，**不猜**）：REVERSE(9) 反差乘=screen（逆乘=screen 数学恒等）、
+  SHADOW(6) 黑影=darken、DEEPEN(8) 颜色叠加深=darken。Select2DPipeline 分流；resize 重建。
+- TextDraw（Q4）：接 cTEXT_ART::OutText，textArt 空回退 GN::RunRec.aFont（签名不动）。
+- 验收：draw2dCheck 90/90（+3：screen=(225,225,225)/darken=(165,165,165) 与解析值吻合、
+  TextDraw 63 亮像素）；golden 87 零回归。
+
+**待裁决/待做（着色器架构层，登记设计）**：
+- 6 种可分离混合（SOFT_LIGHT 3 / BLACK_MASK_BRIGHT 4 / PHANTOM 7 / REVERSE_HALF 10 /
+  BRIGHT_MAX 12 / BRIGHT_MODU 13）：需 2D pass 加 input attachment + 自依赖（BY_REGION）+
+  GENERAL 布局，gn2d.frag 读 dst 做 W3C 公式。**风险**：反馈环在 lavapipe 的排序保证
+  （需 VK_EXT_rasterization_order_attachment_access 或逐像素有序），且改 2D pass 架构
+  威胁 87 golden 站点——需先裁决是否接受架构改动 + 真机/lavapipe 反馈环验证。
+  引擎特有语义（黑影带幻象/调和发光等）到标准模式的映射本身也需用户确认（不猜）。
+- ImageDrawDitherBlur（Q4）：模糊是**源纹理**多tap采样（不需 dst 反馈，与混合不同），
+  抖动=Bayer 矩阵加色；需 gn2d.frag 加 blur/dither 参数（push constant 或 spec constant）
+  + 管线变体。设计明确，待与混合反馈层一并裁决着色器改动口径后落地。
 
 ## 3. 裁决记录（2026-12-03 用户拍板，全部已决）
 

@@ -21,7 +21,7 @@
 namespace {
 
 int gWidth = 640;
-int gHeight = 1200; // P5 图层行扩展（原 1040）
+int gHeight = 1320; // P7 混合/文本行扩展（原 1200）
 int gFailures = 0;
 int gPass = 0;
 
@@ -296,6 +296,23 @@ void onFrame(int index) {
     q = px(rgba, w, 450, 1150);
     report("d2d.layer.noPollute", sum3(q) < 60, "离屏层内容不泄漏到主帧");
 
+    // ── P7 固定功能混合 + TextDraw（行17 y1220..1270）──
+    q = px(rgba, w, 40, 1240);
+    char sbuf[96];
+    std::snprintf(sbuf, sizeof(sbuf), "screen=(%d,%d,%d)", q[0], q[1], q[2]);
+    report("d2d.blend.screen", q[0] > 200 && q[0] < 245, sbuf); // 0.5 screen 0.5=0.75→sRGB≈224
+    q = px(rgba, w, 100, 1240);
+    std::snprintf(sbuf, sizeof(sbuf), "darken=(%d,%d,%d)", q[0], q[1], q[2]);
+    report("d2d.blend.darken", q[0] > 140 && q[0] < 195, sbuf); // min(0.753,0.376)=0.376→sRGB≈165
+    {
+        long lit = 0;
+        for (int y = 1220; y < 1252 && y < h; ++y)
+            for (int x = 160; x < 240 && x < w; ++x)
+                if (sum3(px(rgba, w, x, y)) > 200) ++lit;
+        std::snprintf(sbuf, sizeof(sbuf), "TextDraw 亮像素=%ld", lit);
+        report("d2d.textDraw", lit > 20, sbuf);
+    }
+
     GN_GrabFrameFree(rgba);
 }
 
@@ -547,6 +564,13 @@ GN_CALL void AppDisplay2D(uint nTime) {
         lay1.aX = 560; lay1.aY = 1120; lay2.aX = 560; lay2.aY = 1120;
         stack.DrawComposite(); // 隐藏层不参与
     }
+
+    // 行17：P7 screen/darken 混合 + TextDraw（默认字体回退）
+    GNg::ImageDraw(0, 20, 1220, 40, 40, 0xFF808080u, 0, 1);
+    GNg::ImageDraw(0, 20, 1220, 40, 40, 0xFF808080u, 0, 9);  // screen
+    GNg::ImageDraw(0, 80, 1220, 40, 40, 0xFFC0C0C0u, 0, 1);
+    GNg::ImageDraw(0, 80, 1220, 40, 40, 0xFF606060u, 0, 6);  // darken
+    GNg::TextDraw(nullptr, "TXT", 160, 1220, 80, 30);
 } // AppDisplay2D
 
 } // extern "C"

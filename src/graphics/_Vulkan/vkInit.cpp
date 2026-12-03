@@ -382,8 +382,26 @@ void GN_VkInit(GLFWwindow *window, int w, int h) {
     desc2D.aBlendDstAlpha = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
     GN_Vk.pipelineBlackMask = GN_Vk.aPipelineCache.GetOrCreate(desc2D);
 
+    // P7 固定功能可表达的标准混合（W3C）：screen=1-(1-s)(1-d)，darken=min(s,d)。
+    // 可分离 Photoshop 混合（柔光/强光/加深/减淡/差值/排除）需片元读 dst，归着色器反馈层（登记）。
+    desc2D.aBlendOp = VK_BLEND_OP_ADD;
+    desc2D.aBlendSrcColor = VK_BLEND_FACTOR_ONE; // eBLEND_REVERSE(9) 反差乘 = screen
+    desc2D.aBlendDstColor = VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+    desc2D.aBlendSrcAlpha = VK_BLEND_FACTOR_ONE;
+    desc2D.aBlendDstAlpha = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    GN_Vk.pipelineScreen = GN_Vk.aPipelineCache.GetOrCreate(desc2D);
+
+    desc2D.aBlendOp = VK_BLEND_OP_MIN; // eBLEND_SHADOW(6)/DEEPEN(8) = darken
+    desc2D.aBlendSrcColor = VK_BLEND_FACTOR_ONE;
+    desc2D.aBlendDstColor = VK_BLEND_FACTOR_ONE;
+    desc2D.aBlendSrcAlpha = VK_BLEND_FACTOR_ONE;
+    desc2D.aBlendDstAlpha = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    desc2D.aBlendOpAlpha = VK_BLEND_OP_ADD;
+    GN_Vk.pipelineDarken = GN_Vk.aPipelineCache.GetOrCreate(desc2D);
+    desc2D.aBlendOp = VK_BLEND_OP_ADD; // 复原
+
     if(!GN_Vk.pipeline || !GN_Vk.pipelineBright || !GN_Vk.pipelineMultiply || !GN_Vk.pipelineNull ||
-       !GN_Vk.pipelineDstAlphaMask || !GN_Vk.pipelineBlackMask) {
+       !GN_Vk.pipelineDstAlphaMask || !GN_Vk.pipelineBlackMask || !GN_Vk.pipelineScreen || !GN_Vk.pipelineDarken) {
         fprintf(stderr, "[GN_Vk] FATAL: 2D 管线创建失败: %s\n", GN_Vk.aPipelineCache.GetLastError());
         return;
     }

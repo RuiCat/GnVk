@@ -413,14 +413,11 @@ void ImageDrawFull(sIMAGE *img, int x, int y, int w, int h,
 // Full implementation requires cTEXT_ART (GN_2D.h); stubbed for now as
 // actual text rendering goes through cTEXT_ART::Show() / GN_RunTextOut
 void TextDraw(void *textArt, const char *text, int x, int y, int w, int h) {
-    (void)textArt;
-    (void)text;
-    (void)x;
-    (void)y;
-    (void)w;
-    (void)h;
-    // Text rendering in Vulkan is handled by GN_RunTextOut (core/GN_RunRec.cpp)
-    // and cTEXT_ART::Show (graphics/GN_Font.cpp) which use ImageDrawMP internally.
+    // P7（Q4 裁决=实现）：接 cTEXT_ART::OutText（内部 ImageDrawMP 字库 quad 路径）。
+    // textArt 为空时回退引擎默认字体 GN::RunRec.aFont，使裸调用也可用。
+    if(!text) return;
+    GNg::cTEXT_ART *ta = textArt ? (GNg::cTEXT_ART *)textArt : &GN::RunRec.aFont;
+    ta->OutText((char *)text, 0, x, y, w, h);
 }
 
 // Draw2DLine — line segment (GN_Vk.h float-overload version)

@@ -92,12 +92,15 @@ VkPipeline Select2DPipeline(unsigned short blendmode) {
         if(GN_Vk.rtPipeline[idx]) return GN_Vk.rtPipeline[idx];
     }
     if(GN_Vk.clip2dLevel > 0 && GN_Vk.ovClipPipeline[idx]) return GN_Vk.ovClipPipeline[idx];
-    switch(idx) {
+    // P7：blend 值 → 主组管线（9=screen，6/8=darken；其余可分离模式归着色器反馈层）
+    switch(blendmode) {
     case 0: return GN_Vk.pipelineNull;
     case 2: return GN_Vk.pipelineBright;
-    case 3: return GN_Vk.pipelineMultiply;
-    case 4: return GN_Vk.pipelineDstAlphaMask;
+    case 11: return GN_Vk.pipelineMultiply;
+    case 14: return GN_Vk.pipelineDstAlphaMask;
     case 5: return GN_Vk.pipelineBlackMask;
+    case 9: return GN_Vk.pipelineScreen ? GN_Vk.pipelineScreen : GN_Vk.pipeline;
+    case 6: case 8: return GN_Vk.pipelineDarken ? GN_Vk.pipelineDarken : GN_Vk.pipeline;
     default: return GN_Vk.pipeline;
     }
 }

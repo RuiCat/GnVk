@@ -17,10 +17,10 @@ void FillBlendAttachment(const sPIPELINE_DESC &desc, VkPipelineColorBlendAttachm
         out.blendEnable = VK_TRUE;
         out.srcColorBlendFactor = desc.aBlendSrcColor;
         out.dstColorBlendFactor = desc.aBlendDstColor;
-        out.colorBlendOp = VK_BLEND_OP_ADD;
+        out.colorBlendOp = desc.aBlendOp;
         out.srcAlphaBlendFactor = desc.aBlendSrcAlpha;
         out.dstAlphaBlendFactor = desc.aBlendDstAlpha;
-        out.alphaBlendOp = VK_BLEND_OP_ADD;
+        out.alphaBlendOp = desc.aBlendOpAlpha;
         return;
     }
     switch (desc.aBlend) {

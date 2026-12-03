@@ -126,6 +126,19 @@ static bool recreate2DPipelines() {
     GN_Vk.pipelineBright = pipelineBright;
     GN_Vk.pipelineMultiply = pipelineMultiply;
     GN_Vk.pipelineNull = pipelineNull;
+    // P7：screen/darken 随新尺寸重建（固定视口）
+    desc2D.aCustomBlend = true;
+    desc2D.aBlendOp = VK_BLEND_OP_ADD;
+    desc2D.aBlendSrcColor = VK_BLEND_FACTOR_ONE;
+    desc2D.aBlendDstColor = VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+    desc2D.aBlendSrcAlpha = VK_BLEND_FACTOR_ONE;
+    desc2D.aBlendDstAlpha = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    GN_Vk.pipelineScreen = GN_Vk.aPipelineCache.GetOrCreate(desc2D);
+    desc2D.aBlendOp = VK_BLEND_OP_MIN;
+    desc2D.aBlendSrcColor = VK_BLEND_FACTOR_ONE;
+    desc2D.aBlendDstColor = VK_BLEND_FACTOR_ONE;
+    desc2D.aBlendOpAlpha = VK_BLEND_OP_ADD;
+    GN_Vk.pipelineDarken = GN_Vk.aPipelineCache.GetOrCreate(desc2D);
     if(!create2DClipPipelines()) fprintf(stderr, "[GN_Vk] 警告: resize 后 2D 剪裁管线组重建失败\n");
     return true;
 }

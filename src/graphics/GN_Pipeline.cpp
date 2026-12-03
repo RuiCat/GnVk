@@ -141,6 +141,7 @@ bool SameGraphicsState(const sPIPELINE_DESC &a, const sPIPELINE_DESC &b) {
     if (a.aRenderPass != b.aRenderPass || a.aSubpass != b.aSubpass) return false;
     if (a.aDepthTest != b.aDepthTest || a.aDepthWrite != b.aDepthWrite) return false;
     if (a.aDepthCompare != b.aDepthCompare || a.aDepthStencil != b.aDepthStencil) return false;
+    if (a.aBlendOp != b.aBlendOp || a.aBlendOpAlpha != b.aBlendOpAlpha) return false;
     if (a.aStencilTest != b.aStencilTest || a.aStencilCompare != b.aStencilCompare ||
         a.aStencilPassOp != b.aStencilPassOp || a.aStencilDynamic != b.aStencilDynamic ||
         a.aStencilRef != b.aStencilRef || a.aStencilCompareMask != b.aStencilCompareMask ||
@@ -207,6 +208,7 @@ sPIPELINE_DESC::sPIPELINE_DESC()
       aViewport{0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f},
       aScissor{{0, 0}, {1, 1}},
       aCustomBlend(false),
+      aBlendOp(VK_BLEND_OP_ADD), aBlendOpAlpha(VK_BLEND_OP_ADD),
       aBlendSrcColor(VK_BLEND_FACTOR_ONE), aBlendDstColor(VK_BLEND_FACTOR_ZERO),
       aBlendSrcAlpha(VK_BLEND_FACTOR_ONE), aBlendDstAlpha(VK_BLEND_FACTOR_ZERO),
       aSpecCount(0), aKeyVersion(kPipelineKeyVersion) {
@@ -348,6 +350,8 @@ uint64_t ComputePipelineKey(const sPIPELINE_DESC &desc) {
     MixU64(hash, static_cast<uint64_t>(desc.aDepthWrite));
     MixU64(hash, static_cast<uint64_t>(desc.aDepthCompare));
     MixU64(hash, static_cast<uint64_t>(desc.aDepthStencil));
+    MixU64(hash, static_cast<uint64_t>(desc.aBlendOp));
+    MixU64(hash, static_cast<uint64_t>(desc.aBlendOpAlpha));
     MixU64(hash, static_cast<uint64_t>(desc.aStencilTest));
     MixU64(hash, static_cast<uint64_t>(desc.aStencilCompare));
     MixU64(hash, static_cast<uint64_t>(desc.aStencilPassOp));

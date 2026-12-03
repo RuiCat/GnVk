@@ -2,6 +2,18 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — 2D 库 P7 固定功能层：screen/darken 混合 + TextDraw（draw2dCheck 90/90，ABI 零变化）
+
+- 架构事实定论：可分离 Photoshop 混合中只有 screen/darken/lighten/multiply/add 能用固定功能
+  表达；柔光/强光/加深/减淡/差值/排除必须片元读 dst（input attachment 反馈环）。
+- 本轮落地固定功能层：sPIPELINE_DESC 扩 aBlendOp/aBlendOpAlpha；pipelineScreen/pipelineDarken；
+  映射 REVERSE(9)=screen（逆乘数学恒等）、SHADOW(6)/DEEPEN(8)=darken（不猜歧义语义）。
+- TextDraw（Q4）接 cTEXT_ART::OutText，空 textArt 回退 RunRec.aFont。
+- 验收：draw2dCheck 87→90（screen/darken 解析值吻合 + TextDraw）、golden 87 零回归、ABI 零变化。
+- 登记待裁决：6 种可分离混合（着色器反馈环架构，威胁 golden + lavapipe 排序保证）+
+  ImageDrawDitherBlur（源纹理多tap模糊+Bayer 抖动，需着色器参数）——设计写入计划，待用户裁决
+  着色器改动口径。回滚点 snap-20261203-194850。
+
 ## 2026-12-03 — 2D 库 P5 落地：图层合成 + BeginRender 三参（draw2dCheck 87/87）
 
 - BeginRender(msaa,is3d,isnew) 三参落地（Q3）：RT pass/管线按 (samples,is3d,load) 变体缓存；

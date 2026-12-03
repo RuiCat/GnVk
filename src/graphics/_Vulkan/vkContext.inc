@@ -159,6 +159,8 @@ struct GN_VkContext {
         unsigned char alphaDirection = 0; // DA-1130-08：纯色绘制方向性 alpha 渐变（GNu::eNEAR_TYPE）
         VkPipeline pipelineDstAlphaMask = VK_NULL_HANDLE; // DA-1130-07：eBLEND_DST_ALPHA_MASK（src×dstA）
         VkPipeline pipelineBlackMask = VK_NULL_HANDLE;    // DA-1130-07：eBLEND_BLACK_MASK（dst×(1-srcA)）
+        VkPipeline pipelineScreen = VK_NULL_HANDLE;  // P7：eBLEND_REVERSE(9) 反差乘=screen（固定功能 ONE/ONE_MINUS_SRC_COLOR）
+        VkPipeline pipelineDarken = VK_NULL_HANDLE;  // P7：eBLEND_SHADOW(6)/DEEPEN(8) 黑影/叠加深=darken（MIN）
         // P4 stencil 路径剪裁（位平面 ≤8 层；pop 只改 draw 测试掩码，无需重写 stencil）
         unsigned int vtxOfs2D = 0; // P4：flush 游标（顶点缓冲内累积偏移，帧首归零；防多次 flush 覆写）
         unsigned char clip2dLevel = 0;
