@@ -19,6 +19,45 @@
 
 namespace GNg {
 
+// ── c4a：clip/RT 上下文的 screen(9)/darken(6,8) 变体 + evenodd INVERT 掩码管线 ──
+// 存储为文件级 static（GN_VkContext 不扩字段：B7 收敛 tech debt，abi/changes.md 登记）；
+// 管线本体归 cPIPELINE_CACHE 所有，随 device 销毁统一释放。RT 变体按 renderPass 登记
+// （create2DPipelineSet 的 RT 调用点在 vkRenderTarget.cpp，不改其写域）。
+namespace {
+VkPipeline sClipScreen = VK_NULL_HANDLE; // clip 上下文 screen（固定功能 ONE/ONE_MINUS_SRC_COLOR）
+VkPipeline sClipDarken = VK_NULL_HANDLE; // clip 上下文 darken（MIN）
+VkPipeline sEvenoddMaskWrite = VK_NULL_HANDLE; // evenodd/孔洞掩码写入（INVERT 翻转）
+struct sPassBlendExtra {
+    VkRenderPass aPass;
+    VkPipeline aScreen;
+    VkPipeline aDarken;
+};
+const int kPassExtraCap = 12;
+sPassBlendExtra sPassExtras[kPassExtraCap] = {};
+int sPassExtraCount = 0;
+int sPassExtraCursor = 0;
+VkPipeline findPassExtra(VkRenderPass rp, bool darken) {
+    if(rp == VK_NULL_HANDLE) return VK_NULL_HANDLE;
+    for(int i = 0; i < sPassExtraCount; ++i)
+        if(sPassExtras[i].aPass == rp) return darken ? sPassExtras[i].aDarken : sPassExtras[i].aScreen;
+    return VK_NULL_HANDLE;
+}
+void addPassExtra(VkRenderPass rp, VkPipeline screen, VkPipeline darken) {
+    if(rp == VK_NULL_HANDLE) return;
+    for(int i = 0; i < sPassExtraCount; ++i) {
+        if(sPassExtras[i].aPass == rp) {
+            sPassExtras[i].aScreen = screen;
+            sPassExtras[i].aDarken = darken;
+            return;
+        }
+    }
+    int i = (sPassExtraCount < kPassExtraCap) ? sPassExtraCount++ : (sPassExtraCursor++ % kPassExtraCap);
+    sPassExtras[i].aPass = rp;
+    sPassExtras[i].aScreen = screen;
+    sPassExtras[i].aDarken = darken;
+}
+} // namespace
+
 // ── stencil 资源 ──────────────────────────────────────────
 void destroyClipStencilImage() {
     if(GN_Vk.clipStencilView != VK_NULL_HANDLE) { vkDestroyImageView(GN_Vk.device, GN_Vk.clipStencilView, 0); GN_Vk.clipStencilView = VK_NULL_HANDLE; }
@@ -84,14 +123,27 @@ const BlendCfg kBlends[6] = {
 } // namespace
 
 VkPipeline Select2DPipeline(unsigned short blendmode) {
+    const bool darkenMode = (blendmode == 6 || blendmode == 8);
     int idx = blendIdx(blendmode);
     if(GN_Vk.rtInProgress) {
+        // c4a：RT 上下文 screen/darken 用专用固定功能混合变体（原 6 组只有 NORMAL 回退）。
+        if(blendmode == 9 || darkenMode) {
+            VkRenderPass rp = (GN_Vk.rtCurVariant >= 0) ? GN_Vk.rtVariants[GN_Vk.rtCurVariant].pass
+                                                        : GN_Vk.rtRenderPass;
+            VkPipeline ext = findPassExtra(rp, darkenMode);
+            if(ext != VK_NULL_HANDLE) return ext;
+        }
         // P5：当前 RT 变体管线组优先（samples/is3d/load 匹配），回退旧 rtPipeline
         if(GN_Vk.rtCurVariant >= 0 && GN_Vk.rtVariants[GN_Vk.rtCurVariant].pipe[idx])
             return GN_Vk.rtVariants[GN_Vk.rtCurVariant].pipe[idx];
         if(GN_Vk.rtPipeline[idx]) return GN_Vk.rtPipeline[idx];
     }
-    if(GN_Vk.clip2dLevel > 0 && GN_Vk.ovClipPipeline[idx]) return GN_Vk.ovClipPipeline[idx];
+    if(GN_Vk.clip2dLevel > 0) {
+        // c4a：clip 上下文 screen/darken 用带 stencil 测试的专用变体。
+        if(blendmode == 9 && sClipScreen != VK_NULL_HANDLE) return sClipScreen;
+        if(darkenMode && sClipDarken != VK_NULL_HANDLE) return sClipDarken;
+        if(GN_Vk.ovClipPipeline[idx]) return GN_Vk.ovClipPipeline[idx];
+    }
     // P7：blend 值 → 主组管线（9=screen，6/8=darken；其余可分离模式归着色器反馈层）
     switch(blendmode) {
     case 0: return GN_Vk.pipelineNull;
@@ -151,6 +203,32 @@ bool create2DPipelineSet(VkRenderPass rp, VkPipeline out[6], bool stencilState, 
         out[i] = GN_Vk.aPipelineCache.GetOrCreate(d);
         if(!out[i]) return false;
     }
+    // c4a：原组只有 6 配置（eBLEND 0/2/11/14/5/1），screen(9)/darken(6,8) 在 clip/RT 会退 NORMAL。
+    // 这里补两组固定功能混合（与 vkInit 主组 pipelineScreen/pipelineDarken 同因子），
+    // 继承本组 renderPass/stencil 基础态；clip 组存文件级 static，RT 组按 renderPass 登记。
+    {
+        GN3d::sPIPELINE_DESC ed = d;
+        ed.aBlendOp = VK_BLEND_OP_ADD;
+        ed.aBlendOpAlpha = VK_BLEND_OP_ADD;
+        ed.aCustomBlend = true;
+        ed.aBlend = GN3d::eBLEND_ALPHA;
+        ed.aBlendSrcColor = VK_BLEND_FACTOR_ONE; // screen = 1-(1-s)(1-d)
+        ed.aBlendDstColor = VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+        ed.aBlendSrcAlpha = VK_BLEND_FACTOR_ONE;
+        ed.aBlendDstAlpha = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        VkPipeline screenPipe = GN_Vk.aPipelineCache.GetOrCreate(ed);
+        ed.aBlendOp = VK_BLEND_OP_MIN; // darken = min(s,d)
+        ed.aBlendSrcColor = VK_BLEND_FACTOR_ONE;
+        ed.aBlendDstColor = VK_BLEND_FACTOR_ONE;
+        VkPipeline darkenPipe = GN_Vk.aPipelineCache.GetOrCreate(ed);
+        if(!screenPipe || !darkenPipe) return false;
+        if(clipTest) {
+            sClipScreen = screenPipe;
+            sClipDarken = darkenPipe;
+        } else {
+            addPassExtra(rp, screenPipe, darkenPipe);
+        }
+    }
     if(maskWrite) {
         d.aCustomBlend = false; d.aBlend = GN3d::eBLEND_NONE;
         d.aColorWrite = false;
@@ -160,6 +238,12 @@ bool create2DPipelineSet(VkRenderPass rp, VkPipeline out[6], bool stencilState, 
         d.aStencilDynamic = true;
         *maskWrite = GN_Vk.aPipelineCache.GetOrCreate(d);
         if(!*maskWrite) return false;
+        // c4a：evenodd/孔洞掩码趟——INVERT 逐片元翻转（奇偶），测试前 k-1 位口径不变。
+        // 多轮廓 XOR 与轮廓绕向无关：内孔反向绕向的三角形不能被背面剔除（否则孔洞不出现）。
+        d.aStencilPassOp = VK_STENCIL_OP_INVERT;
+        d.aCullBack = false;
+        sEvenoddMaskWrite = GN_Vk.aPipelineCache.GetOrCreate(d);
+        if(!sEvenoddMaskWrite) return false;
     }
     return true;
 }
@@ -261,13 +345,14 @@ void mvRoundRect(std::vector<VkVertex> &v, float x, float y, float w, float h, f
 }
 
 // 掩码趟：封批（第五表带写入参数）→ 立即 flush（游标追加上传，不覆写已录批）。
-bool pushMaskVerts(const std::vector<VkVertex> &v) {
+// c4a：pipe 参数化——REPLACE 写入（ClipPath2DPush 旧路径）与 INVERT 奇偶写入（PushEx）共用。
+bool pushMaskVertsWith(VkPipeline pipe, const std::vector<VkVertex> &v) {
     if(v.empty()) return false;
     if(!GN_Vk.initialized || !GN_Vk.inRenderPass || GN_Vk.rtInProgress) return false;
     if(GN_Vk.clip2dLevel >= 8) return false;
-    if(GN_Vk.ovMaskWrite == VK_NULL_HANDLE) return false;
+    if(pipe == VK_NULL_HANDLE) return false;
     FlushVertexBatch();
-    BatchSwitchPipeline(GN_Vk.ovMaskWrite); // vcnt==0 → 不封批
+    BatchSwitchPipeline(pipe); // vcnt==0 → 不封批
     BatchSwitch(GN_Vk.defaultDS);
     unsigned char before = GN_Vk.clip2dMask;
     unsigned char bit = (unsigned char)(1u << GN_Vk.clip2dLevel);
@@ -286,6 +371,80 @@ bool pushMaskVerts(const std::vector<VkVertex> &v) {
     GN_Vk.stencilCmpMask = GN_Vk.clip2dMask;
     GN_Vk.stencilWriteMask = 0;
     return true;
+}
+bool pushMaskVerts(const std::vector<VkVertex> &v) { return pushMaskVertsWith(GN_Vk.ovMaskWrite, v); }
+
+// ── c4a：evenodd/孔洞（多轮廓）──────────────���───────────────
+float polyArea2(const sVEC2 *p, int n) {
+    float a = 0.0f;
+    for(int i = 0; i < n; ++i) {
+        const sVEC2 &q0 = p[i];
+        const sVEC2 &q1 = p[(i + 1) % n];
+        a += q0.x * q1.y - q1.x * q0.y;
+    }
+    return a;
+}
+// 射线穿越法（轮廓不共线；嵌套/不相交轮廓的包含判定）。
+bool pointInPoly(const sVEC2 &q, const sVEC2 *p, int n) {
+    bool inside = false;
+    for(int i = 0, j = n - 1; i < n; j = i++) {
+        const sVEC2 &a = p[i];
+        const sVEC2 &b = p[j];
+        if(((a.y > q.y) != (b.y > q.y)) &&
+           (q.x < (b.x - a.x) * (q.y - a.y) / (b.y - a.y) + a.x))
+            inside = !inside;
+    }
+    return inside;
+}
+// nonzero 轮廓选择：沿包含链累计绕数和 S；区域填充=S≠0。
+// INVERT 奇偶只能表达「翻转/不翻转」，故选择 include_i = [S_i≠0] XOR [S_{i-1}≠0]，
+// 使 XOR 奇偶 telescopes 成 [S_d≠0]。仅非自交/非交叉轮廓精确（自交按 evenodd 近似，登记）。
+void selectNonzeroContours(const std::vector<int> &starts, const std::vector<int> &lens,
+                           const sVEC2 *pts, std::vector<char> &include) {
+    const int n = (int)starts.size();
+    std::vector<float> area2(n), areaAbs(n);
+    std::vector<int> parent(n, -1);
+    for(int i = 0; i < n; ++i) {
+        area2[i] = polyArea2(pts + starts[i], lens[i]);
+        areaAbs[i] = std::fabs(area2[i]);
+    }
+    for(int i = 0; i < n; ++i) {
+        for(int j = 0; j < n; ++j) {
+            if(j == i || areaAbs[j] <= areaAbs[i]) continue;
+            if(!pointInPoly(pts[starts[i]], pts + starts[j], lens[j])) continue;
+            if(parent[i] < 0 || areaAbs[j] < areaAbs[parent[i]]) parent[i] = j;
+        }
+    }
+    std::vector<std::vector<int>> children((size_t)n);
+    for(int i = 0; i < n; ++i)
+        if(parent[i] >= 0) children[(size_t)parent[i]].push_back(i);
+    include.assign((size_t)n, 1);
+    // 显式栈 DFS：携带累计绕数和 S（int）与父区域是否已填充（prevIn）。
+    std::vector<int> node;
+    std::vector<int> sum;
+    std::vector<char> prevIn;
+    std::vector<int> childIdx;
+    for(int root = 0; root < n; ++root) {
+        if(parent[root] >= 0) continue;
+        node.clear(); sum.clear(); prevIn.clear(); childIdx.clear();
+        // 根轮廓区域恒填充：S 初值=根轮廓绕向（±1），prevIn 初值=1；子轮廓据此比较。
+        node.push_back(root);
+        sum.push_back(area2[root] > 0.0f ? 1 : -1);
+        prevIn.push_back(1); childIdx.push_back(0);
+        while(!node.empty()) {
+            const size_t top = node.size() - 1;
+            int v = node[top];
+            if(childIdx[top] >= (int)children[(size_t)v].size()) {
+                node.pop_back(); sum.pop_back(); prevIn.pop_back(); childIdx.pop_back();
+                continue;
+            }
+            int c = children[(size_t)v][childIdx[top]++];
+            int s = sum[top] + (area2[c] > 0.0f ? 1 : -1);
+            char in = (s != 0) ? 1 : 0;
+            include[(size_t)c] = (in != prevIn[top]) ? 1 : 0;
+            node.push_back(c); sum.push_back(s); prevIn.push_back(in); childIdx.push_back(0);
+        }
+    }
 }
 } // namespace
 
@@ -306,6 +465,31 @@ bool ClipPath2DPushRoundRect(float x, float y, float w, float h, float r) {
     std::vector<VkVertex> v;
     mvRoundRect(v, x, y, w, h, r);
     return pushMaskVerts(v);
+}
+// c4a：多轮廓 evenodd/孔洞路径剪裁（stencil INVERT 奇偶写入；详见 GN_2Ddraw.h 注释）。
+bool ClipPath2DPushEx(const sVEC2 *pts, int count, const int *contourEnds, int contourCount, int rule) {
+    if(!pts || !contourEnds || count < 3 || contourCount < 1) return false;
+    if(rule != 0 && rule != 1) return false; // 0=nonzero / 1=evenodd（eCANVAS_FILL_RULE 同值）
+    std::vector<int> starts((size_t)contourCount), lens((size_t)contourCount);
+    int prev = 0;
+    for(int c = 0; c < contourCount; ++c) {
+        const int end = contourEnds[c];
+        if(end <= prev || end > count || end - prev < 3) return false;
+        starts[(size_t)c] = prev;
+        lens[(size_t)c] = end - prev;
+        prev = end;
+    }
+    if(prev != count) return false; // 轮廓必须恰好覆盖 pts（无缝隙/无多余点）
+    std::vector<char> include;
+    if(rule == 0) selectNonzeroContours(starts, lens, pts, include);
+    else include.assign((size_t)contourCount, 1); // evenodd：全部轮廓参与翻转
+    std::vector<VkVertex> v;
+    for(int c = 0; c < contourCount; ++c) {
+        if(!include[(size_t)c]) continue;
+        mvPolygon(v, pts + starts[(size_t)c], lens[(size_t)c]);
+    }
+    if(v.empty()) return false;
+    return pushMaskVertsWith(sEvenoddMaskWrite, v);
 }
 void ClipPath2DPop() {
     if(GN_Vk.clip2dLevel == 0) return;

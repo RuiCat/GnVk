@@ -7,12 +7,25 @@
 #include <GN.h>
 #include "GN_Vk.h"
 #include "vkInternal.h"
+#include "GN_Pipeline.h" // c4a：BlendFeedbackStencilPipeline 声明（hidden）
 #include "vkValidation.h" // GN_VK_VALIDATION=1 时启用 Khronos 校验层
 #include <cstdio>
 #include <cstring>
 #include <vector>
 
 namespace GNg {
+
+// ── c4a：反馈混合 stencil 测试变体（clip2dLevel>0 时用）──────────
+// 文件级 static 存储：GN_VkContext 未扩字段（B7 收敛 tech debt，abi/changes.md 登记）；
+// 管线本体归 cPIPELINE_CACHE 所有，随 device 销毁统一释放，无独立生命周期管理。
+namespace {
+VkPipeline sBlendClipPipe[6] = {};
+} // namespace
+
+VkPipeline BlendFeedbackStencilPipeline(int modeIdx) {
+    if(modeIdx < 0 || modeIdx >= 6) return VK_NULL_HANDLE;
+    return sBlendClipPipe[modeIdx];
+}
 
 // ═══════════════════════════════════════════════════════════
 //  设备与交换链初始化（辅助函数见 vkDevice.cpp；2D/3D 分流见 vk*2d.cpp / vk3d*.cpp）
@@ -485,6 +498,13 @@ void GN_VkInit(GLFWwindow *window, int w, int h) {
                 bd.aBlendOp = VK_BLEND_OP_ADD; bd.aBlendOpAlpha = VK_BLEND_OP_ADD;
                 bd.aSpecCount = 1; bd.aSpec[0].aId = 0; bd.aSpec[0].aValue = (uint32_t)modes[i];
                 GN_Vk.pipelineBlend[i] = GN_Vk.aPipelineCache.GetOrCreate(bd);
+                // c4a：stencil 测试变体（与 ovClip 同口径 EQUAL/KEEP + 动态 ref/compareMask）。
+                // 剪裁激活时反馈绘制改绑该变体；未激活时原变体逐位不变（golden 帧2 路径）。
+                bd.aStencilTest = true;
+                bd.aStencilCompare = VK_COMPARE_OP_EQUAL;
+                bd.aStencilPassOp = VK_STENCIL_OP_KEEP;
+                bd.aStencilDynamic = true;
+                sBlendClipPipe[i] = GN_Vk.aPipelineCache.GetOrCreate(bd);
             }
         }
         if(!GN_Vk.pipelineBlend[0]) fprintf(stderr, "[GN_Vk] WARN: 可分离混合管线创建失败\n");

@@ -122,6 +122,15 @@ void Draw2DTile(sIMAGE *img, int x, int y, int w, int h, float uTiles, float vTi
 bool ClipPath2DPush(const sVEC2 *pts, int count);            // 多边形（耳切，支持凹）
 bool ClipPath2DPushCircle(float cx, float cy, float r);      // 圆
 bool ClipPath2DPushRoundRect(float x, float y, float w, float h, float r); // 圆角矩形
+// c4a（canvas-c0-c7）evenodd/孔洞多轮廓剪裁：stencil INVERT 奇偶写入（每片元翻转一次）。
+// 轮廓编码：pts 为轮廓顶点拼接；contourEnds[i] = 第 i 条轮廓末点下标+1（pts[prev..end) 闭合，
+// 耳切支持凹）。rule：0=nonzero / 1=evenodd（与 eCANVAS_FILL_RULE 同值）。
+// 孔洞=外轮廓+内轮廓各翻转一次（区域内覆 0 次=外，1 次=实，2 次=孔）。
+// 与旧 ClipPath2DPush 兼容：新层仍与前 k-1 层求交（测试旧位 EQUAL），pop 只改测试掩码。
+// 边界（如实登记）：nonzero 对非自交、非交叉轮廓精确（按包含链绕数和选择翻转轮廓）；
+// 自交/交叉轮廓按 evenodd（XOR 覆盖）近似，与严格绕数和 nonzero 有差异——位平面机制无
+// 全字节 INCR/DECR。≤8 层与 RT 无 stencil 返回 false 口径同旧 push。
+bool ClipPath2DPushEx(const sVEC2 *pts, int count, const int *contourEnds, int contourCount, int rule);
 void ClipPath2DPop();      // 弹出一层
 void ClipPath2DReset();    // 清空全部层（帧首/pass 首自动调用）
 bool ClipPath2DActive();

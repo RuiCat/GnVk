@@ -59,6 +59,7 @@ int sum3(const unsigned char *p) { return (int)p[0] + p[1] + p[2]; }
 
 // 帧调度：各独立像素帧走对应阶段断言；帧2=golden 基线帧（98 旧站点+全帧 sha256，sites_golden.cpp）。
 static void onFrame(int index) {
+    if (index == 7) { canvasC4aPixelCheck(); return; } // C4a 库扩展独立像素帧（帧7；golden 基线帧=帧2 不受影响）
     if (index == 6) { canvasStylePixelCheck(); return; } // C3 样式独立像素帧（帧6；golden 基线帧=帧2 不受影响）
     if (index == 5) { canvasStrokePixelCheck(); return; } // C2 描边独立像素帧（帧5；golden 基线帧=帧2 不受影响）
     if (index == 4) { canvasPathFillPixelCheck(); return; } // C2 填充独立像素帧（帧4；golden 基线帧=帧2 不受影响）
@@ -367,6 +368,10 @@ GN_CALL void AppDisplay2D(uint nTime) {
     //    ==7 帧6 样式像素帧（gCanvasFrame 已自增）──
     if (gCanvasFrame == 1) canvasStyleSites();
     if (gCanvasFrame == 7) canvasStylePixelSites();
+
+    // ── canvas-c0-c7 C4a 站点调度（additive）：==1 帧0 行为站点，==8 帧7 独立像素帧 ──
+    if (gCanvasFrame == 1) canvasClipSites();
+    if (gCanvasFrame == 8) canvasC4aPixelSites();
 } // AppDisplay2D
 
 } // extern "C"
@@ -376,7 +381,7 @@ int main(int argc, char **argv) {
     if (argc > 2) gHeight = std::atoi(argv[2]);
     GN_InitLoadCallBackFunc(AppInit, AppUnInit);
     GN_InitLoopCallBackFunc(AppDisplay2D, AppDisplay3D, AppRun);
-    const bool ok = GN_StartRunHeadless((short)gWidth, (short)gHeight, 7, onFrame); // C3 新独立像素帧6（帧0..5 路径不变；帧数行为唯一既有行改动）
+    const bool ok = GN_StartRunHeadless((short)gWidth, (short)gHeight, 8, onFrame); // C4a 新独立像素帧7（帧0..6 路径不变；帧数行为唯一既有行改动）
     if (!ok) report("d2d.init", false, "GN_StartRunHeadless 初始化失败");
     std::printf("---- DRAW2D CHECK SUMMARY: pass=%d fail=%d ----\n", gPass, gFailures);
     return gFailures == 0 ? 0 : 1;

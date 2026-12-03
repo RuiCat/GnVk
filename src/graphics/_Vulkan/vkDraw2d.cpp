@@ -2,6 +2,7 @@
 #include <GN.h>
 #include "GN_Vk.h"
 #include "vkInternal.h"
+#include "GN_Pipeline.h" // c4a：BlendFeedbackStencilPipeline（反馈环 stencil 变体）
 
 #include <cmath>
 #include <cstring>
@@ -60,9 +61,10 @@ VkDescriptorSet ResolveDrawDescriptorSet(sIMAGE *img) {
 static int blendModeIdx(unsigned short m) {
     switch(m) { case 3:return 0; case 4:return 1; case 7:return 2; case 10:return 3; case 12:return 4; case 13:return 5; default:return -1; }
 }
-static void drawBlendImmediate(sIMAGE *img, int x, int y, int w, int h, unsigned int color, int mi) {
+static void drawBlendImmediate(sIMAGE *img, int x, int y, int w, int h, unsigned int color, int mi, const sMAT33 *xf) {
     if(GN_Vk.rtInProgress || !GN_Vk.pipelineBlend[mi] || !GN_Vk.blendDS) {
-        ImageDraw(img, x, y, w, h, color, 0, 1); // RT 无反馈环/管线未建：回退 NORMAL（登记）
+        // RT 无反馈环/管线未建：回退 NORMAL（登记）；xf 仍必须生效（c4a：反馈分支丢变换缺陷修复）
+        ImageDraw(img, x, y, w, h, color, 0, 1, 0, 0, 0, 0, xf);
         return;
     }
     FlushVertexBatch();
@@ -87,23 +89,45 @@ static void drawBlendImmediate(sIMAGE *img, int x, int y, int w, int h, unsigned
     float r = ((color >> 16) & 0xff) / 255.0f, g = ((color >> 8) & 0xff) / 255.0f,
           b = (color & 0xff) / 255.0f, a = ((color >> 24) & 0xff) / 255.0f;
     float x2 = x + dw, y2 = y + dh;
-    VkVertex vv[6] = {{(float)x,(float)y,0,0,r,g,b,a},{x2,(float)y,ue,0,r,g,b,a},
-                      {x2,y2,ue,ve,r,g,b,a},{(float)x,(float)y,0,0,r,g,b,a},
-                      {x2,y2,ue,ve,r,g,b,a},{(float)x,y2,0,ve,r,g,b,a}};
+    // c4a：xf 在 CPU 侧过矩阵（与 imageDrawImpl 同口径）；nullptr 路径顶点逐位不变。
+    float cx[4] = {(float)x, x2, x2, (float)x}, cy[4] = {(float)y, (float)y, y2, y2};
+    if(xf) {
+        for(int i = 0; i < 4; ++i) {
+            float tx = cx[i] * xf->m11 + cy[i] * xf->m21 + xf->m31;
+            float ty = cx[i] * xf->m12 + cy[i] * xf->m22 + xf->m32;
+            cx[i] = tx; cy[i] = ty;
+        }
+    }
+    VkVertex vv[6] = {{cx[0],cy[0],0,0,r,g,b,a},{cx[1],cy[1],ue,0,r,g,b,a},
+                      {cx[2],cy[2],ue,ve,r,g,b,a},{cx[0],cy[0],0,0,r,g,b,a},
+                      {cx[2],cy[2],ue,ve,r,g,b,a},{cx[3],cy[3],0,ve,r,g,b,a}};
     if(GN_Vk.vtxOfs2D + 6 > GN_Vk.vmax) { if(!GrowVBufIfNeeded(6)) return; }
     void *d;
     vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory, (VkDeviceSize)GN_Vk.vtxOfs2D * sizeof(VkVertex), 6 * sizeof(VkVertex), 0, &d);
     memcpy(d, vv, sizeof(vv));
     vkUnmapMemory(GN_Vk.device, GN_Vk.vertexMemory);
+    // c4a：剪裁激活时反馈绘制必须走 stencil 测试变体（原变体 aStencilTest=false 会绕过剪裁）。
+    // 未激活时保持原变体（golden 帧2 路径逐位不变）。
+    VkPipeline pipe = GN_Vk.pipelineBlend[mi];
+    bool stencilTest = false;
+    if(GN_Vk.clip2dLevel > 0) {
+        VkPipeline sp = BlendFeedbackStencilPipeline(mi);
+        if(sp != VK_NULL_HANDLE) { pipe = sp; stencilTest = true; }
+    }
     VkCommandBuffer cb = GN_Vk.commandBuffers[GN_Vk.currentFrame];
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineBlend[mi]);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.blendPipelineLayout, 0, 1, &GN_Vk.blendDS, 0, 0);
     vkCmdSetScissor(cb, 0, 1, &GN_Vk.scissorRect);
+    if(stencilTest) {
+        vkCmdSetStencilReference(cb, VK_STENCIL_FRONT_AND_BACK, GN_Vk.stencilRef);
+        vkCmdSetStencilCompareMask(cb, VK_STENCIL_FRONT_AND_BACK, GN_Vk.stencilCmpMask);
+        vkCmdSetStencilWriteMask(cb, VK_STENCIL_FRONT_AND_BACK, 0);
+    }
     VkDeviceSize offs[] = {(VkDeviceSize)GN_Vk.vtxOfs2D * sizeof(VkVertex)};
     vkCmdBindVertexBuffers(cb, 0, 1, &GN_Vk.vertexBuffer, offs);
     vkCmdDraw(cb, 6, 1, 0, 0);
     GN_Vk.vtxOfs2D += 6;
-    GN_Vk.lastPipeline = GN_Vk.pipelineBlend[mi];
+    GN_Vk.lastPipeline = pipe;
     GN_Vk.lastDS = VK_NULL_HANDLE;
 }
 
@@ -117,7 +141,7 @@ static void imageDrawImpl(sIMAGE *img, int x, int y, int w, int h, unsigned int 
     // P7：可分离混合走反馈环立即绘制（读 dst）
     {
         int bmi = blendModeIdx(blendmode);
-        if(bmi >= 0 && GN_Vk.pipelineBlend[bmi]) { drawBlendImmediate(img, x, y, w, h, color, bmi); return; }
+        if(bmi >= 0 && GN_Vk.pipelineBlend[bmi]) { drawBlendImmediate(img, x, y, w, h, color, bmi, xf); return; }
     }
     if(!GN_Vk.vbuf) {
         GN_Vk.vmax = 65536;

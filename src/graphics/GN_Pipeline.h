@@ -195,4 +195,20 @@ class cPIPELINE_CACHE {
 };
 
 } // namespace GN3d
+
+// ═══════════════════════════════════════════════════════════
+//  c4a（canvas-c0-c7）2D 反馈环 stencil 测试变体 — 内部接口
+//  定义在 _Vulkan/vkInit.cpp：clip2dLevel>0 时反馈混合（3/4/7/10/12/13）必须走
+//  带 stencil 测试（EQUAL/KEEP、动态 ref/compareMask）的管线，否则剪裁被绕过。
+//  存储为 vkInit.cpp 文件级 static（GN_VkContext 不扩字段，B7 收敛 tech debt 登记）；
+//  管线本体归 cPIPELINE_CACHE 所有，随 device 销毁统一释放。
+//  hidden 可见性：不新增动态导出符号（abi/changes.md 已登记 nm 核对口径）。
+// ═══════════════════════════════════════════════════════════
+namespace GNg {
+#if defined(__GNUC__)
+__attribute__((visibility("hidden")))
+#endif
+VkPipeline BlendFeedbackStencilPipeline(int modeIdx);
+} // namespace GNg
+
 #endif // _GN_PIPELINE_H_
