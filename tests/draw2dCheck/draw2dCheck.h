@@ -62,5 +62,8 @@ void canvasPathFillPixelSites(); // C2 帧4 填充像素站点绘制（sites_c2.
 void canvasPathFillPixelCheck(); // C2 帧4 独立 grab 断言（sites_c2.cpp）
 void canvasStrokePixelSites();   // C2 帧5 描边像素站点绘制（sites_c2.cpp）
 void canvasStrokePixelCheck();   // C2 帧5 独立 grab 断言（sites_c2.cpp）
+void canvasStyleSites();         // C3 帧0 样式行为站点（sites_c3.cpp）
+void canvasStylePixelSites();    // C3 帧6 样式像素站点绘制（sites_c3.cpp）
+void canvasStylePixelCheck();    // C3 帧6 独立 grab 断言（sites_c3.cpp）
 
 #endif // DRAW2D_CHECK_H

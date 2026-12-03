@@ -13,9 +13,55 @@
 #include "GN_ImageTypes.h"        // sIMAGE（含 RenderTargetGet 活跃 RT 查询）
 #include "GN_2Dmath.h"            // sMAT33 / sRECT
 #include "GN_2Dtype.h"            // eBLEND_MODE（C1 CanvasSetBlend，additive）
+#include "GN_2Ddraw.h"             // sGRAD_STOP（C3 样式色标，additive）
 #include "GN_CanvasPath.h"         // cPATH2D / eCANVAS_FILL_RULE（C2 路径填充/描边，additive）
 
 namespace GNg {
+
+// ── C3 渐变/图案样式（canvas-c0-c7 C3，K1；additive，c0/c1/c2 行零改动）──
+// 样式类型（15-interface-draft sCANVAS_STYLE）：纯色 / 线性多色标 / 径向多色标 / 图案平铺。
+// 消费库 P3：Draw2DLinearGradient（多色标线性条带）、ImageDraw4PColor（任意四顶点+逐顶点色，
+// 径向环带基元）、Draw2DTile（平铺，需图像 wrap=REPEAT）。零 GN_Vk 直引。
+enum eCANVAS_STYLE_TYPE {
+    eCANVAS_STYLE_SOLID = 0,   // 纯色：既有 quad 顶点色
+    eCANVAS_STYLE_LINEAR = 1,  // 线性多色标：库条带（轴对齐）/ 画布侧色标条带（任意方向）
+    eCANVAS_STYLE_RADIAL = 2,  // 径向多色标：画布侧环带细分（库双色版不够，C20/G-C）
+    eCANVAS_STYLE_PATTERN = 3  // 图案平铺：图像 + 周期（repeat=REPEAT / no-repeat=单幅拉伸）
+};
+
+// 样式值对象（可复用可比较，值语义）：按值拷入状态、绘制时按值传给底层（Q5）。
+// 色标容量固定 STOP_MAX；非单调色标 / 色标不足 / 缺图案图像 / 径向半径非法由
+// CanvasSetFillStyle/SetStrokeStyle 拒绝（C20 退化语义：GN_LogErr + 守卫计数，不静默画错）。
+struct GN_API sCANVAS_STYLE {
+    static constexpr int STOP_MAX = 8;         // 色标数组容量（超出拒绝）
+    unsigned char aType = eCANVAS_STYLE_SOLID; // eCANVAS_STYLE_TYPE
+    unsigned int aColor = 0xFFFFFFFFu;         // 纯色色值 / 图案调制色（0xAARRGGBB）
+    sGRAD_STOP aStops[STOP_MAX] = {};          // 色标（pos 单调不减；linear/radial ≥2 有效）
+    int aStopCount = 0;                        // 有效色标数（0=未设）
+    sIMAGE *aImage = nullptr;                  // 图案图像（非拥有；wrap=REPEAT 才平铺）
+    float aTileW = 0.0f;                       // 平铺周期（局部单位；<=0 取图像宽/高）
+    float aTileH = 0.0f;
+    bool aRepeat = true;                       // true=按周期平铺；false=单幅拉伸（UV 0..1）
+    float aAngle = 0.0f;                       // 线性方向角（度；0=+x 水平，90=+y 垂直）
+    float aCenterX = 0.5f;                     // 径向圆心（相对绘制矩形/路径包围盒的比例）
+    float aCenterY = 0.5f;
+    float aInnerR = 0.0f;                      // 径向内半径（局部单位；内盘纯色）
+    float aOuterR = 80.0f;                     // 径向外半径（局部单位）
+    int aSegments = 0;                         // 径向分段（0=按外半径自动，钳制 8..128）
+
+    // 值对象比较：字段逐一比较（float 用 !(a==b) 使 NaN 判不等；锁 Save/Restore 逐位还原）。
+    bool operator==(const sCANVAS_STYLE &o) const {
+        if (aType != o.aType || aColor != o.aColor || aStopCount != o.aStopCount ||
+            aImage != o.aImage || aRepeat != o.aRepeat || aSegments != o.aSegments) return false;
+        if (!(aTileW == o.aTileW) || !(aTileH == o.aTileH) || !(aAngle == o.aAngle) ||
+            !(aCenterX == o.aCenterX) || !(aCenterY == o.aCenterY) ||
+            !(aInnerR == o.aInnerR) || !(aOuterR == o.aOuterR)) return false;
+        for (int i = 0; i < STOP_MAX; ++i)
+            if (!(aStops[i].pos == o.aStops[i].pos) || aStops[i].color != o.aStops[i].color) return false;
+        return true;
+    }
+    bool operator!=(const sCANVAS_STYLE &o) const { return !(*this == o); }
+};
 
 // 状态栈值快照（K4）：C1 Save/Restore 按值压/弹栈（Q5 状态按值传底层）。
 // C0 只预留字段与默认值：style 为纯色占位（C3 接 sCANVAS_STYLE 值对象）；
@@ -32,6 +78,10 @@ struct GN_API sCANVAS_STATE {
     float aLineWidth = 1.0f;                 // C2 描边宽度（屏幕像素，不随矩阵缩放）
     unsigned char aLineCap = 0;              // C2 端点样式预留（0=butt）
     unsigned char aLineJoin = 0;             // C2 拐角样式预留（0=miter）
+    // C3 样式（append 保持 c0/c1/c2 既有字段布局前缀不变）：CanvasSetFillStyle/
+    // SetStrokeStyle 按值写入；4 参 CanvasFillRect/CanvasStrokeRect 与 CanvasFillStyle 消费。
+    sCANVAS_STYLE aFillStyle;   // 填充样式（默认纯色白）
+    sCANVAS_STYLE aStrokeStyle; // 描边样式（默认纯色白）
 };
 
 // C2 共用：globalAlpha 折入颜色 alpha 字节（0xAARRGGBB，与 C1 canvasApplyAlpha 同口径；
@@ -116,6 +166,29 @@ class GN_API cCANVAS2D {
     // join 0=miter 1=round 2=bevel 全 9 组合；端点 CPU 过矩阵（Draw2DLine 无 xf 重载）。
     // 未活跃告警 no-op；lineWidth<=0 no-op。
     void CanvasStroke(const cPATH2D &path);
+
+    // ── C3 渐变/图案样式（canvas-c0-c7 C3，K1；additive，c0/c1/c2 行零改动）──
+    // 实现：GN_CanvasStyle.cpp。样式按值拷入状态（Q5），绘制时按值传底层；零新增后端路径。
+    // 设填充/描边样式：nullptr=恢复默认纯色白；非法样式拒绝（GN_LogErr +
+    // CanvasStyleGuardViolations 计数 + 保持原样式；C20：非单调色标/色标<2/缺图案图像/
+    // 径向 innerR<0 或 outerR<=innerR/类型越界/非有限值）。设值同步 aFillColor/aStrokeColor
+    // 代表色（solid=样式色，渐变=首色标，图案=调制色），C1/C2 显式 color 入口行为零变化。
+    void CanvasSetFillStyle(const sCANVAS_STYLE *style);
+    void CanvasSetStrokeStyle(const sCANVAS_STYLE *style);
+    // 样式守卫累计触发次数（非法样式拒绝；进程级，验收断言用）。
+    static unsigned int CanvasStyleGuardViolations();
+    // 样式矩形填充（4 参重载，消费当前填充样式）：纯色=既有 quad 顶点色（与 C1 同路径）；
+    // 线性=水平/垂直且矩阵轴对齐走库 Draw2DLinearGradient、任意方向/含旋转走画布侧色标
+    // 条带（矩形按色标线裁剪，四顶点色精确）；径向=环带细分（环界对齐色标，innerR 内纯色盘，
+    // 库双色版不够）；图案=轴对齐且 alpha=1 走库 Draw2DTile、否则 ImageDraw xf 同 UV 手法。
+    // 零/负宽高 no-op；未活跃告警 no-op。
+    void CanvasFillRect(int x, int y, int w, int h);
+    // 样式矩形边框（4 参重载，消费当前描边样式）：4 条边带（宽=aLineWidth，居中于矩形边，
+    // 角部由边带覆盖；与 C1 显式 color 版「四角 lw/2 缺口」口径不同，如实登记）。
+    void CanvasStrokeRect(int x, int y, int w, int h);
+    // 样式路径填充（消费当前填充样式）：纯色委托 C2 CanvasFill（aFillColor 已同步）；
+    // 线性/径向/图案走画布侧扫描带（1px 带 × 跨度四顶点色/UV）→ 既有批。空路径 no-op。
+    void CanvasFillStyle(const cPATH2D &path, eCANVAS_FILL_RULE rule = eCANVAS_FILL_NONZERO);
 
   private:
     sIMAGE *aTarget; // 当前目标（nullptr=屏幕；非拥有，生命周期归调用方）
