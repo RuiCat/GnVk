@@ -2,6 +2,15 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — 2D 库 P7 DitherBlur 实现（Q4 完成，draw2dCheck 92/92）
+
+- ImageDrawDitherBlur 落地：专用 gn2d_ditherblur.frag（源纹理 3×3 高斯多 tap，blur 半径缩放偏移；
+  Bayer 4×4 有序抖动按 gl_FragCoord 索引）+ 独立 blurPipelineLayout（push constant texel/blur/dither）
+  + 专用管线；立即绘制不走主批 flush（layout 含 push range 不兼容），游标上传防覆写。
+- 模糊是源纹理采样不需 dst 反馈（与可分离混合不同）；tid 子图映射暂不支持（登记）。
+- 验收：draw2dCheck 90→92（模糊边缘中间值 165、抖动 spread=242）、golden 90 零回归。
+- 回滚点 snap-20261203-194850。6 种可分离混合反馈环架构（用户已接受）接续推进。
+
 ## 2026-12-03 — 2D 库 P7 固定功能层：screen/darken 混合 + TextDraw（draw2dCheck 90/90，ABI 零变化）
 
 - 架构事实定论：可分离 Photoshop 混合中只有 screen/darken/lighten/multiply/add 能用固定功能

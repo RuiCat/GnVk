@@ -379,7 +379,48 @@ void ImageDrawRot(sIMAGE *img, int x, int y, int w, int h,
 void ImageDrawDitherBlur(sIMAGE *img, int x, int y, int w, int h,
                          unsigned int color, unsigned short tid,
                          unsigned short blend, int blur, float dither) {
-    ImageDraw(img, x, y, w, h, color, tid, blend);
+    // P7（Q4=实现）：源纹理 3×3 高斯模糊（blur 半径）+ Bayer 有序抖动（dither 幅度）。
+    // 专用管线/layout（push constant），立即绘制不走主批 flush（layout 含 push range 不兼容）。
+    if(!GN_Vk.initialized) return;
+    if(img && !img->vkImageView) return;
+    if(!GN_Vk.pipelineDitherBlur || !GN_Vk.blurPipelineLayout) {
+        ImageDraw(img, x, y, w, h, color, tid, blend); // 管线未建如实回退
+        return;
+    }
+    (void)tid; (void)blend; // 模糊管线固定 NORMAL 混合；tid 子图映射暂不支持（登记）
+    FlushVertexBatch(); // 先落地 pending 普通批
+    VkDescriptorSet ds = ResolveDrawDescriptorSet(img);
+    if(ds == VK_NULL_HANDLE) return;
+    float dw = w ? w : (img ? (float)img->width : 1.0f);
+    float dh = h ? h : (img ? (float)img->height : 1.0f);
+    float u0 = 0, v0 = 0, ue = img ? img->uRange : 1.0f, ve = img ? img->vRange : 1.0f;
+    float r = ((color >> 16) & 0xff) / 255.0f, g = ((color >> 8) & 0xff) / 255.0f,
+          b = (color & 0xff) / 255.0f, a = ((color >> 24) & 0xff) / 255.0f;
+    float x2 = x + dw, y2 = y + dh;
+    VkVertex vv[6] = {{(float)x,(float)y,u0,v0,r,g,b,a},{x2,(float)y,ue,v0,r,g,b,a},
+                      {x2,y2,ue,ve,r,g,b,a},{(float)x,(float)y,u0,v0,r,g,b,a},
+                      {x2,y2,ue,ve,r,g,b,a},{(float)x,y2,u0,ve,r,g,b,a}};
+    if(GN_Vk.vtxOfs2D + 6 > GN_Vk.vmax) { if(!GrowVBufIfNeeded(6)) return; }
+    void *d;
+    vkMapMemory(GN_Vk.device, GN_Vk.vertexMemory, (VkDeviceSize)GN_Vk.vtxOfs2D * sizeof(VkVertex), 6 * sizeof(VkVertex), 0, &d);
+    memcpy(d, vv, sizeof(vv));
+    vkUnmapMemory(GN_Vk.device, GN_Vk.vertexMemory);
+    VkCommandBuffer cb = GN_Vk.commandBuffers[GN_Vk.currentFrame];
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.pipelineDitherBlur);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, GN_Vk.blurPipelineLayout, 0, 1, &ds, 0, 0);
+    struct { float tx, ty, blur, dither; } pc;
+    pc.tx = img && img->width ? 1.0f / img->width : 1.0f;
+    pc.ty = img && img->height ? 1.0f / img->height : 1.0f;
+    pc.blur = (float)(blur > 0 ? blur : 0);
+    pc.dither = dither < 0 ? 0 : (dither > 1 ? 1 : dither);
+    vkCmdPushConstants(cb, GN_Vk.blurPipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16, &pc);
+    vkCmdSetScissor(cb, 0, 1, &GN_Vk.scissorRect);
+    VkDeviceSize offs[] = {(VkDeviceSize)GN_Vk.vtxOfs2D * sizeof(VkVertex)};
+    vkCmdBindVertexBuffers(cb, 0, 1, &GN_Vk.vertexBuffer, offs);
+    vkCmdDraw(cb, 6, 1, 0, 0);
+    GN_Vk.vtxOfs2D += 6;
+    GN_Vk.lastPipeline = GN_Vk.pipelineDitherBlur; // 下一笔普通绘制据此重绑
+    GN_Vk.lastDS = ds;
 }
 
 void ImageDrawMP(sIMAGE *img, sDRAW_RANGE *ranges, int count,

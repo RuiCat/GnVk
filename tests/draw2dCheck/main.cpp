@@ -34,6 +34,8 @@ GNg::sIMAGE gTex; // 8×8 纯红纹理（纹理采样站点）
 bool gTexReady = false;
 GNg::sIMAGE gChecker; // 8×8 棋盘 REPEAT wrap（平铺站点）
 bool gCheckerReady = false;
+GNg::sIMAGE gEdge; // 16×16 左白右黑（模糊边缘站点）
+bool gEdgeReady = false;
 // P6：路径动画 + 状态机（跨帧存活）
 GNg::cPATH_ANIM2D gPathAnim;
 bool gPathReady = false;
@@ -313,6 +315,22 @@ void onFrame(int index) {
         report("d2d.textDraw", lit > 20, sbuf);
     }
 
+    // ── P7 DitherBlur（行17 右侧 x300..420）──
+    q = px(rgba, w, 316, 1236);
+    char bbuf[96];
+    std::snprintf(bbuf, sizeof(bbuf), "模糊边缘=(%d,%d,%d)", q[0], q[1], q[2]);
+    report("d2d.ditherBlur.blur", sum3(q) > 150 && sum3(q) < 620, bbuf); // 锐边应 0 或满，模糊中间值
+    {
+        int mn = 999, mx = -1;
+        for (int y = 1224; y < 1252; y += 3)
+            for (int x = 364; x < 392; x += 3) {
+                int v = px(rgba, w, x, y)[0];
+                if (v < mn) mn = v; if (v > mx) mx = v;
+            }
+        std::snprintf(bbuf, sizeof(bbuf), "抖动 spread=%d (min%d max%d)", mx - mn, mn, mx);
+        report("d2d.ditherBlur.dither", mx - mn > 30, bbuf); // Bayer 抖动产生方差
+    }
+
     GN_GrabFrameFree(rgba);
 }
 
@@ -571,6 +589,21 @@ GN_CALL void AppDisplay2D(uint nTime) {
     GNg::ImageDraw(0, 80, 1220, 40, 40, 0xFFC0C0C0u, 0, 1);
     GNg::ImageDraw(0, 80, 1220, 40, 40, 0xFF606060u, 0, 6);  // darken
     GNg::TextDraw(nullptr, "TXT", 160, 1220, 80, 30);
+
+    // P7 DitherBlur：左白右黑边缘图，blur=4 模糊边缘；平灰 dither=1 抖动
+    if (!gEdgeReady) {
+        unsigned char ed[16 * 16 * 4];
+        for (int y = 0; y < 16; ++y) for (int x = 0; x < 16; ++x) {
+            unsigned char v = (x < 8) ? 0xFF : 0x00;
+            int i = (y * 16 + x) * 4;
+            ed[i] = v; ed[i+1] = v; ed[i+2] = v; ed[i+3] = 0xFF;
+        }
+        gEdge.CreateEmptyToData(16, 16, 1, GNg::CR_RGBA, 1, false, false);
+        gEdge.DataFill(ed, GNg::CR_RGBA, 16, 16, 0, 0, nullptr, false);
+        gEdgeReady = true;
+    }
+    GNg::ImageDrawDitherBlur(&gEdge, 300, 1220, 32, 32, 0xFFFFFFFFu, 0, 1, 4, 0.0f);
+    GNg::ImageDrawDitherBlur(nullptr, 360, 1220, 32, 32, 0xFF808080u, 0, 1, 0, 1.0f);
 } // AppDisplay2D
 
 } // extern "C"

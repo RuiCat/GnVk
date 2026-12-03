@@ -406,6 +406,32 @@ void GN_VkInit(GLFWwindow *window, int w, int h) {
         return;
     }
 
+    // P7：抖动模糊专用管线（独立 layout 带 push constant；源纹理模糊不需 dst 反馈）
+    {
+        VkPushConstantRange pcr{}; pcr.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        pcr.offset = 0; pcr.size = 16; // vec2 texel + float blur + float dither
+        VkPipelineLayoutCreateInfo blci{}; blci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        blci.setLayoutCount = 1; blci.pSetLayouts = &GN_Vk.descriptorLayout;
+        blci.pushConstantRangeCount = 1; blci.pPushConstantRanges = &pcr;
+        vkCreatePipelineLayout(GN_Vk.device, &blci, 0, &GN_Vk.blurPipelineLayout);
+        auto bfrag = LoadSPIRVFile("assets/shaders/gn2d_ditherblur.frag.spv");
+        if(!bfrag.empty() && GN_Vk.blurPipelineLayout) {
+            GN3d::sPIPELINE_DESC bd = desc2D;
+            bd.aFragSpv = bfrag.data(); bd.aFragSize = bfrag.size() * sizeof(uint32_t);
+            bd.aLayout = GN_Vk.blurPipelineLayout;
+            bd.aRenderPass = GN_Vk.renderPass;
+            bd.aDepthStencil = true; bd.aStencilTest = false;
+            bd.aBlendOp = VK_BLEND_OP_ADD; bd.aBlendOpAlpha = VK_BLEND_OP_ADD;
+            bd.aCustomBlend = true;
+            bd.aBlendSrcColor = VK_BLEND_FACTOR_SRC_ALPHA;
+            bd.aBlendDstColor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            bd.aBlendSrcAlpha = VK_BLEND_FACTOR_ONE;
+            bd.aBlendDstAlpha = VK_BLEND_FACTOR_ZERO;
+            GN_Vk.pipelineDitherBlur = GN_Vk.aPipelineCache.GetOrCreate(bd);
+        }
+        if(!GN_Vk.pipelineDitherBlur) fprintf(stderr, "[GN_Vk] WARN: 抖动模糊管线创建失败\n");
+    }
+
     if(!create2DClipPipelines()) fprintf(stderr, "[GN_Vk] WARN: 2D 剪裁管线组创建失败，路径剪裁不可用\n");
 
     // Framebuffers
