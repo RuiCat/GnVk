@@ -17,6 +17,16 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug"
             }
+        },
+        {
+            "name": "accept",
+            "displayName": "Linux Release + GN_DEBUG（canvas 验收守卫 C14；存量 GN_DEBUG 缺陷待修 D8）",
+            "inherits": "default",
+            "binaryDir": "${sourceDir}/build-cmake/accept",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_CXX_FLAGS": "-DGN_DEBUG"
+            }
         }
     ],
     "buildPresets": [
@@ -27,6 +37,10 @@
         {
             "name": "debug",
             "configurePreset": "debug"
+        },
+        {
+            "name": "accept",
+            "configurePreset": "accept"
         }
     ]
 }

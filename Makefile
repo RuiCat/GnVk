@@ -79,6 +79,17 @@ draw2dCheck:
 	@echo "$(YELLOW)▶ 运行 2D 绘制面 golden 验收（标准图案 + 像素回读）...$(RESET)"
 	@LD_LIBRARY_PATH=$(BUILD):$$LD_LIBRARY_PATH ./$(BUILD)/draw2dCheck
 
+# C14 验收构建（canvas-c0-c7 prep）：GN_DEBUG 守卫断言生效的 draw2dCheck。
+# ⚠ D8 裁决（lead，2026-12-03）：存量 GN_DEBUG 分支编译错误待修（smartPtr.h 全角标点/宏序/重复
+# operator[]，见 runs/canvas-c0-c7/defect-gn-debug-legacy.md），本目标当前构建会失败；入口保留，
+# 修复后复算。C14 由 c0 阶段 always-on 画布守卫满足，不依赖 GN_DEBUG。
+# 独立构建目录 build-cmake/accept/（在 build-cmake 写域内），不污染 release 产物。
+# lavapipe 接线（C11）由外部提供：VK_ICD_FILENAMES=.local/vulkan-swrast/usr/share/vulkan/icd.d/lvp_icd.json
+# LD_LIBRARY_PATH 含 .local/vulkan-swrast/usr/lib 与构建目录。
+.PHONY: accept
+accept:
+	@$(MAKE) --no-print-directory draw2dCheck PRESET=accept BUILD=build-cmake/accept
+
 characterDemo:
 	$(call cmakeBuild,characterDemo)
 	@echo "$(YELLOW)🚶 角色场景验收（台阶 + 斜坡 + 跳跃，240 帧）...$(RESET)"
@@ -359,6 +370,7 @@ help:
 	@echo "  make gpuCheck          GPU 管线验收（无设备 SKIP）"
 	@echo "  make headlessCheck     无窗口渲染验收"
 	@echo "  make uiCheck           UI 组件验收（合成输入 + 像素回读）"
+	@echo "  make accept            GN_DEBUG 验收构建跑 draw2dCheck（C14；存量 GN_DEBUG 缺陷待修 D8）"
 	@echo "  make physicsBoxes      物理场景验收"
 	@echo "  make characterDemo     角色场景验收"
 	@echo "  make check             unit + 物理 + 角色"
