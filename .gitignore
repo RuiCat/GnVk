@@ -16,3 +16,6 @@ headless.png
 build/cross-*
 build-asan-dbg/
 build-fuzz/
+# 本地内容
+runs/
+*.mp4
