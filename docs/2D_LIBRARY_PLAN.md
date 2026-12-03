@@ -39,13 +39,16 @@
 | G9 | `TextDraw` 空壳、`ImageDrawDitherBlur` 丢 blur/dither 参数 | 名不副实 API（UI_FIX_PLAN A4 遗留，Q4） |
 | G10 | `BeginRender` 忽略 msaa/is3d/isnew | 名不副实 API（Q3） |
 
-## 1. 验收基建（Phase 0，先做）
+## 1. 验收基建（Phase 0）✅ 已落地（2026-12-03）
 
-- 新建 `tests/draw2dCheck`：复用 uiCheck 的 lavapipe 离屏 + 像素回读 harness，
-  但**不驱动 UI 控件**，直接调 GNg 2D API 画标准图案 → 回读断言。
-- 先落 **golden 站点**锁住现有行为（纯色 quad/四角渐变/粗线段/嵌套剪裁/6 种已实现混合），
-  后续任何批处理/着色器改动必须过 parity——与 gpuCheck golden 化（D4）同口径。
-- 接入 `make draw2dCheck` 并入 `make ci`；站点数写进 tests/README 同一提交。
+- `tests/draw2dCheck` 已建：复用 uiCheck 的 lavapipe 离屏 + GN_GrabFrame 回读 harness，
+  不驱动 UI，直接画标准图案 → 像素断言。**22 站点全过**（纯色/纹理/四角渐变×3/粗线段×2/
+  边框×2/旋转×2/嵌套剪裁×4/6 混合/文本）。
+- **sRGB 口径实测登记**：离屏目标 format=50（sRGB），传入颜色按线性解释、写入编码
+  （0xE0→241、0x30→120）；首轮 11 站点 FAIL 全是阈值未计编码，按传递函数校准后全绿——
+  编码后行为即 golden。四角渐变中心 = 对角线 (c0+c2)/2（两三角形插值）也如实锁住。
+- `make draw2dCheck` + smoke 接线（runSamples 15 示例）+ tests/README 站点表同一提交；
+  顺带修正 tests/README 三处漂移（uiCheck 10→15、gpuCheck 109→172、ci 组成）。
 
 ## 2. 阶段划分（每阶段独立提交、可回滚）
 

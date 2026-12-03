@@ -44,12 +44,14 @@
 - 验收：`make headlessCheck`（`tests/headless/`）。画四个色块→回读→断言象限颜色、
   清屏 alpha 与非全黑。退出码 `0` 通过、`1` 有失败、`2` 无 Vulkan 设备（SKIP）。
 - UI 组件验收：`make uiCheck`（`tests/uiCheck/`）。无窗口离屏驱动 cSLIDER/cSELECT_CALL/
-  cSCROLL_LIST/cUI_GROUP + 文本，注入合成鼠标状态，断言逻辑迁移 + 交互回调 + 像素回读（10 站点）。
+  cSCROLL_LIST/cUI_GROUP + 文本，注入合成鼠标状态，断言逻辑迁移 + 交互回调 + 像素回读（15 站点）。
+- 2D 绘制面 golden：`make draw2dCheck`（`tests/draw2dCheck/`）。不驱动 UI，直接画标准图案
+  （纯色/纹理/渐变/线段/边框/旋转/嵌套剪裁/6 混合/文本）→ 像素断言（22 站点，sRGB 编码口径）。
 - 示例冒烟：`make smoke`（`tests/smoke/runSamples.sh`）—— headlessCheck / uiCheck / cornellBox /
   mmdViewer / imoScene / gpuCheck 各跑 8 帧（`SMOKE_FRAMES=N` 可调）。缺模型资源的示例
   只画背景，判据是「跑完不崩」。
-- 一条命令：`make ci` = `check`（构建 + 单测）+ `smoke`。
-- `make gpuCheck` 也支持无窗口：`GN_HEADLESS=1` 或 `GN_HEADLESS_FRAMES>0` 时跑同一批 109 项检查。
+- 一条命令：`make ci` = `check`（构建 + 单测 + 物理/角色场景）+ `smoke` + `doc-check` + `spv-check` + `lint-strict` + `warnings`。
+- `make gpuCheck` 也支持无窗口：`GN_HEADLESS=1` 或 `GN_HEADLESS_FRAMES>0` 时跑同一批 172 项检查。
 - `tests/cornellBox` 支持 `CORNELL_HEADLESS=1`（或 `GN_HEADLESS_FRAMES`）：34 帧后把引擎画面写到
   `.local/cornellbox/headless-engine.png`（与 `CORNELL_CAPTURE_ENGINE=1` 的交换链截图逐像素一致）。
 - 需要 Vulkan 设备；无 `/dev/dri` 的容器可配 lavapipe（见 `tests/gpu/README.md` 的

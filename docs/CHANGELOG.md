@@ -2,6 +2,17 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-03 — 2D 库 P0 落地：draw2dCheck golden 验收基建（22 站点全过）
+
+- 新建 tests/draw2dCheck（lavapipe 离屏 + GN_GrabFrame 回读，不驱动 UI）：纯色/纹理/
+  四角渐变/粗线段/边框/旋转/嵌套剪裁/6 种混合/文本共 22 站点，锁现有 2D 绘制行为，
+  后续批处理/着色器/画布改动必须先过 parity。
+- sRGB 口径实测登记：离屏目标 format=50，颜色线性解释→写入编码（0xE0→241/0x30→120）；
+  首轮 11 FAIL 全为阈值未计编码，按传递函数校准后 22/22。渐变中心=(c0+c2)/2 对角线插值如实锁住。
+- 接线：CMake 目标 + make draw2dCheck + smoke runSamples（14→15 示例）+ tests/draw2dCheck/README
+  站点表 + tests/README（顺带修三处漂移：uiCheck 10→15、gpuCheck 109→172、ci 组成）。
+- 2D_LIBRARY_PLAN P0 转 ✅；回滚点 snap-20261203-131251。
+
 ## 2026-12-03 — 方案 B 上下文依赖分析（2D_CANVAS_PLAN §5.4，实测）
 
 - 关键边界：B 只改绘制调用形态，**上下文读取零改动**——ViewCur 66 处/GN::Mouse 60 处/

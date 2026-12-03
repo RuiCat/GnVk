@@ -208,6 +208,9 @@ if(GN_BUILD_TESTS)
     # UI 组件验收（无窗口离屏 + 合成输入 + 像素回读）
     gn_add_exe(uiCheck SRCS tests/uiCheck/main.cpp)
 
+    # 2D 绘制面 golden 验收（2D_LIBRARY_PLAN P0：不驱动 UI，直接画标准图案断言像素）
+    gn_add_exe(draw2dCheck SRCS tests/draw2dCheck/main.cpp)
+
     # B9-5 解析器模糊测试（纯 CPU 解析器；ASan 构建见 make fuzz）
     gn_add_exe(fuzzParsers SRCS tests/fuzz/fuzzParsers.cpp INCS src/mmd)
 

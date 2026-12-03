@@ -49,7 +49,7 @@ fixtures:
 	@echo "$(YELLOW)🧱 生成程序化测试资产 → .local/fixtures/...$(RESET)"
 	@./$(BUILD)/fixtures .local/fixtures
 
-.PHONY: gpuCheck headlessCheck uiCheck physicsBoxes characterDemo
+.PHONY: gpuCheck headlessCheck uiCheck draw2dCheck physicsBoxes characterDemo
 gpuCheck:
 	$(call cmakeBuild,gpuCheck)
 	@echo "$(YELLOW)▶ 运行 GPU 验收（无 /dev/dri 时会 SKIP）...$(RESET)"
@@ -73,6 +73,11 @@ uiCheck:
 	$(call cmakeBuild,uiCheck)
 	@echo "$(YELLOW)▶ 运行 UI 组件验收（无窗口离屏 + 合成输入 + 像素回读）...$(RESET)"
 	@LD_LIBRARY_PATH=$(BUILD):$$LD_LIBRARY_PATH ./$(BUILD)/uiCheck
+
+draw2dCheck:
+	$(call cmakeBuild,draw2dCheck)
+	@echo "$(YELLOW)▶ 运行 2D 绘制面 golden 验收（标准图案 + 像素回读）...$(RESET)"
+	@LD_LIBRARY_PATH=$(BUILD):$$LD_LIBRARY_PATH ./$(BUILD)/draw2dCheck
 
 characterDemo:
 	$(call cmakeBuild,characterDemo)
