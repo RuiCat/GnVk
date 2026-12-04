@@ -62,6 +62,13 @@
 | d2d.ditherBlur.blur / dither | 源纹理高斯模糊边缘中间值 / Bayer 抖动方差 |
 | d2d.sep.soft/hard/dodge/screen/burn/excl | 6 种可分离混合反馈环，命中 W3C 解析值 |
 
+## 整帧哈希口径（选项3：排除文本区，跨环境健壮）
+
+`d2d.golden.hash` 对帧2 做整帧 sha256，但**哈希前掩码三处文本区**（warmup 480,20 /
+"2D golden" 20,280 / "TXT" 160,1220，各含 padding）——字形渲染随 FreeType/驱动版本变化
+（环境敏感），文本行为由语义站点 `d2d.text.pixels`/`d2d.textDraw` 守卫，整帧哈希只锁
+确定性几何像素。基线 `golden_frame.sha256` 为掩码后哈希；换环境若几何渲染一致则 diff=0。
+
 ## 已知约定
 
 - 字体先行 warmup（历史兼容，与 uiCheck 同口径）：首笔 OutText 初始化字体图集/默认纹理。

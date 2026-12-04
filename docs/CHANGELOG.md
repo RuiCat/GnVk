@@ -2,6 +2,17 @@
 
 > **状态**：✅ 现行 — 按日期倒序的变更记录，每轮含实测数字、已知边界与未做项。
 
+## 2026-12-04 — 拉取远端画布 C0–C7 + golden 哈希排除文本区（跨环境健壮，选项3）
+
+- 拉取远端 18 提交（ff 到 0c2e587）：画布 C0–C7 已在远端完成（GN_Canvas + 9 模块、
+  canvasShowcase、draw2dCheck 重组 sites_*.cpp 394 站点、canvas-showcase.mp4、C18/C23）。
+- 本容器验证：394 语义站点全过，唯 d2d.golden.hash 失败——整帧 sha256 基线（59bd8373，
+  远端 b3bb38f 记录）与本容器（695ca924，Mesa 25.2.8/FreeType 2.13.2）确定性不同，
+  两次运行稳定→跨环境字体光栅化差异，非回归非随机。
+- 用户裁决选项3：goldenFrameCheck 哈希前掩码三处文本区（+padding），整帧哈希只锁确定性
+  几何像素，文本走语义站点。重生成掩码基线 5dbc1108，两次运行 diff=0。
+- 验收：draw2dCheck 395/395（含 golden.hash）、本容器稳定。
+
 ## 2026-12-03 — 2D 库 P7 完整收官：6 可分离混合反馈环（draw2dCheck 98/98，库 P0–P7 全落地）
 
 - 用户裁决接受反馈环架构。主 2D pass 颜色附件 GENERAL + 同图 input attachment + 自依赖

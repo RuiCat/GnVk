@@ -9,6 +9,7 @@
 #include <cstring>
 #include <cstdint>
 #include <cmath>
+#include <vector>
 
 namespace {
 
@@ -75,10 +76,26 @@ void sha256Hex(const unsigned char *data, size_t size, char out[65]) {
     out[64] = '\0';
 }
 
-// 全帧基线比对：首次运行写基线文件并报 PASS；后续运行要求逐字节一致（diff=0）。
+// 全帧基线比对（选项3：哈希排除文本区，跨环境健壮）：首次运行写基线文件并报 PASS；
+// 后续要求逐字节一致（diff=0）。文本字形渲染随 FreeType/驱动版本变化（环境敏感），
+// 故哈希前掩码文本区——文本行为由语义站点（d2d.text.pixels/d2d.textDraw）守卫，
+// 整帧哈希只锁确定性几何像素。掩码区=帧2 三处文本绘制位置 + padding（字形溢出余量）。
 void goldenFrameCheck(const unsigned char *rgba, int w, int h, int size) {
+    static const int TEXT_REGIONS[][4] = {
+        {476, 16, 604, 44},    // warmup (480,20,120,20)
+        {16, 276, 144, 316},   // "2D golden" (20,280,120,30)
+        {156, 1216, 244, 1256} // "TXT" TextDraw (160,1220,80,30)
+    };
+    const size_t bytes = size > 0 ? (size_t)size : (size_t)w * (size_t)h * 4u;
+    std::vector<unsigned char> masked(rgba, rgba + bytes);
+    for (const auto &r : TEXT_REGIONS) {
+        const int x0 = r[0] < 0 ? 0 : r[0], y0 = r[1] < 0 ? 0 : r[1];
+        const int x1 = r[2] > w ? w : r[2], y1 = r[3] > h ? h : r[3];
+        for (int y = y0; y < y1; ++y)
+            std::memset(masked.data() + ((size_t)y * w + x0) * 4u, 0, (size_t)(x1 - x0) * 4u);
+    }
     char digest[65];
-    sha256Hex(rgba, size > 0 ? (size_t)size : (size_t)w * (size_t)h * 4u, digest);
+    sha256Hex(masked.data(), bytes, digest);
     const char *path = std::getenv("DRAW2D_GOLDEN_SHA256");
     if (!path || !path[0]) path = "tests/draw2dCheck/golden_frame.sha256";
     char line[160];
