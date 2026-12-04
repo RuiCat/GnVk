@@ -19,3 +19,5 @@ build-fuzz/
 # 本地内容
 runs/
 *.mp4
+# Cornell 探针烘焙资产（可再生，本地缓存；缺失时 cornellBox 自动烘焙，见 assets/probes/README.md）
+assets/probes/*.bin
